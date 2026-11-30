@@ -108,12 +108,17 @@ export function TripSummary({ trip }: { trip: Trip }) {
 }
 
 /** Передача позиции с этого устройства: геолокация браузера + экран, который не гаснет. */
-function useGeoSender(active: boolean, send: (body: { lat: number; lon: number; speed: number | null }) => Promise<unknown>) {
+type GeoPoint = { lat: number; lon: number; speed: number | null };
+function useGeoSender(active: boolean, send: (body: GeoPoint) => Promise<unknown>, sendMany?: (points: (GeoPoint & { at: string })[]) => Promise<unknown>) {
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [jump, setJump] = useState(false);
   const sendRef = useRef(send);
   sendRef.current = send;
+  const manyRef = useRef(sendMany);
+  manyRef.current = sendMany;
+  // точки, которые не ушли из-за обрыва связи: досылаются пачкой со своим временем, когда связь вернётся
+  const queue = useRef<(GeoPoint & { at: string })[]>([]);
   useEffect(() => {
     if (!active) return;
     if (!navigator.geolocation) {
@@ -121,12 +126,35 @@ function useGeoSender(active: boolean, send: (body: { lat: number; lon: number; 
       return;
     }
     let last = 0;
+    // Одна отправка за раз: точки, пришедшие, пока запрос в пути, ждут в очереди и уходят следом — иначе свежая точка
+    // обгоняла бы пачку более ранних, и сервер отбрасывал бы пачку как устаревшую.
+    let busy = false;
+    const flush = () => {
+      if (busy || !queue.current.length) return;
+      const batch = queue.current;
+      queue.current = [];
+      busy = true;
+      // одна точка уходит с временем сервера; несколько (копились без связи) — пачкой со своим временем
+      const one = batch.length === 1 || !manyRef.current;
+      (one ? sendRef.current(batch[batch.length - 1]).then((r: any) => setJump(r?.reason === 'jump')) : manyRef.current!(batch))
+        .then(() => true, (e: any) => {
+          // не достучались — точки возвращаются в начало очереди; сервер отказал (рейс закрыт, GPS выключен) — копить нечего
+          if (manyRef.current && (e?.code === 'offline' || e?.status >= 500)) queue.current = [...batch, ...queue.current].slice(-300);
+          return false;
+        })
+        .then((ok) => {
+          busy = false;
+          if (ok) flush();
+        });
+    };
     const watch = navigator.geolocation.watchPosition(
       (pos) => {
         setError('');
         if (simulating.on || Date.now() - last < 15000) return;
         last = Date.now();
-        sendRef.current({ lat: pos.coords.latitude, lon: pos.coords.longitude, speed: pos.coords.speed != null ? Math.round(pos.coords.speed * 3.6) : null }).then((r: any) => setJump(r?.reason === 'jump')).catch(() => {});
+        const point = { lat: pos.coords.latitude, lon: pos.coords.longitude, speed: pos.coords.speed != null ? Math.round(pos.coords.speed * 3.6) : null };
+        queue.current = [...queue.current, { ...point, at: new Date().toISOString() }].slice(-300);
+        flush();
       },
       (e) => setError(e.code === 1 ? t('Доступ к геолокации запрещён. Разрешите его для этого сайта в настройках браузера') : t('Не удаётся определить местоположение. Проверьте, что на телефоне включён GPS')),
       { enableHighAccuracy: true, maximumAge: 10000 },
@@ -195,7 +223,7 @@ const copyText = async (text: string) => {
 
 /** Невидимый передатчик в приложении: работает на любом экране, пока рейс включён на этом устройстве. */
 export function TripBeacon({ tripId }: { tripId: number }) {
-  useGeoSender(true, (body) => api(`/trips/${tripId}/position`, 'POST', body));
+  useGeoSender(true, (body) => api(`/trips/${tripId}/position`, 'POST', body), (points) => api(`/trips/${tripId}/positions`, 'POST', { points, now: new Date().toISOString() }));
   return null;
 }
 
@@ -673,7 +701,7 @@ export function DrivePage() {
   const { data: trip, loading, reload } = useLoad(() => api<Trip>(`/drive/${token}`), [token]);
   const map = useTripMap(trip);
   const sharing = !!trip && trip.status === 'active' && trip.shareGps;
-  const geo = useGeoSender(sharing, (body) => api(`/drive/${token}/position`, 'POST', body).then(() => reload()));
+  const geo = useGeoSender(sharing, (body) => api(`/drive/${token}/position`, 'POST', body).then(() => reload()), (points) => api(`/drive/${token}/positions`, 'POST', { points, now: new Date().toISOString() }).then(() => reload()));
   const geoError = geo.error;
   useEffect(() => {
     const id = setInterval(reload, 20000);

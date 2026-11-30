@@ -4,7 +4,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { q, q1, run, insert, tx, UPLOAD_DIR } from '../db.js';
 import { cityById, isValidBin } from '../geo.js';
-import { contactAllowed } from '../contacts.js';
+import { contactAllowed, jobContactAllowed } from '../contacts.js';
 import * as L from '../lib.js';
 import { notify } from '../notify.js';
 
@@ -339,8 +339,23 @@ export default function companyRoutes(app) {
          FROM jobs j JOIN users u ON u.id = j.user_id JOIN companies c ON c.id = j.company_id
          WHERE j.kind = :k AND j.status = 'active' AND c.banned = 0 AND (:city IS NULL OR j.city_id = :city) AND ${L.SAME_SIDE('c.id')} ORDER BY j.id DESC LIMIT 200`,
         { u: req.user.id, k: kind, city: cityById.has(req.query.city) ? req.query.city : null, rv: L.sideOf(req.user) },
-      ).map((r) => ({ ...r, mine: !!r.mine })),
+      ).map((r) => {
+        // свои объявления и объявления своей компании в счёт не идут; сверх дневного счёта номер открывается кнопкой
+        const shown = r.mine || !r.phone || r.companyId === req.user.company_id || jobContactAllowed(req.user, r.id);
+        return { ...r, mine: !!r.mine, phone: shown ? r.phone : null, phoneHidden: !shown };
+      }),
     );
+  });
+  // Номер одного объявления сверх дневного счёта списка: человек открыл его сам — в счёт общего предела контактов.
+  app.post('/api/jobs/:id/phone', auth, (req, res) => {
+    const job = q1(
+      `SELECT j.id, j.phone FROM jobs j JOIN users u ON u.id = j.user_id JOIN companies c ON c.id = j.company_id
+       WHERE j.id = :id AND j.status = 'active' AND c.banned = 0 AND COALESCE(json_extract(u.settings, '$.showPhone'), 1) AND ${L.SAME_SIDE('c.id')}`,
+      { id: id(req), rv: L.sideOf(req.user) },
+    );
+    if (!job) throw bad('not_found', 'Объявление не найдено', 404);
+    if (!jobContactAllowed(req.user, job.id, true)) throw bad('contact_limit', 'Сегодня вы открыли слишком много контактов. Телефон появится завтра.', 429);
+    res.json({ phone: job.phone });
   });
   app.post('/api/jobs', auth, (req, res) => {
     const b = parse(jobSchema, req.body);

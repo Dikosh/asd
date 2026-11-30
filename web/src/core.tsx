@@ -1,8 +1,5 @@
 // Ядро клиента: API, типы, язык, справочники, форматирование, контекст приложения.
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { KZ } from './kz';
-import { EN } from './en';
-import { ZH } from './zh';
 
 // ---------- типы ----------
 export interface City { id: string; ru: string; kz: string; en: string; zh: string; country: string; lat: number; lon: number; region: string }
@@ -112,6 +109,8 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
   const seq = useRef(0);
   const fnRef = useRef(fn);
   fnRef.current = fn;
+  // на экране данные именно для нынешних параметров (а не оставшиеся от прежних)
+  const shown = useRef(false);
   const reload = useCallback(async () => {
     const n = ++seq.current;
     try {
@@ -119,18 +118,26 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
       if (n === seq.current) {
         setData(d);
         setError(null);
+        shown.current = true;
       }
     } catch (e: any) {
-      if (n === seq.current) setError(e.message);
+      // связь пропала, а данные на экране уже есть — оставляем их: чат или рейс не подменяется сообщением об ошибке
+      if (n === seq.current && !(shown.current && (e?.code === 'offline' || e?.status >= 500))) setError(e.message);
     } finally {
       if (n === seq.current) setLoading(false);
     }
   }, []);
   useEffect(() => {
     setLoading(true);
+    shown.current = false;
     reload();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
+  // связь пропадала — события за это время потеряны, поэтому всё показанное перечитывается
+  useEffect(() => {
+    resyncers.add(reload);
+    return () => { resyncers.delete(reload); };
+  }, [reload]);
   return { data, error, loading, reload, setData };
 }
 
@@ -138,14 +145,75 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
 type Handler = (data: any) => void;
 const handlers = new Map<string, Set<Handler>>();
 let source: EventSource | null = null;
-export function connectEvents(on: boolean) {
+// Поток событий оборвался и восстановился (или вернулся интернет): события за это время сервер не досылает,
+// поэтому всё загруженное на экране перечитывается — иначе пропущенные отклики и сообщения не видны до смены страницы.
+const resyncers = new Set<() => void>();
+let lastResync = 0;
+let resyncLater: ReturnType<typeof setTimeout> | null = null;
+/** Не чаще раза в три секунды; вызов, пришедший раньше, не теряется, а откладывается (браузер сообщает «связь есть» раньше, чем она заработала). */
+export function resyncAll() {
+  const wait = 3000 - (Date.now() - lastResync);
+  if (wait > 0) {
+    resyncLater ??= setTimeout(() => { resyncLater = null; resyncAll(); }, wait);
+    return;
+  }
+  lastResync = Date.now();
+  resyncers.forEach((f) => f());
+  handlers.get('resync')?.forEach((h) => h({}));
+}
+if (typeof window !== 'undefined') window.addEventListener('online', resyncAll);
+let eventsOn = false;
+let eventsRetry: ReturnType<typeof setTimeout> | null = null;
+let eventsWait = 0;
+// поток закрыт сервером, потому что вкладок больше пяти: эта вкладка ждёт, пока к ней вернутся
+let parked = false;
+// сколько раз подряд поток забирали у этой вкладки: окон на экране больше пяти — перестаём отбирать его друг у друга
+let bumps = 0;
+let bumpedAt = 0;
+if (typeof document !== 'undefined') {
+  const back = () => {
+    if (document.visibilityState === 'visible' && eventsOn && parked) connectEvents(true, true);
+  };
+  document.addEventListener('visibilitychange', back);
+  window.addEventListener('focus', back);
+}
+export function connectEvents(on: boolean, missed = false) {
   source?.close();
   source = null;
+  if (eventsRetry) clearTimeout(eventsRetry);
+  eventsRetry = null;
+  eventsOn = on;
+  parked = false;
   if (!on) return;
-  source = new EventSource('/api/events');
+  const es = new EventSource('/api/events');
+  source = es;
+  let dropped = missed;
+  es.onerror = () => {
+    dropped = true;
+    // сервер ответил ошибкой (перезапуск, обновление) — браузер больше не пробует сам; пробуем мы, всё реже
+    if (es.readyState === EventSource.CLOSED && source === es) {
+      eventsWait = Math.min(eventsWait ? eventsWait * 2 : 3000, 60_000);
+      eventsRetry = setTimeout(() => connectEvents(true, true), eventsWait);
+    }
+  };
+  es.onopen = () => {
+    eventsWait = 0;
+    if (dropped) resyncAll();
+    dropped = false;
+  };
+  es.addEventListener('replaced', () => {
+    if (source !== es) return;
+    es.close();
+    if (Date.now() - bumpedAt > 60_000) bumps = 0;
+    bumpedAt = Date.now();
+    bumps++;
+    // вкладка на экране — возвращаем поток себе (в фоне останется другая); в фоне — ждём, пока к вкладке вернутся
+    if (document.visibilityState === 'visible' && bumps <= 2) eventsRetry = setTimeout(() => connectEvents(true, true), 1000 + Math.random() * 2000);
+    else parked = true;
+  });
   // logout — вход закрыли (с этого или с другого устройства): страница перечитывает /me и показывает экран входа
   for (const type of ['message', 'read', 'response', 'trip', 'position', 'notify', 'logout']) {
-    source.addEventListener(type, (e) => {
+    es.addEventListener(type, (e) => {
       const data = JSON.parse((e as MessageEvent).data || '{}');
       handlers.get(type)?.forEach((h) => h(data));
     });
@@ -177,6 +245,17 @@ const read = (k: string) => {
 const stored = read('lang');
 let lang: Lang = stored === 'kz' || stored === 'en' || stored === 'zh' ? stored : 'ru';
 export const getLang = () => lang;
+// Словари подгружаются по выбранному языку: все три вместе — треть веса сайта, а человеку нужен один.
+const DICT: Partial<Record<Lang, Record<string, string>>> = {};
+const LOADERS: Record<Exclude<Lang, 'ru'>, () => Promise<Record<string, string>>> = {
+  kz: () => import('./kz').then((m) => m.KZ),
+  en: () => import('./en').then((m) => m.EN),
+  zh: () => import('./zh').then((m) => m.ZH),
+};
+/** Загрузить словарь языка (русский — исходный, ему словарь не нужен). До загрузки `t` отдаёт русский текст. */
+export async function loadLang(l: Lang) {
+  if (l !== 'ru' && !DICT[l]) DICT[l] = await LOADERS[l]();
+}
 export function storeLang(l: Lang) {
   lang = l;
   try {
@@ -188,7 +267,7 @@ export function storeLang(l: Lang) {
 }
 /** Перевод: ключ — русская строка; для казахского берётся словарь, иначе остаётся русский текст. */
 export function t(s: string, vars?: Record<string, string | number>): string {
-  let out = lang === 'kz' ? KZ[s] ?? s : lang === 'en' ? EN[s] ?? s : lang === 'zh' ? ZH[s] ?? s : s;
+  let out = DICT[lang]?.[s] ?? s;
   if (vars) for (const [k, v] of Object.entries(vars)) out = out.replaceAll(`{${k}}`, String(v));
   return out;
 }
@@ -307,7 +386,29 @@ export const deviceKind = (): 'ios' | 'android' | 'desktop' => {
 /** Дата и время всегда вместе — для этапов рейса и истории операций, где «02:17» без даты непонятно. */
 export const fmtStamp = (iso: string) => `${fmtDate(iso)}, ${fmtTime(iso)}`;
 export const waLink = (phone: string, text = '') => `https://wa.me/${phone.replace(/\D/g, '')}${text ? `?text=${encodeURIComponent(text)}` : ''}`;
-export const todayStr = (plus = 0) => new Date(Date.now() + plus * 86400_000).toISOString().slice(0, 10);
+/** Дата по часам человека: по Гринвичу с полуночи до пяти утра по Астане было бы ещё «вчера». */
+export const todayStr = (plus = 0) => {
+  const d = new Date(Date.now() + plus * 86400_000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+/** Черновики объявлений хранятся в браузере: после выхода следующий человек за этим компьютером видеть их не должен. */
+/** Черновики принадлежат тому, кто их писал: вошёл другой человек (прежний вход истёк, пока сайт был закрыт) — они стираются. */
+export function claimDrafts(userId: number) {
+  try {
+    const owner = localStorage.getItem('jolda.draft.owner');
+    if (owner && owner !== String(userId)) clearDrafts();
+    localStorage.setItem('jolda.draft.owner', String(userId));
+  } catch {
+    /* хранилище недоступно */
+  }
+}
+export function clearDrafts() {
+  try {
+    for (const k of Object.keys(localStorage)) if (k.startsWith('jolda.draft.')) localStorage.removeItem(k);
+  } catch {
+    /* хранилище недоступно — черновиков и не было */
+  }
+}
 
 // ---------- контекст приложения ----------
 export interface AppCtx {

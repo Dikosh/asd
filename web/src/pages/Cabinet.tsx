@@ -2,7 +2,7 @@
 import { Fragment, ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowLeft, BadgeCheck, BarChart3, Ban, Bookmark, Briefcase, Building2, Calculator, ChevronRight, FileText, Flag, Handshake, Inbox, LifeBuoy, LogOut, MessageSquare, Paperclip, Pencil, Plus,
+  ArrowLeft, BadgeCheck, BarChart3, Ban, Bookmark, Briefcase, Building, Building2, Calculator, CarFront, Megaphone, ChevronRight, FileText, Flag, Handshake, Inbox, LifeBuoy, LogOut, MessageSquare, Paperclip, Pencil, Plus,
   Route as RouteIcon, Search, Send, Settings, ShieldCheck, Trash2, TrendingUp, Truck, Upload, UserRound, Users, UsersRound, Wallet,
 } from 'lucide-react';
 import { api, companyTitle, BODY_L, Company, DOC_L, fmtDate, fmtStamp, fmtTime, fmtWhen, KIND_L, LOADING_L, Me, money, num, opts, prepareUpload, ROLE_L, t, Trip, useApp, useEvent, useLoad } from '../core';
@@ -15,7 +15,8 @@ import MetricsTab from './Metrics';
 
 export default function Cabinet() {
   const { tab, id } = useParams();
-  const { me } = useApp();
+  const { me, meta } = useApp();
+  const driver = me!.user.companyRole === 'driver';
   const items: { key: string; label: string; icon: ReactNode; badge?: number; el: ReactNode }[] = [
     { key: 'profile', label: t('Профиль'), icon: <UserRound size={19} />, el: <Profile /> },
     { key: 'responses', label: t('Отклики'), icon: <Inbox size={19} />, badge: me!.counters.responses, el: <Responses /> },
@@ -67,6 +68,10 @@ export default function Cabinet() {
         <div className="cab-more only-s">
           <Link to="/marked"><Bookmark size={19} /><span>{t('Отмеченные')}</span><ChevronRight size={16} className="chev" /></Link>
           <Link to="/jobs"><Briefcase size={19} /><span>{t('Работа')}</span><ChevronRight size={16} className="chev" /></Link>
+          {/* на телефоне верхнее меню «Сервисы» скрыто — эти разделы открываются отсюда */}
+          {!driver && <Link to="/relocation"><CarFront size={19} /><span>{t('Перегон')}</span><ChevronRight size={16} className="chev" /></Link>}
+          {!driver && <Link to="/services"><Megaphone size={19} /><span>{t('Услуги')}</span><ChevronRight size={16} className="chev" /></Link>}
+          {(meta.stats.shippers > 0 || me!.user.isAdmin) && <Link to="/shippers"><Building size={19} /><span>{t('Заказчики')}</span><ChevronRight size={16} className="chev" /></Link>}
           <Link to="/prices"><TrendingUp size={19} /><span>{t('Цены')}</span><ChevronRight size={16} className="chev" /></Link>
           <Link to="/tools"><Calculator size={19} /><span>{t('Инструменты')}</span><ChevronRight size={16} className="chev" /></Link>
           <Link to="/help"><LifeBuoy size={19} /><span>{t('Помощь')}</span><ChevronRight size={16} className="chev" /></Link>
@@ -97,13 +102,8 @@ function Profile() {
   const canVerify = binSaved && hasDoc;
 
   const upload = async (f: File) => {
-    if (f.size > 5 * 1024 * 1024) return act(() => Promise.reject(new Error('Файл больше 5 МБ')));
-    const data = await new Promise<string>((res) => {
-      const r = new FileReader();
-      r.onload = () => res(String(r.result).split(',')[1]);
-      r.readAsDataURL(f);
-    });
-    if (await act(() => api('/documents', 'POST', { kind, filename: f.name, mime: f.type, data }), t('Документ загружен'))) docs.reload();
+    // фото с телефона весит больше предела — сжимаем его, как в чате, а не отклоняем
+    if (await act(async () => api('/documents', 'POST', { kind, ...(await prepareUpload(f)) }), t('Документ загружен'))) docs.reload();
   };
 
   return (
@@ -278,14 +278,18 @@ function Messages({ chatId }: { chatId: number | null }) {
     const body = text.trim();
     if (!body || body.length > MAX_MSG) return;
     setText('');
-    if (!(await act(() => api(`/chats/${chatId}/messages`, 'POST', { text: body })))) setText(body);
+    // своё сообщение показываем сразу после ответа сервера, не дожидаясь события: на слабой связи оно может не прийти
+    if (await act(() => api(`/chats/${chatId}/messages`, 'POST', { text: body }))) {
+      msgs.reload();
+      chats.reload();
+    } else setText(body);
   };
   // фото груза, техпаспорт, реквизиты — файлом прямо в переписку
   const [sending, setSending] = useState(false);
   const [complain, setComplain] = useState(false);
   const attach = async (f: File) => {
     setSending(true);
-    await act(async () => api(`/chats/${chatId}/files`, 'POST', await prepareUpload(f)));
+    if (await act(async () => api(`/chats/${chatId}/files`, 'POST', await prepareUpload(f)))) msgs.reload();
     setSending(false);
   };
   return (

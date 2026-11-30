@@ -1,6 +1,6 @@
 // Вход по номеру телефона и регистрация одной формой; для гостей — витрина свежих объявлений.
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { ArrowRight, BadgeCheck, FileCheck2, Lock, MapPinned, MessageCircle, Phone, Send, Users } from 'lucide-react';
 import { api, ApiError, BODY_L, CARGO_L, fmtDates, getLang, Me, money, num, KIND_L, ROLE_HINT, ROLE_L, t, useApp, useLoad, waLink } from '../core';
 import { Field, LangSwitch, Logo, Select } from '../ui';
@@ -43,6 +43,10 @@ export default function AuthPage() {
   }, [wait]);
   const phoneInput = useRef<HTMLInputElement>(null);
   const feed = useLoad(() => api<PublicListing[]>('/public/listings').catch(() => []));
+  // гость пришёл по ссылке на объявление (её переслали в WhatsApp или Telegram): показываем, что там, — после входа оно откроется само
+  const sharedId = /^\/listing\/(\d+)$/.exec(useLocation().pathname)?.[1];
+  const shared = useLoad(() => (sharedId ? api<PublicListing>(`/public/listings/${sharedId}`).catch(() => null) : Promise.resolve(null)), [sharedId]);
+  const toLogin = () => { phoneInput.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }); phoneInput.current?.focus({ preventScroll: true }); };
   // «+7 701…», «8 701…» и «701…» при коде +7 — один и тот же номер
   const local = (() => {
     const d = number.replace(/\D/g, '');
@@ -177,6 +181,23 @@ export default function AuthPage() {
             </li>
           ))}
         </ul>
+        {sharedId && !shared.loading && (
+          <div className="feed shared">
+            <b>{t('Объявление по вашей ссылке')}</b>
+            {shared.data ? (
+              <button className="feed-item" onClick={toLogin}>
+                <span className={`tag ${shared.data.kind}`}>{t(KIND_L[shared.data.kind])}</span>
+                <span className="feed-route">{routeName(shared.data.points)}</span>
+                <span className="feed-meta">
+                  {[shared.data.cargoType && t(CARGO_L[shared.data.cargoType]), shared.data.bodyType && t(BODY_L[shared.data.bodyType]), shared.data.weight && `${shared.data.weight} ${t('т')}`,
+                    shared.data.distanceKm && `${num(shared.data.distanceKm)} ${t('км')}`, fmtDates(shared.data.dateFrom, shared.data.dateTo)].filter(Boolean).join(' · ')}
+                </span>
+                <span className="feed-rate">{money(shared.data.rate, shared.data.currency)} <Lock size={12} /></span>
+              </button>
+            ) : <span className="muted small">{t('Это объявление уже закрыто. Войдите — в поиске есть похожие.')}</span>}
+            {shared.data && <span className="muted small">{t('Войдите, чтобы увидеть контакты и откликнуться')}</span>}
+          </div>
+        )}
         {feed.data && feed.data.length > 0 && (
           <div className="feed">
             <b>{t('Свежие объявления')}</b>

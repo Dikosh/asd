@@ -3,8 +3,9 @@ import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { q1, run } from './db.js';
-import { DEMO, HttpError, PROD, TILE_ORIGIN, ip, loadUser } from './lib.js';
+import { db, q1, run } from './db.js';
+import { DEMO, HttpError, PROD, TILE_ORIGIN, closeStreams, ip, loadUser, publicListings } from './lib.js';
+import { cityById } from './geo.js';
 import authRoutes, { rateLimit, syncAdmins } from './routes/auth.js';
 import listingRoutes, { expireListings } from './routes/listings.js';
 import dealRoutes, { autoCompleteTrips } from './routes/deals.js';
@@ -107,8 +108,26 @@ export function createApp() {
     app.get('/robots.txt', (_req, res) => res.type('text/plain').send('User-agent: *\nDisallow: /api/\nDisallow: /cabinet\nDisallow: /t/\nDisallow: /d/\n'));
     app.get(/^\/(t|d)\//, (_req, res, next) => { res.setHeader('X-Robots-Tag', 'noindex, nofollow'); next(); });
     app.get('/sw.js', (_req, res) => res.sendFile(path.join(dist, 'sw.js'), { headers: { 'Cache-Control': 'no-cache' } }));
+    // файлы сборки названы по содержимому — их можно хранить долго; отсутствующий файл сборки — это 404, а не главная
+    // страница вместо скрипта (после обновления у открытой вкладки иначе получалась белая страница без объяснений)
+    // dist.prev — сборка до последнего обновления (её оставляет установщик): вкладка, открытая до обновления, догружает оттуда свои файлы
+    const assets = { index: false, immutable: true, maxAge: '30d' };
+    app.use('/assets', express.static(path.join(dist, 'assets'), assets), express.static(path.join(`${dist}.prev`, 'assets'), assets), (_req, res) => res.status(404).type('text/plain').send('Not found'));
     app.use(express.static(dist, { index: false, maxAge: '1h' }));
-    app.get(/.*/, (_req, res) => res.sendFile(path.join(dist, 'index.html'), { headers: { 'Cache-Control': 'no-cache' } }));
+    const page = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
+    app.get(/.*/, (req, res) => {
+      // ссылка на объявление в мессенджере: в предпросмотре — маршрут и ставка, а не общий заголовок сайта
+      const id = /^\/listing\/(\d{1,12})$/.exec(req.path)?.[1];
+      let l;
+      // тот же предел, что у объявлений для гостей: перебором адресов объявления не собрать. Сверх него — обычная страница
+      try {
+        if (id) {
+          rateLimit('pub:' + ip(req), 60, 60_000);
+          [l] = publicListings(Number(id));
+        }
+      } catch { /* предел исчерпан — страница без предпросмотра */ }
+      res.set('Cache-Control', 'no-cache').type('html').send(l ? withPreview(page, l, req.hostname) : page);
+    });
   }
 
   // eslint-disable-next-line no-unused-vars
@@ -124,6 +143,32 @@ export function createApp() {
     res.status(500).json({ error: 'internal', message: 'Внутренняя ошибка сервера' });
   });
   return app;
+}
+
+const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+/** Страница с заголовком объявления для предпросмотра ссылки. Тексты по-русски: робот мессенджера языка не сообщает. */
+export function withPreview(page, l, host) {
+  const city = (id) => cityById.get(id)?.ru || '';
+  const day = (d) => `${d.slice(8, 10)}.${d.slice(5, 7)}`;
+  const kind = { cargo: 'Груз', truck: 'Машина', relocation: 'Перегон' }[l.kind] || 'Объявление';
+  const title = `${kind}: ${city(l.points[0])} → ${city(l.points[l.points.length - 1])}`;
+  const text = [
+    l.weight && `${l.weight} т`,
+    l.volume && `${l.volume} м³`,
+    l.distanceKm && `${l.distanceKm} км`,
+    l.rate && `${String(l.rate).replace(/\B(?=(\d{3})+$)/g, ' ')} ${l.currency === 'KZT' ? '₸' : l.currency}`,
+    l.dateFrom === l.dateTo ? day(l.dateFrom) : `${day(l.dateFrom)}–${day(l.dateTo)}`,
+  ].filter(Boolean).join(' · ');
+  const tags = [
+    `<title>${esc(title)} — Ovi</title>`,
+    `<meta property="og:type" content="website" />`,
+    `<meta property="og:site_name" content="Ovi" />`,
+    `<meta property="og:title" content="${esc(title)}" />`,
+    `<meta property="og:description" content="${esc(text)}. Контакты и отклик — после входа в Ovi" />`,
+    `<meta property="og:url" content="https://${esc(host)}/listing/${l.id}" />`,
+    `<meta property="og:image" content="https://${esc(host)}/icon-512.png" />`,
+  ].join('\n    ');
+  return page.replace(/<title>[^<]*<\/title>/, tags);
 }
 
 /** Фоновые работы: истёкшие объявления, зависшие рейсы, старые сессии, курсы валют. */
@@ -199,6 +244,23 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.error(`Не удалось запустить сервер на порту ${port}: ${e.code === 'EADDRINUSE' ? 'порт занят' : e.message}`);
     process.exit(1);
   });
+  // Остановка (обновление, перезагрузка сервера): новые соединения не принимаются, начатые запросы успевают завершиться,
+  // потоки событий закрываются, база закрывается чисто. Не уложились в четыре секунды — выходим как есть.
+  let stopping = false;
+  const stop = () => {
+    if (stopping) return;
+    stopping = true;
+    const exit = () => {
+      try { db.close(); } catch { /* база уже закрыта */ }
+      process.exit(0);
+    };
+    server.close(exit);
+    closeStreams();
+    server.closeIdleConnections();
+    setTimeout(exit, 4000).unref();
+  };
+  process.on('SIGTERM', stop);
+  process.on('SIGINT', stop);
   // необработанная ошибка в одном запросе не должна останавливать сервер для всех
   process.on('uncaughtException', (e) => { console.error('[uncaught]', e); reportFailure(e); });
   process.on('unhandledRejection', (e) => { console.error('[unhandled]', e); reportFailure(e); });

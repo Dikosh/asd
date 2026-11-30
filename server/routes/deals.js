@@ -240,9 +240,13 @@ function addPosition(t, b) {
 }
 /** Точки, которые телефон накопил без связи: записываются со своим временем, чтобы маршрут на карте не рвался.
  *  Время точки — не из будущего, не старше суток и позже предыдущей записанной; «прыжки» отбрасываются, как и у одиночных точек. */
-function addPositions(t, points) {
+// `now` — часы телефона в момент отправки. Если они заметно расходятся с часами сервера, время точек сдвигается на эту
+// разницу: иначе у телефона со спешащими часами отбрасывалась бы вся пачка, а с отстающими — начало пути без связи.
+function addPositions(t, points, now = null) {
   if (t.status !== 'active' || !t.share_gps) throw bad('state', 'Передача GPS выключена', 409);
   const nowMs = Date.now();
+  const skew = now ? nowMs - Date.parse(now) : 0;
+  if (Math.abs(skew) > 30_000) points = points.map((p) => ({ ...p, at: new Date(Date.parse(p.at) + skew).toISOString() }));
   let last = q1('SELECT lat, lon, at FROM positions WHERE trip_id = ? ORDER BY id DESC LIMIT 1', t.id);
   let saved = 0;
   tx(() => {
@@ -328,7 +332,7 @@ export function autoCompleteTrips() {
 }
 
 const posSchema = z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180), speed: z.number().min(0).max(250).nullable().optional(), sim: z.boolean().optional() });
-const positionsSchema = z.object({ points: z.array(z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180), speed: z.number().min(0).max(250).nullable().optional(), at: z.string().datetime() })).min(1).max(300) });
+const positionsSchema = z.object({ points: z.array(z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180), speed: z.number().min(0).max(250).nullable().optional(), at: z.string().datetime() })).min(1).max(300), now: z.string().datetime().optional() });
 const stageSchema = z.object({ stage: z.enum(L.STAGES) });
 const gpsSchema = z.object({ share: z.boolean() });
 
@@ -593,10 +597,11 @@ export default function dealRoutes(app) {
   app.get('/api/trips', auth, (req, res) => {
     // водитель из команды видит только свои рейсы
     const driver = req.user.company_role === 'driver';
-    const where = driver ? 't.driver_user = :u' : '(t.customer_company = :c OR t.carrier_company = :c)';
+    // рейсы прежней компании водителю, перешедшему в другую, не показываются (открыть их он и так не мог)
+    const where = driver ? 't.driver_user = :u AND (t.customer_company = :c OR t.carrier_company = :c)' : '(t.customer_company = :c OR t.carrier_company = :c)';
     const same = L.sameSide(req.user);
     res.json(
-      q(`${TRIP_SQL} WHERE ${where} ORDER BY (t.status = 'active') DESC, t.id DESC LIMIT 200`, driver ? { u: req.user.id } : { c: req.user.company_id })
+      q(`${TRIP_SQL} WHERE ${where} ORDER BY (t.status = 'active') DESC, t.id DESC LIMIT 200`, driver ? { u: req.user.id, c: req.user.company_id } : { c: req.user.company_id })
         .filter((t) => same(t.customer_company === req.user.company_id ? t.carrier_company : t.customer_company))
         .map((t) => tripOut(withTerms(t), req.user)),
     );
@@ -636,7 +641,10 @@ export default function dealRoutes(app) {
     res.json({ ok: true });
   });
   app.post('/api/trips/:id/position', auth, (req, res) => res.json(addPosition(carrierOnly(req), parse(posSchema, req.body))));
-  app.post('/api/trips/:id/positions', auth, (req, res) => res.json(addPositions(carrierOnly(req), parse(positionsSchema, req.body).points)));
+  app.post('/api/trips/:id/positions', auth, (req, res) => {
+    const b = parse(positionsSchema, req.body);
+    res.json(addPositions(carrierOnly(req), b.points, b.now));
+  });
 
   // Водитель без аккаунта ведёт рейс по личной ссылке: видит маршрут и контакт на погрузке, но не цену.
   app.get('/api/drive/:token', (req, res) => res.json(tripOut(tripByDriverToken(req), null, true, 'driver')));
@@ -649,7 +657,10 @@ export default function dealRoutes(app) {
     res.json({ ok: true });
   });
   app.post('/api/drive/:token/position', (req, res) => res.json(addPosition(tripByDriverToken(req), parse(posSchema, req.body))));
-  app.post('/api/drive/:token/positions', (req, res) => res.json(addPositions(tripByDriverToken(req), parse(positionsSchema, req.body).points)));
+  app.post('/api/drive/:token/positions', (req, res) => {
+    const b = parse(positionsSchema, req.body);
+    res.json(addPositions(tripByDriverToken(req), b.points, b.now));
+  });
   // Перевозчик может выпустить новую ссылку, если прежняя попала не тому человеку.
   app.post('/api/trips/:id/driver-link', auth, staff, (req, res) => {
     const t = carrierOnly(req);

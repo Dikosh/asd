@@ -1,9 +1,9 @@
-import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, ReactNode, StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Link, BrowserRouter, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Bell, Bookmark, Briefcase, Building, Building2, Calculator, CarFront, Megaphone, ChevronDown, Home as HomeIcon, LifeBuoy, Menu, MessageSquare, Package, Route as RouteIcon, Search as SearchIcon, TrendingUp, Truck, UserRound, Ban } from 'lucide-react';
 import './styles.css';
-import { api, AppCtx, City, connectEvents, Ctx, getLang, Lang, Me, Meta, placeName, storeLang, t, Trip, useApp, useEvent } from './core';
+import { api, AppCtx, City, claimDrafts, clearDrafts, connectEvents, Ctx, getLang, Lang, loadLang, Me, Meta, placeName, storeLang, t, Trip, useApp, useEvent } from './core';
 import { registerWorker } from './push';
 import { Loading, Logo, LangSwitch, Modal, Stars } from './ui';
 import AuthPage from './pages/Auth';
@@ -239,13 +239,15 @@ function App() {
   const [cities, setCities] = useState<City[]>([]);
   const [me, setMeState] = useState<Me | null | undefined>(undefined);
   const [lang, setLangState] = useState<Lang>(getLang());
+  const [dictVer, setDictVer] = useState(0);
   const [toasts, setToasts] = useState<{ id: number; text: string; kind: string }[]>([]);
   const [fatal, setFatal] = useState('');
   const seq = useRef(0);
 
   useEffect(() => {
     storeLang(lang);
-    Promise.all([api<Meta>('/meta'), api<Me | null>('/me'), api<any[][]>('/places')])
+    // словарь выбранного языка грузится вместе с данными; не загрузился — сайт откроется по-русски
+    Promise.all([api<Meta>('/meta'), api<Me | null>('/me'), api<any[][]>('/places'), loadLang(lang).catch(() => {})])
       .then(([m, u, rows]) => {
         setCities(rows.map(([id, ru, kz, en, country, lat, lon, region, zh]) => ({ id, ru, kz, en, zh: zh || en, country, lat, lon, region })));
         setMeta(m);
@@ -258,6 +260,13 @@ function App() {
     connectEvents(logged);
     return () => connectEvents(false);
   }, [logged]);
+  // вышел (сам, с другого устройства или аккаунт удалён) — черновики объявлений на этом компьютере стираются
+  const wasLogged = useRef(false);
+  useEffect(() => {
+    if (wasLogged.current && me === null) clearDrafts();
+    if (me) claimDrafts(me.user.id);
+    if (me !== undefined) wasLogged.current = !!me;
+  }, [me]);
   // Уведомления сервер пишет на языке из настроек человека. Язык, выбранный до входа, он не знает,
   // поэтому после входа (и при каждой смене языка) сообщаем его серверу.
   const myId = me?.user.id;
@@ -282,8 +291,16 @@ function App() {
     return {
       me, meta, lang, cities,
       setLang: (l) => {
-        storeLang(l);
-        setLangState(l);
+        // словарь нового языка догружается; не удалось (сайт обновился, старого файла уже нет) — страница перезагружается с ним
+        loadLang(l).then(() => {
+          storeLang(l);
+          setLangState(l);
+          // язык тот же, а словарь догрузился только сейчас (при запуске не удалось) — перерисовать всё равно нужно
+          setDictVer((n) => n + 1);
+        }, () => {
+          storeLang(l);
+          location.reload();
+        });
       },
       setMe: setMeState,
       reloadMe: async () => setMeState(await api<Me | null>('/me')),
@@ -302,7 +319,7 @@ function App() {
         }
       },
     };
-  }, [meta, me, lang, cities]);
+  }, [meta, me, lang, cities, dictVer]);
 
   if (fatal) return <div className="splash"><Logo /><p>{t('Не удалось связаться с сервером')}: {fatal}</p></div>;
   if (!ctx) return <div className="splash"><Logo /><Loading /></div>;
@@ -330,10 +347,36 @@ function App() {
   );
 }
 
+/** Ошибка в одном экране не должна превращать весь сайт в белую страницу: показываем понятный экран и путь назад. */
+class Safety extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(e: unknown) {
+    console.error('[screen]', e);
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className="splash">
+        <Logo />
+        <p>{t('Что-то пошло не так. Обновите страницу — если не поможет, напишите в поддержку.')}</p>
+        <div className="row wrap">
+          <button className="btn primary" onClick={() => location.reload()}>{t('Обновить страницу')}</button>
+          <a className="btn ghost" href="/">{t('На главную')}</a>
+        </div>
+      </div>
+    );
+  }
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
-      <App />
+      <Safety>
+        <App />
+      </Safety>
     </BrowserRouter>
   </StrictMode>,
 );

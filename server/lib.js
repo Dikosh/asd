@@ -285,14 +285,20 @@ export function subscribe(userId, res, sid = null) {
   res.sid = sid;
   if (!streams.has(userId)) streams.set(userId, new Set());
   const set = streams.get(userId);
-  // не больше пяти вкладок на пользователя: самая старая закрывается
+  // не больше пяти вкладок на пользователя: самая старая закрывается. Ей об этом сообщается (`replaced`), чтобы она
+  // не переподключалась сама и не вытесняла следующую — иначе шесть вкладок без конца закрывают потоки друг другу
   if (set.size >= 5) {
     const oldest = set.values().next().value;
     set.delete(oldest);
-    oldest.end();
+    oldest.end('event: replaced\ndata: {}\n\n');
   }
   set.add(res);
   res.on('close', () => streams.get(userId)?.delete(res));
+}
+/** Остановка сервера: открытые потоки событий закрываются сами, клиенты переподключатся к новой версии. */
+export function closeStreams() {
+  for (const set of streams.values()) for (const res of set) res.end();
+  streams.clear();
 }
 /** Входы (сессии) человека, в которых сайт или приложение сейчас открыты: у них есть живой поток событий. */
 export const openSessions = (userId) => new Set([...(streams.get(userId) || [])].map((res) => res.sid).filter(Boolean));
@@ -406,6 +412,25 @@ export const seesCompany = (viewer, companyId) => !!viewer.is_admin || isReviewC
 /** Условие SQL для списков: компания из колонки `col` с той же стороны, что и зритель; параметр — sideOf(viewer). */
 export const SAME_SIDE = (col, param = ':rv') => `(${REVIEW_CO(col)}) = ${param}`;
 export const sideOf = (viewer) => (isReviewCompany(viewer.company_id) ? 1 : 0);
+/**
+ * Объявления для гостя (экран входа, ссылка из мессенджера, предпросмотр ссылки): только то, что и так видно в поиске,
+ * без контактов, адресов, описания и названия компании. С номером — одно объявление, если оно сейчас открыто.
+ */
+export function publicListings(id = null) {
+  return q(
+    `SELECT l.id, l.kind, l.points, l.body_type, l.cargo_type, l.weight, l.volume, l.date_from, l.date_to, l.rate, l.currency, l.distance_km
+     FROM listings l JOIN companies c ON c.id = l.company_id
+     WHERE ${id === null ? '' : 'l.id = :id AND '}l.status = 'active' AND l.date_to >= :today AND c.banned = 0
+       AND ${BOOKED('l')} < l.trucks AND NOT ${REVIEW_CO('c.id')}
+     ORDER BY l.id DESC LIMIT 12`,
+    // одно объявление ищется по номеру, а не перебором всех активных
+    id === null ? { today: today() } : { today: today(), id: Number.isInteger(id) ? id : -1 },
+  ).map((r) => ({
+    id: r.id, kind: r.kind, points: j(r.points, []).filter((p) => cityById.has(p)), bodyType: r.body_type, cargoType: r.cargo_type, weight: r.weight, volume: r.volume,
+    dateFrom: r.date_from, dateTo: r.date_to, rate: r.rate, currency: r.currency, distanceKm: r.distance_km,
+  }));
+}
+
 /** То же для готовых списков: функция «компания с той же стороны, что и зритель» (ответ на компанию запоминается). */
 export function sameSide(viewer) {
   if (viewer.is_admin) return () => true;

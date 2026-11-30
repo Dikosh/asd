@@ -26,6 +26,20 @@ if [ -f /etc/caddy/Caddyfile ]; then
     echo "Домен из прошлой установки: $DOMAIN"
   fi
 fi
+# Прежние адреса сайта, которые должны вести на нынешний (например, после переименования): OLD_DOMAINS="timma.kz".
+# Указать достаточно один раз — дальше установщик помнит их сам. Адрес, который не указывает на этот сервер, пропускается:
+# сертификат для него всё равно не выпустить.
+for d in ${OLD_DOMAINS:-}; do
+  if ! printf '%s' "$d" | grep -Eq "$DOMAIN_RE"; then echo "OLD_DOMAINS: «$d» не похоже на адрес сайта — пропущено."; continue; fi
+  if ! getent ahostsv4 "$d" >/dev/null; then echo "OLD_DOMAINS: $d не виден в интернете — пропущено."; continue; fi
+  # указывает на другой сервер (ни одного общего адреса с нынешним доменом) — сертификат здесь не выпустить,
+  # а перенаправление всё равно не заработает
+  if [ -n "$DOMAIN" ] && [ "$DOMAIN" != none ] && [ -n "$(getent ahostsv4 "$DOMAIN" | awk '{print $1}')" ] \
+     && ! getent ahostsv4 "$d" | awk '{print $1}' | grep -qxF "$(getent ahostsv4 "$DOMAIN" | awk '{print $1}' | sort -u)"; then
+    echo "OLD_DOMAINS: $d указывает на другой сервер — пропущено. Сначала направьте его на этот сервер."; continue
+  fi
+  OLD="$OLD $d"
+done
 [ "$DOMAIN" = none ] && DOMAIN=""
 # Смена домена: прежние адреса остаются и ведут на новый (старые ссылки не ломаются). Пока новый домен не виден
 # в интернете, сертификат для него не выпустить и сайт стал бы недоступен — тогда ничего не меняем.
@@ -115,7 +129,11 @@ chown -R jolda-build:jolda-build "$APP" "$BUILD_HOME"
 build() { (cd "$APP" && runuser -u jolda-build -- env HOME="$BUILD_HOME" "$@"); }
 # Новый код сначала только скачивается, на место он встаёт после копии базы (ниже): если копия не получится,
 # обновление остановится, а на сервере ничего не изменится.
-if [ -d "$APP/.git" ]; then build git fetch -q origin main
+# Какая версия стоит сейчас — к ней установщик вернётся, если новая не соберётся или не запустится.
+PREV_REV=""
+if [ -d "$APP/.git" ]; then
+  PREV_REV="$(build git rev-parse -q --verify HEAD || true)"
+  build git fetch -q origin main
 else build git clone -q --depth 1 "$REPO" "$APP"; fi
 cd "$APP"
 # Резервные копии делает администратор сервера (root). Их скрипт берём из только что скачанного кода до сборки и храним
@@ -138,10 +156,31 @@ if [ -f "$DATA/jolda.db" ]; then
     fi
   fi
 fi
-build git reset -q --hard origin/main
-# --ignore-scripts: библиотеки не выполняют свои установочные скрипты
-build npm ci --ignore-scripts --no-audit --no-fund --loglevel=error
-build npm run build >/dev/null
+# Вернуть код и библиотеки прежней версии (сайт собирается в отдельную папку, поэтому прежняя сборка на месте и не
+# тронута). Библиотеки возвращаются из отложенной папки node_modules.prev — без интернета: если новая версия не встала
+# как раз потому, что не скачались библиотеки, скачать прежние тоже не получилось бы.
+code_back() {
+  [ -n "$PREV_REV" ] || return 1
+  build git reset -q --hard "$PREV_REV" || return 1
+  if [ -d "$APP/node_modules.prev" ]; then
+    rm -rf "$APP/node_modules"
+    mv "$APP/node_modules.prev" "$APP/node_modules"
+  else
+    build npm ci --ignore-scripts --no-audit --no-fund --loglevel=error
+  fi
+}
+# Сайт собирается в отдельную папку (web/dist.next) и встаёт на место готовым: во время сборки посетители видят прежний
+# сайт, а не пустые страницы, и сорвавшаяся сборка ничего не ломает. --ignore-scripts: библиотеки не выполняют свои
+# установочные скрипты.
+rm -rf "$APP/web/dist.next" "$APP/web/dist.failed" "$APP/node_modules.prev"
+if [ -n "$PREV_REV" ] && [ -d "$APP/node_modules" ]; then mv "$APP/node_modules" "$APP/node_modules.prev"; fi
+if ! { build git reset -q --hard origin/main && build npm ci --ignore-scripts --no-audit --no-fund --loglevel=error \
+    && build npm run build -- --outDir dist.next --emptyOutDir >/dev/null; }; then
+  echo "Новая версия не собралась — обновление остановлено."
+  if code_back; then echo "Код прежней версии возвращён, сайт работает как раньше."
+  elif [ -n "$PREV_REV" ]; then echo "Вернуть код прежней версии не удалось. Сайт пока работает, но до исправления его нельзя перезапускать. Запустите установку снова."; fi
+  exit 1
+fi
 # Данные (база, документы компаний, ключи) читает только служба: остальным программам на сервере они закрыты.
 install -d -m 750 -o jolda -g jolda "$DATA"
 chown -R jolda:jolda "$DATA" && chmod -R o-rwx "$DATA"
@@ -149,13 +188,14 @@ chown -R jolda:jolda "$DATA" && chmod -R o-rwx "$DATA"
 # «проверено», баланс и тариф. Такая база боевой не становится — она уходит в архив, площадка начинает с чистой.
 # Оставить базу осознанно: DEMO_DATA_KEEP=1 в /etc/jolda.env.
 if [ "$WAS_DEMO" = 1 ] && [ "$DEMO" = 0 ] && [ -f "$DATA/jolda.db" ] && ! grep -qs '^DEMO_DATA_KEEP=1' /etc/jolda.env; then
-  OLD="/var/backups/jolda/demo-stand-$(date +%Y-%m-%d-%H%M)"
+  # имя STAND, а не OLD: в OLD лежат прежние адреса сайта, из них ниже строятся настройки веб-сервера
+  STAND="/var/backups/jolda/demo-stand-$(date +%Y-%m-%d-%H%M)"
   systemctl stop jolda 2>/dev/null || true
-  install -d -m 700 "$OLD"
+  install -d -m 700 "$STAND"
   for f in jolda.db jolda.db-wal jolda.db-shm uploads backup-status.json; do
-    [ -e "$DATA/$f" ] && mv "$DATA/$f" "$OLD/"
+    [ -e "$DATA/$f" ] && mv "$DATA/$f" "$STAND/"
   done
-  DEMO_MOVED="$OLD"
+  DEMO_MOVED="$STAND"
 fi
 
 say "Служба jolda"
@@ -228,6 +268,11 @@ EOF
 chown root:root /etc/jolda.env && chmod 600 /etc/jolda.env
 systemctl daemon-reload
 systemctl enable -q jolda
+# Новая сборка сайта встаёт на место в ту же секунду, что и новая программа. Прежняя остаётся рядом (web/dist.prev):
+# вкладки, открытые до обновления, догружают из неё свои файлы, и к ней же установщик вернётся, если новая версия
+# не запустится.
+if [ -d "$APP/web/dist" ]; then rm -rf "$APP/web/dist.prev"; mv "$APP/web/dist" "$APP/web/dist.prev"; fi
+mv "$APP/web/dist.next" "$APP/web/dist"
 systemctl restart jolda
 
 say "Резервные копии и сторож"
@@ -385,7 +430,7 @@ if ! systemctl is-active --quiet caddy; then
 fi
 
 say "Проверка"
-for i in $(seq 1 20); do curl -fs localhost:3000/api/meta >/dev/null && break; sleep 1; done
+for i in $(seq 1 45); do curl -fs localhost:3000/api/meta >/dev/null && break; sleep 1; done
 # сайт должен отвечать и через веб-сервер, а не только сама программа: посетители приходят через него
 WEB_OK=0
 for i in $(seq 1 10); do
@@ -397,6 +442,8 @@ if [ "$WEB_OK" = 0 ]; then
 fi
 if curl -fs localhost:3000/api/meta >/dev/null; then
   echo "Ovi работает."
+  # новая версия запустилась — отложенные библиотеки прежней больше не нужны
+  rm -rf "$APP/node_modules.prev"
   if [ -n "$DOMAIN" ]; then echo "Откройте https://$DOMAIN (сертификат выпускается в первую минуту)"
   else echo "Откройте http://$(curl -fs https://api.ipify.org || hostname -I | cut -d' ' -f1)"; fi
   if [ "$DEMO" = 1 ]; then
@@ -416,5 +463,22 @@ if curl -fs localhost:3000/api/meta >/dev/null; then
     echo "Чтобы каждую ночь отправлять копию на другой сервер, укажите BACKUP_REMOTE=пользователь@сервер:/папка в /etc/jolda.env."
   fi
 else
-  echo "Сервис не ответил. Журнал: journalctl -u jolda -n 50"; exit 1
+  echo "Сервис не ответил. Последние строки журнала:"
+  journalctl -u jolda -n 15 --no-pager 2>/dev/null || true
+  # новая версия не запустилась — возвращаем прежнюю: код, библиотеки и сборку сайта. База не трогается
+  # (новые таблицы и колонки прежней версии не мешают), копия перед обновлением лежит в /var/backups/jolda.
+  if [ -n "$PREV_REV" ] && [ "$PREV_REV" != "$(build git rev-parse HEAD)" ]; then
+    echo "Возвращаю прежнюю версию…"
+    if code_back; then
+      if [ -d "$APP/web/dist.prev" ]; then mv "$APP/web/dist" "$APP/web/dist.failed"; mv "$APP/web/dist.prev" "$APP/web/dist"; fi
+      systemctl reset-failed jolda 2>/dev/null || true
+      systemctl restart jolda
+      for i in $(seq 1 20); do curl -fs localhost:3000/api/meta >/dev/null && break; sleep 1; done
+      if curl -fs localhost:3000/api/meta >/dev/null; then echo "Прежняя версия возвращена и работает. Новая не запустилась — причина в журнале выше."
+      else echo "Прежняя версия тоже не отвечает. Журнал: journalctl -u jolda -n 50"; fi
+    else
+      echo "Вернуть прежнюю версию не удалось. Журнал: journalctl -u jolda -n 50"
+    fi
+  fi
+  exit 1
 fi

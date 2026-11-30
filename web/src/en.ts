@@ -1894,4 +1894,11 @@ export const EN: Record<string, string> = {
   "Если сервер сломается или пропадёт, база и все копии пропадут вместе с ним. Подключите вторую площадку для копий (BACKUP_REMOTE).": "If the server breaks or is lost, the database and all backups are lost with it. Set up a second location for backups (BACKUP_REMOTE).",
   "Компания с таким БИН/ИИН заблокирована модератором. Обжалование — через поддержку": "A company with this BIN/IIN has been blocked by a moderator. To appeal, contact support",
   "В тестовом аккаунте приглашения в команду отключены": "Team invitations are turned off in the test account",
+  "Что-то пошло не так. Обновите страницу — если не поможет, напишите в поддержку.": "Something went wrong. Refresh the page — if that does not help, contact support.",
+  "Обновить страницу": "Refresh the page",
+  "Объявление по вашей ссылке": "The listing from your link",
+  "Это объявление уже закрыто. Войдите — в поиске есть похожие.": "This listing is already closed. Sign in — there are similar ones in search.",
+  "Этот номер уже зарегистрирован. Войдите заново": "This number is already registered. Please sign in again",
+  "Показать телефон": "Show phone",
+  "Сегодня вы открыли слишком много контактов. Телефон появится завтра.": "You have opened too many contacts today. The phone number will be available tomorrow.",
 };

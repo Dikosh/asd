@@ -37,5 +37,27 @@ export function contactAllowed(user, key) {
   }
   return true;
 }
+// Телефоны в списке «Работа» отдаются сразу, без открытия карточки, поэтому у них свой, меньший счёт: столько разных
+// объявлений о работе компания видит с телефоном за сутки. Дальше список приходит без номеров (`phoneHidden`), а номер
+// открывается кнопкой по одному объявлению — уже в счёт общего предела контактов (`contactAllowed`). Человеку, который
+// ищет водителя, этого хватает, а выкачать раздел пачками по 200 номеров нельзя.
+export const JOB_CONTACTS_DAY = 60;
+const jobsOpened = new Map(); // «компания:день» → набор объявлений о работе
+let jobsDay = '';
+export function jobContactAllowed(user, jobId, opened = false) {
+  if (user.is_admin) return true;
+  const now = today();
+  if (now !== jobsDay) {
+    jobsOpened.clear();
+    jobsDay = now;
+  }
+  const k = `${user.company_id}:${now}`;
+  const set = jobsOpened.get(k) || jobsOpened.set(k, new Set()).get(k);
+  if (set.has(jobId)) return true;
+  // сверх бесплатных — только то, что человек открыл сам, и в счёт общего предела контактов
+  if (set.size >= JOB_CONTACTS_DAY && !(opened && contactAllowed(user, `j:${jobId}`))) return false;
+  set.add(jobId);
+  return true;
+}
 /** Для тестов: начать счёт заново. */
-export const resetContacts = () => opened.clear();
+export const resetContacts = () => { opened.clear(); jobsOpened.clear(); };

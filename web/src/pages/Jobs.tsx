@@ -1,7 +1,7 @@
 // «Работа»: вакансии владельцев транспорта и резюме водителей. Связь — по телефону или в WhatsApp.
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Briefcase, CarFront, MapPin, Megaphone, Plus, Trash2, UserPlus } from 'lucide-react';
+import { ArrowRight, Briefcase, CarFront, MapPin, Megaphone, Phone, Plus, Trash2, UserPlus } from 'lucide-react';
 import { api, fmtDate, t, useApp, useLoad } from '../core';
 import { CitySelect, Empty, Field, Loading, Modal, Tabs } from '../ui';
 import { ContactButtons } from '../listing';
@@ -25,8 +25,15 @@ export default function JobsPage() {
     }
   };
   const [hired, setHired] = useState<number[]>([]);
+  // номера сверх дневного счёта списка открываются по одному — кнопкой
+  const [phones, setPhones] = useState<Record<number, string>>({});
+  const showPhone = (j: any) =>
+    act(async () => {
+      const { phone } = await api<{ phone: string }>(`/jobs/${j.id}/phone`, 'POST');
+      setPhones((x) => ({ ...x, [j.id]: phone }));
+    });
   const hire = async (j: any) =>
-    (await act(() => api('/employees', 'POST', { name: j.userName, phone: j.phone, position: t('Водитель'), licenseCats: j.licenseCats, experience: j.experience }), t('Добавлен в «Сотрудники»'))) && setHired((x) => [...x, j.id]);
+    (await act(() => api('/employees', 'POST', { name: j.userName, phone: j.phone || phones[j.id], position: t('Водитель'), licenseCats: j.licenseCats, experience: j.experience }), t('Добавлен в «Сотрудники»'))) && setHired((x) => [...x, j.id]);
   const isVac = form?.kind === 'vacancy';
   // водителю не показываем действия работодателя
   const isDriver = me!.user.role === 'driver';
@@ -88,7 +95,9 @@ export default function JobsPage() {
                     <button className="btn ghost" onClick={async () => confirm(t('Снять объявление?')) && (await act(() => api(`/jobs/${j.id}`, 'DELETE'), t('Объявление снято'))) && reload()}><Trash2 size={16} /> {t('Снять')}</button>
                   ) : (
                     <>
-                      <ContactButtons full phone={j.phone} text={`${t('Здравствуйте! Пишу по объявлению на Ovi')}: ${j.title}`} />
+                      {j.phoneHidden && !phones[j.id]
+                        ? <button className="btn soft" onClick={() => showPhone(j)}><Phone size={16} /> {t('Показать телефон')}</button>
+                        : <ContactButtons full phone={j.phone || phones[j.id]} text={`${t('Здравствуйте! Пишу по объявлению на Ovi')}: ${j.title}`} />}
                       {kind === 'resume' && canHire && <button className="btn soft" disabled={hired.includes(j.id)} onClick={() => hire(j)}><UserPlus size={16} /> {t('В сотрудники')}</button>}
                     </>
                   )}

@@ -120,6 +120,7 @@ export default function ListingPage() {
     }
   };
   const respond = () => once(async () => {
+    if (!priceOk) return; // «350.000» ушло бы как 350 ₸ — ошибка уже показана под полем
     let chatId: number | null = null;
     const ok = await act(async () => {
       const sum = price.replace(/\s/g, '');
@@ -370,7 +371,7 @@ export default function ListingPage() {
                     </Field>
                     <Field label={t('Валюта')}><Select value={currency} onChange={setCurrency} options={meta.currencies.map((c) => ({ value: c, label: c }))} /></Field>
                   </div>
-                  <button className="btn primary block" disabled={busy}><Send size={16} /> {busy ? t('Отправляем…') : t('Отправить отклик')}</button>
+                  <button className="btn primary block" disabled={busy || !priceOk}><Send size={16} /> {busy ? t('Отправляем…') : t('Отправить отклик')}</button>
                   <p className="muted small">{t('После отправки откроется чат с владельцем объявления.')}{l.responsesLeft != null && l.responsesLeft < 3 ? ` ${t('Осталось откликов на это объявление: {n}', { n: l.responsesLeft })}` : ''}</p>
                 </form>
               )}

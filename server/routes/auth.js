@@ -138,18 +138,15 @@ export default function authRoutes(app) {
   // Витрина для гостей: свежие объявления без контактов и названий компаний. Контакты — после входа.
   app.get('/api/public/listings', (req, res) => {
     rateLimit('pub:' + L.ip(req), 60, 60_000);
-    const rows = q(
-      `SELECT l.id, l.kind, l.points, l.body_type, l.cargo_type, l.weight, l.volume, l.date_from, l.date_to, l.rate, l.currency, l.distance_km
-       FROM listings l JOIN companies c ON c.id = l.company_id
-       WHERE l.status = 'active' AND l.date_to >= ? AND c.banned = 0
-         AND ${L.BOOKED('l')} < l.trucks AND NOT ${L.REVIEW_CO('c.id')}
-       ORDER BY l.id DESC LIMIT 12`,
-      L.today(),
-    );
-    res.json(rows.map((r) => ({
-      id: r.id, kind: r.kind, points: L.j(r.points, []).filter((p) => cityById.has(p)), bodyType: r.body_type, cargoType: r.cargo_type, weight: r.weight, volume: r.volume,
-      dateFrom: r.date_from, dateTo: r.date_to, rate: r.rate, currency: r.currency, distanceKm: r.distance_km,
-    })));
+    res.json(L.publicListings());
+  });
+  // Одно объявление — для того, кому прислали ссылку: гость видит, зачем входить (маршрут и ставку), но не контакты.
+  app.get('/api/public/listings/:id', (req, res) => {
+    rateLimit('pub:' + L.ip(req), 60, 60_000);
+    // «не число» — это «не найдено», а не «покажи любое»
+    const [l] = /^\d{1,12}$/.test(req.params.id) ? L.publicListings(Number(req.params.id)) : [];
+    if (!l) throw bad('not_found', 'Объявление не найдено', 404);
+    res.json(l);
   });
 
   app.post('/api/auth/request-code', async (req, res) => {
@@ -315,6 +312,8 @@ export default function authRoutes(app) {
     const b = parse(regSchema, req.body);
     const otp = q1('SELECT * FROM login_codes WHERE reg_token = ?', b.regToken);
     if (!otp || otp.expires < Date.now()) throw bad('code_expired', 'Сессия регистрации истекла, подтвердите номер заново');
+    // номер успели зарегистрировать по другому подтверждению (вторая вкладка, второй телефон) — понятный отказ вместо сбоя базы
+    if (q1('SELECT 1 FROM users WHERE phone = ?', otp.phone)) throw bad('exists', 'Этот номер уже зарегистрирован. Войдите заново', 409);
     const invite = b.joinInvite ? inviteFor(otp.phone) : null;
     if (b.joinInvite && !invite) throw bad('not_found', 'Приглашение не найдено или устарело', 404);
     // водитель без компании: запись на его имя, без формы ИП/ТОО

@@ -1,0 +1,28 @@
+# Проверка каждой правки до выкладки: тесты сервера, переводы и сборка сайта. Непрошедшая проверку правка видна
+# в GitHub красным крестиком — на сервер её выкладывать нельзя.
+name: check
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Тесты
+        run: DATA_DIR="$(mktemp -d)" npm test
+      - name: Переводы
+        run: npm run i18n
+      - name: Сборка
+        run: npm run build
+      - name: Синтаксис установщика
+        run: bash -n scripts/install-server.sh && bash -n scripts/backup-server.sh

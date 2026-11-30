@@ -20,8 +20,12 @@
 // он даёт рассылать уведомления от имени приложения, а скачать его заново в консоли Firebase — минута.
 //
 // На сервере ночной запуск делает таймер jolda-backup (ставит scripts/install-server.sh).
-// Восстановление (после него все пользователи входят заново): остановить jolda; tar -xzf <копия> -C /var/lib/jolda; cp -an <папка копий>/uploads/. /var/lib/jolda/uploads/;
-// chown -R jolda:jolda /var/lib/jolda; запустить jolda.
+// Восстановление (после него все пользователи входят заново):
+//   1. systemctl stop jolda
+//   2. убрать текущую базу в сторону ЦЕЛИКОМ, все три файла: mkdir /var/lib/jolda/old && mv /var/lib/jolda/jolda.db* /var/lib/jolda/old/
+//      (если оставить jolda.db-wal и jolda.db-shm от прежней базы рядом с восстановленной, она будет испорчена)
+//   3. tar -xzf <копия> -C /var/lib/jolda; cp -an <папка копий>/uploads/. /var/lib/jolda/uploads/
+//   4. chown -R jolda:jolda /var/lib/jolda; systemctl start jolda; проверить сайт и только потом удалить папку old
 import { DatabaseSync } from 'node:sqlite';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
