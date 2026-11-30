@@ -28,16 +28,17 @@ export default function companyRoutes(app) {
     const kind = L.ROLES.includes(req.query.kind) ? req.query.kind : null;
     res.json(
       q(
-        `SELECT * FROM company_stats WHERE (name LIKE :t OR bin LIKE :t) AND (:k IS NULL OR kind = :k)
-           AND id NOT IN (SELECT company_id FROM users WHERE is_admin = 1 OR is_review = 1)
+        `SELECT * FROM company_stats cs WHERE (name LIKE :t OR bin LIKE :t) AND (:k IS NULL OR kind = :k)
+           AND id NOT IN (SELECT company_id FROM users WHERE is_admin = 1) AND ${L.SAME_SIDE('cs.id')}
+           AND EXISTS (SELECT 1 FROM users u WHERE u.company_id = cs.id AND u.phone NOT LIKE 'deleted-%')
          ORDER BY (verified = 'verified') DESC, trips DESC, reviews DESC, id DESC LIMIT 100`,
-        { t: term, k: kind },
+        { t: term, k: kind, rv: L.sideOf(req.user) },
       ).map((c) => ({ ...L.companyOut(c), cityId: c.city_id, bin: c.bin })),
     );
   });
   app.get('/api/companies/:id', auth, (req, res) => {
     const c = q1('SELECT * FROM company_stats WHERE id = ?', id(req));
-    if (!c) throw bad('not_found', 'Компания не найдена', 404);
+    if (!c || !L.seesCompany(req.user, c.id)) throw bad('not_found', 'Компания не найдена', 404);
     // контакты сотрудников — в пределах суточного счёта (server/contacts.js); своя компания и партнёры по сделкам — всегда
     const mine = c.id === req.user.company_id;
     if (!mine && !req.user.is_admin) L.rateLimit('card:' + req.user.id, 90, 60_000, 'Слишком много запросов, подождите минуту');
@@ -56,7 +57,7 @@ export default function companyRoutes(app) {
       hadDeal: !!dealBetween(req.user.company_id, c.id),
       isPartner: !!q1('SELECT 1 FROM partners WHERE company_id = ? AND partner_id = ?', req.user.company_id, c.id),
       isBlocked: !!q1('SELECT 1 FROM blocks WHERE company_id = ? AND blocked_id = ?', req.user.company_id, c.id),
-      contacts: q(`SELECT name, phone, role, settings, company_id FROM users WHERE company_id = ? AND is_admin = 0 AND company_role != 'driver' LIMIT 5`, c.id)
+      contacts: q(`SELECT name, phone, role, settings, company_id FROM users WHERE company_id = ? AND is_admin = 0 AND company_role != 'driver' AND phone NOT LIKE 'deleted-%' LIMIT 5`, c.id)
         .map((u) => ({ name: u.name, role: u.role, phone: contact ? L.phoneFor(req.user, u) : null })),
       vehicles: q1('SELECT COUNT(*) AS n FROM vehicles WHERE company_id = ?', c.id).n,
       documents: q(`SELECT kind FROM documents WHERE company_id = ? AND status = 'approved' GROUP BY kind`, c.id).map((d) => d.kind),
@@ -82,8 +83,8 @@ export default function companyRoutes(app) {
         `SELECT b.id, b.reason, b.review, b.reply, b.created_at AS createdAt, b.author_company = :c AS mine, b.company_id = :c AS aboutUs,
            :admin AS canDelete, a.verified = 'verified' AS counted, t.id AS companyId, t.name, t.form, t.bin, a.name AS author, (SELECT COUNT(*) FROM blacklist x WHERE x.company_id = t.id) AS total
          FROM blacklist b JOIN companies t ON t.id = b.company_id JOIN companies a ON a.id = b.author_company
-         WHERE t.name LIKE :t OR t.bin LIKE :t ORDER BY b.id DESC LIMIT 200`,
-        { c: req.user.company_id, t: `%${String(req.query.q || '').trim()}%`, admin: req.user.is_admin ? 1 : 0 },
+         WHERE (t.name LIKE :t OR t.bin LIKE :t) AND ${L.SAME_SIDE('t.id')} ORDER BY b.id DESC LIMIT 200`,
+        { c: req.user.company_id, t: `%${String(req.query.q || '').trim()}%`, admin: req.user.is_admin ? 1 : 0, rv: L.sideOf(req.user) },
       ).map((b) => ({ ...b, mine: !!b.mine, aboutUs: !!b.aboutUs, canDelete: !!b.canDelete, counted: !!b.counted })),
     );
   });
@@ -91,7 +92,7 @@ export default function companyRoutes(app) {
     const b = parse(z.object({ companyId: z.number().int(), reason: z.string().trim().min(3).max(200), review: z.string().trim().max(1000).default('') }), req.body);
     L.requireActiveCompany(req.user);
     if (b.companyId === req.user.company_id) throw bad('own', 'Нельзя добавить свою компанию');
-    if (!q1('SELECT 1 FROM companies WHERE id = ?', b.companyId)) throw bad('not_found', 'Компания не найдена', 404);
+    if (!q1('SELECT 1 FROM companies WHERE id = ?', b.companyId) || !L.seesCompany(req.user, b.companyId)) throw bad('not_found', 'Компания не найдена', 404);
     if (!dealBetween(req.user.company_id, b.companyId))
       throw bad('no_deal', 'В чёрный список можно внести только компанию, с которой у вас был рейс. Если это мошенники — нажмите «Пожаловаться модератору»', 403);
     // правка своей записи компанию повторно не уведомляет
@@ -336,8 +337,8 @@ export default function companyRoutes(app) {
         `SELECT j.id, j.kind, j.title, j.city_id AS cityId, j.vehicle, j.license_cats AS licenseCats, j.experience, j.salary, j.date_from AS dateFrom,
            j.description, CASE WHEN j.user_id = :u OR COALESCE(json_extract(u.settings, '$.showPhone'), 1) THEN j.phone END AS phone, j.created_at AS createdAt, j.user_id = :u AS mine, u.name AS userName, c.name AS companyName, c.id AS companyId
          FROM jobs j JOIN users u ON u.id = j.user_id JOIN companies c ON c.id = j.company_id
-         WHERE j.kind = :k AND j.status = 'active' AND c.banned = 0 AND (:city IS NULL OR j.city_id = :city) ORDER BY j.id DESC LIMIT 200`,
-        { u: req.user.id, k: kind, city: cityById.has(req.query.city) ? req.query.city : null },
+         WHERE j.kind = :k AND j.status = 'active' AND c.banned = 0 AND (:city IS NULL OR j.city_id = :city) AND ${L.SAME_SIDE('c.id')} ORDER BY j.id DESC LIMIT 200`,
+        { u: req.user.id, k: kind, city: cityById.has(req.query.city) ? req.query.city : null, rv: L.sideOf(req.user) },
       ).map((r) => ({ ...r, mine: !!r.mine })),
     );
   });

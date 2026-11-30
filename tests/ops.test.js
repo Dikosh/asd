@@ -230,6 +230,7 @@ test('сервер предупреждает администратора о п
   assert.deepEqual(codes({ status: { lastOk: '2026-11-17T03:30:00Z' } }), ['backup'], 'последняя копия — двое суток назад');
   assert.deepEqual(codes({ status: { lastOk: '2026-11-18T03:30:00Z' } }), [], 'вчерашняя ночная копия — норма');
   assert.deepEqual(codes({ status: { ...fine.status, remote: 'failed' } }), ['backup_remote']);
+  assert.deepEqual(codes({ status: { ...fine.status, remote: 'off' } }), ['backup_single'], 'второй площадки нет — копии пропадут вместе с сервером');
   assert.deepEqual(codes({ free: 2 * GB }), ['disk'], 'меньше десятой части диска');
   assert.deepEqual(codes({ free: 0.5 * GB, total: 4 * GB }), ['disk']);
   assert.equal(healthProblems({ ...fine, free: 2 * GB })[0].vars.n, '2.0');

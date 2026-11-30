@@ -54,6 +54,8 @@ function postMessage(chatId, sender, text, fileId = null, { silent = false } = {
 function chatOf(req) {
   const chat = q1('SELECT * FROM chats WHERE id = ?', Number(req.params.id));
   if (!chat || (chat.owner_company !== req.user.company_id && chat.peer_company !== req.user.company_id)) throw bad('not_found', 'Чат не найден', 404);
+  // переписка тестового аккаунта с настоящей компанией (осталась с прежних времён) закрыта обеим сторонам
+  if (!L.seesCompany(req.user, chat.owner_company === req.user.company_id ? chat.peer_company : chat.owner_company)) throw bad('not_found', 'Чат не найден', 404);
   return chat;
 }
 
@@ -192,6 +194,7 @@ function addTripFile(t, b, by) {
 function tripOf(req) {
   const t = withTerms(q1(`${TRIP_SQL} WHERE t.id = ?`, Number(req.params.id)));
   if (!t || (t.customer_company !== req.user.company_id && t.carrier_company !== req.user.company_id)) throw bad('not_found', 'Рейс не найден', 404);
+  if (!L.seesCompany(req.user, t.customer_company === req.user.company_id ? t.carrier_company : t.customer_company)) throw bad('not_found', 'Рейс не найден', 404);
   // водитель из команды видит только рейсы, на которые его назначили
   if (req.user.company_role === 'driver' && t.driver_user !== req.user.id) throw bad('not_found', 'Рейс не найден', 404);
   return t;
@@ -400,9 +403,10 @@ export default function dealRoutes(app) {
          WHERE ${where} ORDER BY r.id DESC LIMIT 200`,
         p,
       );
+    const same = L.sameSide(req.user);
     res.json({
-      incoming: rows(`l.company_id = :c AND r.status != 'withdrawn'`, { c: req.user.company_id }),
-      outgoing: rows('r.company_id = :c', { c: req.user.company_id }),
+      incoming: rows(`l.company_id = :c AND r.status != 'withdrawn'`, { c: req.user.company_id }).filter((r) => same(r.companyId)),
+      outgoing: rows('r.company_id = :c', { c: req.user.company_id }).filter((r) => same(r.ownerCompanyId)),
     });
   });
 
@@ -480,6 +484,7 @@ export default function dealRoutes(app) {
 
   // ---------- чат ----------
   app.get('/api/chats', auth, staff, (req, res) => {
+    const same = L.sameSide(req.user);
     res.json(
       q(
         `SELECT c.id, c.listing_id AS listingId, l.kind, l.from_id AS fromId, l.to_id AS toId, pc.name AS peerCompany, pc.id AS peerCompanyId,
@@ -493,7 +498,7 @@ export default function dealRoutes(app) {
          JOIN companies pc ON pc.id = CASE WHEN c.owner_company = :c THEN c.peer_company ELSE c.owner_company END
          WHERE c.owner_company = :c OR c.peer_company = :c ORDER BY lastAt DESC LIMIT 300`,
         { c: req.user.company_id },
-      ).map(({ peerSettings, peerUserCompany, ...c }) => {
+      ).filter((c) => same(c.peerCompanyId)).map(({ peerSettings, peerUserCompany, ...c }) => {
         // если одна из компаний скрыла другую, переписка закрыта и контакты не показываем
         const blocked = !!q1('SELECT 1 FROM blocks WHERE (company_id = :a AND blocked_id = :b) OR (company_id = :b AND blocked_id = :a)', { a: req.user.company_id, b: c.peerCompanyId });
         return { ...c, blocked, peerPhone: blocked ? null : L.phoneFor(req.user, { phone: c.peerPhone, settings: peerSettings, company_id: peerUserCompany }) };
@@ -589,8 +594,10 @@ export default function dealRoutes(app) {
     // водитель из команды видит только свои рейсы
     const driver = req.user.company_role === 'driver';
     const where = driver ? 't.driver_user = :u' : '(t.customer_company = :c OR t.carrier_company = :c)';
+    const same = L.sameSide(req.user);
     res.json(
       q(`${TRIP_SQL} WHERE ${where} ORDER BY (t.status = 'active') DESC, t.id DESC LIMIT 200`, driver ? { u: req.user.id } : { c: req.user.company_id })
+        .filter((t) => same(t.customer_company === req.user.company_id ? t.carrier_company : t.customer_company))
         .map((t) => tripOut(withTerms(t), req.user)),
     );
   });

@@ -118,15 +118,21 @@ export async function handleMessage(m) {
   const phone = /^\d{8,15}$/.test(m.from || '') ? '+' + m.from : null;
   if (start) {
     const row = q1(`SELECT ticket, phone, known, expires, wa_state AS state, wa_lang AS lang FROM login_codes WHERE wa_start = ? AND channel = 'wa'`, start);
-    if (!row || row.state !== 'new') return; // чужая, уже использованная или выдуманная метка
+    // чужая, уже использованная или выдуманная метка. warned — на эту метку уже ответили «срок вышел» или «не тот номер»
+    if (!row || (row.state !== 'new' && row.state !== 'warned')) return;
     // человек скрыл номер в WhatsApp: вместо номера приходит внутренний идентификатор, подтвердить нечего
     if (!phone) {
       set(row.ticket, 'fail');
       return m.from_user_id ? reply({ recipient: m.from_user_id }, text('hidden', row.lang)) : undefined;
     }
     const to = { to: phone };
-    if (row.expires < Date.now()) return reply(to, text('expired', row.lang));
-    if (row.phone !== phone) return reply(to, text('mismatch', row.lang));
+    // Отказ отправляется один раз на метку: иначе одной старой ссылкой можно выпросить сколько угодно ответов
+    // и за день сжечь месячный запас бесплатных (WHATSAPP_MONTH_MAX) — вход через WhatsApp встал бы у всех.
+    if (row.expires < Date.now() || row.phone !== phone) {
+      if (row.state === 'warned') return;
+      set(row.ticket, 'warned');
+      return reply(to, text(row.expires < Date.now() ? 'expired' : 'mismatch', row.lang));
+    }
     if (row.known) return set(row.ticket, 'ok');
     set(row.ticket, 'pick');
     if (!(await reply(to, text('pick', row.lang)))) set(row.ticket, 'fail');
@@ -138,7 +144,7 @@ export async function handleMessage(m) {
   if (!row) return;
   if (row.pick === pick) return set(row.ticket, 'ok');
   // не совпало — закрываем все ожидающие входы этого номера: число нельзя подбирать
-  run(`UPDATE login_codes SET wa_state = 'no' WHERE phone = ? AND channel = 'wa' AND wa_state IN ('new', 'pick')`, phone);
+  run(`UPDATE login_codes SET wa_state = 'no' WHERE phone = ? AND channel = 'wa' AND wa_state IN ('new', 'warned', 'pick')`, phone);
   return reply({ to: phone }, text('wrong', row.lang));
 }
 

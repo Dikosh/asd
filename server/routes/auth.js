@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { q, q1, run, insert, tx, UPLOAD_DIR } from '../db.js';
 import { CITIES, cityById, isValidBin } from '../geo.js';
 import * as L from '../lib.js';
+import { claimDeparted, departed, rememberDeparted, reportReturn } from '../departed.js';
 import { notify } from '../notify.js';
 import { REVIEW, cancelReviewTrips, ensureReview, reviewCode } from '../review.js';
 import { sendSms } from '../sms.js';
@@ -319,22 +320,33 @@ export default function authRoutes(app) {
     // водитель без компании: запись на его имя, без формы ИП/ТОО
     if (!invite && b.role === 'driver') Object.assign(b, { companyName: b.companyName || b.name, companyForm: '' });
     if (!invite && (!b.companyName || (!b.companyForm && b.role !== 'driver') || !b.role)) throw bad('validation', 'Укажите компанию и роль');
+    // с этого номера уже удаляли аккаунт заблокированной компании или компании с плохой историей (server/departed.js)
+    const past = departed('phone', otp.phone);
+    // в чужую команду блокировку не перенести — заблокированный в неё не входит; о плохой истории узнают модераторы
+    if (invite && past?.banned) throw bad('banned', 'Компания заблокирована модератором. Причина и обжалование — в разделе «Помощь → Поддержка»', 403);
     const userId = tx(() => {
       run('UPDATE login_codes SET reg_token = NULL, expires = 0 WHERE ticket = ?', otp.ticket);
       const isAdmin = ADMIN_PHONES.has(otp.phone) ? 1 : 0;
       if (invite) {
         // сотрудник присоединяется к компании, которая его пригласила
         run('DELETE FROM invites WHERE id = ?', invite.id);
+        if (past) claimDeparted(past);
         return insert('INSERT INTO users(name, phone, email, role, company_id, company_role, accepted_terms, is_admin) VALUES(?, ?, ?, ?, ?, ?, ?, ?)',
           b.name, otp.phone, b.email, invite.role === 'driver' ? 'driver' : invite.kind, invite.company_id, invite.role === 'driver' ? 'driver' : 'manager', L.now(), isAdmin);
       }
-      const companyId = insert('INSERT INTO companies(name, form, kind) VALUES(?, ?, ?)', b.companyName, b.companyForm, b.role);
+      const companyId = insert('INSERT INTO companies(name, form, kind, banned, ban_reason) VALUES(?, ?, ?, ?, ?)', b.companyName, b.companyForm, b.role, past?.banned ? 1 : 0, past?.banned ? past.ban_reason : '');
+      if (past) claimDeparted(past, companyId);
       return insert('INSERT INTO users(name, phone, email, role, company_id, accepted_terms, is_admin) VALUES(?, ?, ?, ?, ?, ?, ?)', b.name, otp.phone, b.email, b.role, companyId, L.now(), isAdmin);
     });
+    const user = q1('SELECT * FROM users WHERE id = ?', userId);
+    if (past) {
+      L.resetCompanyCache();
+      reportReturn(past, q1('SELECT id, name FROM companies WHERE id = ?', user.company_id));
+    }
     L.startSession(req, res, userId);
     rememberDevice(req, res, otp.phone);
     L.setCookie(req, res, 'otp', '', 0, '/api/auth');
-    res.json(L.meOut(q1('SELECT * FROM users WHERE id = ?', userId)));
+    res.json(L.meOut(user));
   });
 
   // Быстрый вход под демо-аккаунтом — только в демо-режиме.
@@ -411,27 +423,42 @@ export default function authRoutes(app) {
         // сотрудники и машины — это данные людей, которых платформа больше не обслуживает. Название остаётся в истории рейсов и отзывах
         run(`UPDATE responses SET status = 'declined' WHERE status = 'sent' AND listing_id IN (SELECT id FROM listings WHERE company_id = ? AND status = 'active')`, mine);
         run(`UPDATE listings SET status = 'archived', closed_at = ? WHERE company_id = ? AND status = 'active'`, L.now(), mine);
+        rememberDeparted(mine, u.phone);
         run(`UPDATE jobs SET status = 'closed', phone = '' WHERE company_id = ?`, mine);
         run(`UPDATE services SET removed = 1, phone = '' WHERE company_id = ?`, mine);
         run('DELETE FROM documents WHERE company_id = ?', mine);
         run('DELETE FROM employees WHERE company_id = ?', mine);
         run('DELETE FROM vehicles WHERE company_id = ?', mine);
         run('DELETE FROM invites WHERE company_id = ?', mine);
-        run(`UPDATE companies SET bin = NULL, about = '' WHERE id = ?`, mine);
+        // запись водителя без компании названа его именем — оно стирается вместе с остальным
+        run(`UPDATE companies SET bin = NULL, about = '', name = CASE WHEN form = '' THEN 'Аккаунт удалён' ELSE name END WHERE id = ?`, mine);
       } else {
         // компания работает дальше: объявления, вакансии, услуги и текущие сделки человека переходят владельцу
         const boss = (others.find((o) => o.company_role === 'owner') || others[0]).id;
+        // владелец скрыл свой номер — в карточки он не подставляется (`phoneFor`): останутся без номера, пока владелец не укажет
+        const bossRow = q1('SELECT phone, settings FROM users WHERE id = ?', boss);
+        const bossPhone = L.j(bossRow.settings, {}).showPhone === false ? '' : bossRow.phone;
         run('UPDATE listings SET user_id = ? WHERE user_id = ? AND company_id = ?', boss, u.id, mine);
-        run('UPDATE jobs SET user_id = ? WHERE user_id = ? AND company_id = ?', boss, u.id, mine);
-        run('UPDATE services SET user_id = ? WHERE user_id = ? AND company_id = ?', boss, u.id, mine);
+        // резюме — личное, оно закрывается; в вакансиях и карточках услуг номер уходящего меняется на номер владельца
+        run(`UPDATE jobs SET status = 'closed', phone = '' WHERE user_id = ? AND kind = 'resume'`, u.id);
+        run('UPDATE jobs SET user_id = ?, phone = CASE WHEN phone = ? THEN ? ELSE phone END WHERE user_id = ? AND company_id = ?', boss, u.phone, bossPhone, u.id, mine);
+        run('UPDATE services SET user_id = ?, phone = CASE WHEN phone = ? THEN ? ELSE phone END WHERE user_id = ? AND company_id = ?', boss, u.phone, bossPhone, u.id, mine);
+        // номер мог остаться в записях, которые вёл не он сам
+        run(`UPDATE jobs SET phone = ? WHERE company_id = ? AND phone = ?`, bossPhone, mine, u.phone);
+        run(`UPDATE services SET phone = ? WHERE company_id = ? AND phone = ?`, bossPhone, mine, u.phone);
         run(`UPDATE trips SET customer_user = ? WHERE customer_user = ? AND status = 'active'`, boss, u.id);
         run(`UPDATE trips SET carrier_user = ? WHERE carrier_user = ? AND status = 'active'`, boss, u.id);
         // сотрудник уходит из команды в свою пустую компанию — как при удалении из команды
         const own = insert(`INSERT INTO companies(name, form, kind) VALUES('—', 'ИП', ?)`, u.role);
         run(`UPDATE users SET company_id = ?, company_role = 'owner' WHERE id = ?`, own, u.id);
       }
+      // записи, оставшиеся в прежних компаниях человека: его объявления о работе закрываются, номер стирается везде
+      run(`UPDATE jobs SET status = 'closed', phone = '' WHERE user_id = ?`, u.id);
+      run(`UPDATE jobs SET phone = '' WHERE phone = ?`, u.phone);
+      run(`UPDATE services SET phone = '' WHERE phone = ?`, u.phone);
       // в завершённых рейсах человек остаётся водителем, но без имени и номера
       run(`UPDATE trips SET driver_name = '', driver_phone = '' WHERE driver_user = ?`, u.id);
+      run(`UPDATE trips SET driver_phone = '' WHERE driver_phone = ? AND status != 'active'`, u.phone);
       for (const t of ['notifications', 'searches', 'marks', 'listing_views', 'feedback']) run(`DELETE FROM ${t} WHERE user_id = ?`, u.id);
       run('DELETE FROM invites WHERE phone = ? OR user_id = ?', u.phone, u.id);
       for (const t of ['login_codes', 'known_devices', 'tg_links']) run(`DELETE FROM ${t} WHERE phone = ?`, u.phone);
@@ -460,9 +487,17 @@ export default function authRoutes(app) {
       if (b.bin && !/^\d{12}$/.test(b.bin)) throw bad('bin', 'БИН/ИИН — это 12 цифр');
       if (b.bin && !isValidBin(b.bin)) throw bad('bin', 'БИН/ИИН не прошёл проверку контрольного разряда');
       if (b.bin && q1('SELECT 1 FROM companies WHERE bin = ? AND id != ?', b.bin, id)) throw bad('bin_taken', 'Компания с таким БИН/ИИН уже зарегистрирована. Если это ваша компания, напишите в поддержку', 409);
+      // компанию с этим БИН удалили во время блокировки или с плохой историей (server/departed.js); проверяем только смену БИН
+      const cur = q1('SELECT bin, banned FROM companies WHERE id = ?', id);
+      const past = (cur.bin || '') !== b.bin ? departed('bin', b.bin) : undefined;
+      if (past?.banned && !cur.banned) throw bad('bin_banned', 'Компания с таким БИН/ИИН заблокирована модератором. Обжалование — через поддержку', 409);
       // смена БИН сбрасывает подтверждение компании
       L.resetCompanyCache();
       run(`UPDATE companies SET bin = ?, verified = CASE WHEN bin IS ? THEN verified ELSE 'none' END WHERE id = ?`, b.bin || null, b.bin || null, id);
+      if (past) {
+        claimDeparted(past, id);
+        if (!past.banned) reportReturn(past, q1('SELECT id, name FROM companies WHERE id = ?', id));
+      }
     }
     res.json(L.meOut(req.user));
   });

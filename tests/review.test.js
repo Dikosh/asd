@@ -130,7 +130,8 @@ test('примеры объявлений видят только проверя
   assert.equal((await http('POST', `/api/listings/${id}/responses`, { message: 'x' })).status, 404);
   assert.equal((await http('POST', `/api/listings/${id}/mark`, { marked: true })).status, 404);
   const owner = q1('SELECT company_id FROM listings WHERE id = ?', id).company_id;
-  assert.deepEqual((await get(`/api/companies/${owner}`)).listings, []);
+  assert.equal((await http('GET', `/api/companies/${owner}`)).status, 404, 'карточка тестовой компании настоящим людям не открывается');
+  assert.equal((await http('POST', `/api/complaints`, { companyId: owner, reason: 'other' })).status, 404);
   assert.ok(!JSON.stringify(await get('/api/stats/prices?kind=cargo')).includes('almaty'));
 
   // объявление, которое проверяющий разместит сам, настоящим людям тоже не видно и не рассылается
@@ -141,10 +142,56 @@ test('примеры объявлений видят только проверя
   assert.equal((await get('/api/listings?kind=cargo')).total, 0);
   assert.equal(q1('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ?', user).n, 0);
 
-  // а настоящее объявление проверяющий видит вместе со всеми
-  insert(`INSERT INTO listings(kind, user_id, company_id, points, from_id, to_id, date_from, date_to) VALUES('cargo', ?, ?, '["almaty","astana"]', 'almaty', 'astana', ?, ?)`, user, company, today, today);
+  // И наоборот: вход в тестовый аккаунт есть у посторонних (проверяющие магазинов, тестировщики), поэтому настоящих
+  // объявлений, компаний, телефонов и людей он не видит и дотянуться до них не может.
+  const real = insert(`INSERT INTO listings(kind, user_id, company_id, points, from_id, to_id, date_from, date_to) VALUES('cargo', ?, ?, '["almaty","astana"]', 'almaty', 'astana', ?, ?)`, user, company, today, today);
+  insert(`INSERT INTO jobs(kind, user_id, company_id, title, city_id, phone) VALUES('vacancy', ?, ?, 'Водитель на тягач', 'almaty', '+77059990077')`, user, company);
+  insert(`INSERT INTO services(company_id, user_id, category, title, all_country, phone, paid_until) VALUES(?, ?, 'relocation', 'Перегон по стране', 1, '+77059990077', '2099-01-01')`, company, user);
   assert.equal((await get('/api/listings?kind=cargo')).total, 1);
-  assert.equal((await carrier('GET', '/api/listings?kind=cargo')).data.total, 10);
+  assert.equal((await carrier('GET', '/api/listings?kind=cargo')).data.total, 9, 'настоящего объявления в поиске проверяющего нет');
+  assert.equal((await carrier('GET', `/api/listings/${real}`)).status, 404);
+  assert.equal((await carrier('POST', `/api/listings/${real}/responses`, { message: 'x' })).status, 404);
+  assert.equal((await carrier('POST', `/api/listings/${real}/mark`, { marked: true })).status, 404);
+  assert.equal((await carrier('GET', `/api/companies/${company}`)).status, 404);
+  assert.equal((await carrier('POST', `/api/companies/${company}/block`, { on: true })).status, 404);
+  assert.equal((await carrier('POST', '/api/complaints', { companyId: company, reason: 'other' })).status, 404);
+  const seen = JSON.stringify([
+    (await carrier('GET', '/api/companies')).data,
+    (await carrier('GET', '/api/jobs')).data,
+    (await carrier('GET', '/api/services')).data,
+    (await carrier('GET', '/api/relocators')).data,
+    (await carrier('GET', '/api/recommendations')).data,
+    (await carrier('GET', '/api/marks')).data,
+    (await carrier('GET', '/api/blacklist')).data,
+  ]);
+  for (const secret of ['Живая', 'Живой', '+77059990077', 'Водитель на тягач', 'Перегон по стране']) assert.ok(!seen.includes(secret), `проверяющий видит «${secret}»`);
+  // настоящий человек всё это видит — фильтр не спрятал лишнего
+  assert.equal((await get('/api/jobs')).length, 1);
+  assert.equal((await get('/api/services')).length, 1);
+  assert.ok(JSON.stringify(await get('/api/companies')).includes('Живая'));
+  // приглашение в команду — уведомление настоящему человеку: из тестового аккаунта его не отправить
+  const invite = await customer('POST', '/api/team/invite', { phone: '+77059990077', role: 'manager' });
+  assert.equal(invite.status, 403, JSON.stringify(invite.data));
+  assert.equal(q1('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ?', user).n, 0);
+  // и в настоящую компанию тестовый аккаунт по приглашению не переходит
+  assert.equal((await http('POST', '/api/team/invite', { phone: A, role: 'manager' })).status, 200);
+  assert.equal((await carrier('POST', '/api/team/accept', { accept: true })).status, 403);
+  assert.equal((await carrier('POST', '/api/team/accept', { accept: false })).status, 200);
+
+  // переписка и отклик, оставшиеся с тех пор, когда тестовый аккаунт видел настоящие объявления, скрыты обеим сторонам
+  const rc = q1('SELECT id, company_id FROM users WHERE phone = ?', A);
+  const chat = insert('INSERT INTO chats(listing_id, owner_id, peer_id, owner_company, peer_company) VALUES(?, ?, ?, ?, ?)', real, user, rc.id, company, rc.company_id);
+  insert(`INSERT INTO messages(chat_id, sender_id, text) VALUES(?, ?, 'старое сообщение')`, chat, user);
+  const old = insert(`INSERT INTO responses(listing_id, user_id, company_id, message, status) VALUES(?, ?, ?, 'старый отклик', 'sent')`, real, rc.id, rc.company_id);
+  assert.ok(!JSON.stringify((await carrier('GET', '/api/chats')).data).includes('Живая'));
+  assert.equal((await carrier('GET', `/api/chats/${chat}/messages`)).status, 404);
+  assert.equal((await carrier('POST', `/api/chats/${chat}/messages`, { text: 'привет' })).status, 404);
+  assert.ok(!JSON.stringify((await carrier('GET', '/api/responses')).data).includes('Живая'));
+  assert.ok(!JSON.stringify(await get('/api/chats')).includes('Review'));
+  assert.ok(!JSON.stringify(await get('/api/responses')).includes('Review'));
+  // при следующем входе проверяющего такой отклик отзывается
+  await signIn(A, CODE_A);
+  assert.equal(q1('SELECT status FROM responses WHERE id = ?', old).status, 'withdrawn');
 });
 
 test('удаление аккаунта работает несмотря на активный рейс, а следующий вход создаёт всё заново', async () => {

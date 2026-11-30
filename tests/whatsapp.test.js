@@ -139,6 +139,24 @@ test('сообщение с другого номера вход не откры
   assert.equal((await poll(me, '+77022223344')).data.sent, false);
 });
 
+test('отказ на одну метку уходит один раз: старой ссылкой бесплатные ответы не выжечь; с верного номера вход остаётся', async () => {
+  const me = visitor();
+  const r = await ask(me, '+77066667788');
+  sent.length = 0;
+  for (let i = 0; i < 5; i++) await say('77029998877', hello(r));
+  assert.equal(sent.length, 1, 'пять сообщений с чужого номера — один ответ');
+  assert.match(sent[0].text.body, /другой номер/);
+  await say('77066667788', hello(r));
+  assert.equal(sent.length, 2, 'хозяин номера получает вопрос с числом');
+  assert.equal((await poll(me, '+77066667788')).data.sent, true);
+
+  const late = await ask(visitor(), '+77066667789');
+  run(`UPDATE login_codes SET expires = ? WHERE phone = '+77066667789'`, Date.now() - 1);
+  sent.length = 0;
+  for (let i = 0; i < 5; i++) await say('77066667789', hello(late));
+  assert.equal(sent.length, 1, 'на просроченную метку — тоже один ответ');
+});
+
 test('без подписи Meta, с чужой подписью, для чужого номера и с выдуманной меткой сообщения не действуют', async () => {
   const me = visitor();
   const r = await ask(me, '+77033334455');

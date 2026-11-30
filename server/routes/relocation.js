@@ -45,7 +45,8 @@ export default function relocationRoutes(app) {
          (SELECT COUNT(*) FROM trips t JOIN listings l ON l.id = t.listing_id
            WHERE l.kind = 'relocation' AND t.status = 'completed' AND (t.driver_user = u.id OR (t.driver_user IS NULL AND t.carrier_user = u.id))) AS done
        FROM users u JOIN companies c ON c.id = u.company_id
-       WHERE u.relocator = 1 AND c.banned = 0 AND u.company_role != 'driver'`,
+       WHERE u.relocator = 1 AND c.banned = 0 AND u.company_role != 'driver' AND ${L.SAME_SIDE('c.id', '?')}`,
+      L.sideOf(req.user),
     );
     const out = [];
     for (const r of rows) {

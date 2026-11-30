@@ -203,11 +203,14 @@ CREATE INDEX IF NOT EXISTS tg_links_chat ON tg_links(chat_id);
 CREATE INDEX IF NOT EXISTS login_codes_tg ON login_codes(tg_start) WHERE tg_start IS NOT NULL;`);
 addColumn('tg_links', 'used_at', 'TEXT');
 // вход через WhatsApp (server/whatsapp.js): метка из готового сообщения, число с экрана, язык и состояние:
-// new → pick (ждём число) → ok (можно входить); no — число не совпало, fail — ответить не удалось
+// new → pick (ждём число) → ok (можно входить); no — число не совпало, fail — ответить не удалось;
+// warned — на метку уже ответили отказом (срок вышел, не тот номер): с верного номера войти ещё можно, второго отказа не будет
 for (const c of ['wa_start', 'wa_pick', 'wa_lang', 'wa_state']) addColumn('login_codes', c, 'TEXT');
 db.exec(`CREATE INDEX IF NOT EXISTS login_codes_wa ON login_codes(wa_start) WHERE wa_start IS NOT NULL;`);
 addColumn('push_subs', 'sid', 'TEXT');
 addColumn('push_devices', 'sid', 'TEXT');
+// отметки об удалённых аккаунтах с блокировкой или плохой историей (server/departed.js): отпечаток номера или БИН, не сами данные
+db.exec(`CREATE TABLE IF NOT EXISTS departed(mark TEXT PRIMARY KEY, company_id INTEGER NOT NULL, banned INTEGER NOT NULL DEFAULT 0, ban_reason TEXT NOT NULL DEFAULT '', created_at ${TS})`);
 // служебные отметки сервера между запусками (например, в каком режиме он работал в прошлый раз)
 db.exec('CREATE TABLE IF NOT EXISTS app_state(key TEXT PRIMARY KEY, value TEXT NOT NULL)');
 // рейсы, созданные до появления подтверждения, считаются подтверждёнными — их не останавливаем

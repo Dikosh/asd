@@ -60,7 +60,7 @@ export default function shipperRoutes(app) {
   app.post('/api/shippers/:id/open', auth, (req, res) => {
     const sid = Number(req.params.id);
     // один человек — один переход в сутки
-    if (!req.user.is_admin && !req.user.is_demo && L.firstTime(`sh:${req.user.id}:${sid}`)) run('UPDATE shippers SET clicks = clicks + 1 WHERE id = ? AND visible = 1', sid);
+    if (!req.user.is_admin && !req.user.is_demo && !req.user.is_review && L.firstTime(`sh:${req.user.id}:${sid}`)) run('UPDATE shippers SET clicks = clicks + 1 WHERE id = ? AND visible = 1', sid);
     res.json({ ok: true });
   });
 

@@ -7,6 +7,7 @@ import { notify } from './notify.js';
 
 const BACKUP_MAX_AGE = 36 * 3600_000; // ночная копия делается раз в сутки; полтора дня без неё — уже сбой
 const GB = 1024 ** 3;
+const DAY = 86400_000;
 
 /** Что не так. status — содержимое backup-status.json (или null), free/total — место на диске в байтах. */
 export function healthProblems({ status, free, total, now = Date.now() }) {
@@ -15,6 +16,9 @@ export function healthProblems({ status, free, total, now = Date.now() }) {
     out.push({ code: 'backup', title: 'Резервные копии не создаются', body: 'Последняя удачная копия была больше полутора суток назад. Проверьте сервер.' });
   } else if (status.remote === 'failed') {
     out.push({ code: 'backup_remote', title: 'Копия не отправлена в запасное хранилище', body: 'Копии остаются только на самом сервере. Проверьте настройку BACKUP_REMOTE.' });
+  } else if (status.remote === 'off') {
+    // второй площадки нет вовсе: поломка или потеря сервера унесёт и базу, и все копии разом
+    out.push({ code: 'backup_single', every: 7 * DAY, title: 'Копии хранятся только на самом сервере', body: 'Если сервер сломается или пропадёт, база и все копии пропадут вместе с ним. Подключите вторую площадку для копий (BACKUP_REMOTE).' });
   }
   // меньше десятой части диска или меньше гигабайта
   if (free < Math.max(GB, total * 0.1)) {
@@ -47,7 +51,7 @@ export function reportFailure(e, now = Date.now()) {
   }
 }
 
-/** Проверка и уведомление администраторам; об одной и той же беде — не чаще раза в сутки. */
+/** Проверка и уведомление администраторам; об одной и той же беде — не чаще раза в сутки (о копиях без второй площадки — раз в неделю). */
 export function checkHealth(now = Date.now()) {
   let status = null;
   try {
@@ -58,7 +62,7 @@ export function checkHealth(now = Date.now()) {
   for (const p of problems) {
     const key = `health:${p.code}`;
     const last = Number(q1('SELECT value FROM app_state WHERE key = ?', key)?.value || 0);
-    if (now - last < 86400_000) continue;
+    if (now - last < (p.every || DAY)) continue;
     run('INSERT INTO app_state(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, String(now));
     console.error(`[health] ${p.title}`);
     for (const a of q('SELECT id FROM users WHERE is_admin = 1')) notify(a.id, { kind: 'system', title: p.title, body: p.body, vars: p.vars || {}, link: '/cabinet/admin' });

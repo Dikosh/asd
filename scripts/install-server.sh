@@ -113,24 +113,38 @@ id jolda-build >/dev/null 2>&1 || useradd --system --create-home --home-dir "$BU
 install -d -m 755 -o jolda-build -g jolda-build "$APP"
 chown -R jolda-build:jolda-build "$APP" "$BUILD_HOME"
 build() { (cd "$APP" && runuser -u jolda-build -- env HOME="$BUILD_HOME" "$@"); }
-if [ -d "$APP/.git" ]; then build git fetch -q origin main && build git reset -q --hard origin/main
+# Новый код сначала только скачивается, на место он встаёт после копии базы (ниже): если копия не получится,
+# обновление остановится, а на сервере ничего не изменится.
+if [ -d "$APP/.git" ]; then build git fetch -q origin main
 else build git clone -q --depth 1 "$REPO" "$APP"; fi
 cd "$APP"
 # Резервные копии делает администратор сервера (root). Их скрипт берём из только что скачанного кода до сборки и храним
 # отдельно: сборка, даже с подменённой библиотекой, не сможет подсунуть администратору свой код.
-install -D -m 644 -o root -g root "$APP/scripts/backup.mjs" /usr/local/lib/jolda/backup.mjs
+BACKUP_NEW="$(mktemp)"
+build git show origin/main:scripts/backup.mjs > "$BACKUP_NEW"
+install -D -m 644 -o root -g root "$BACKUP_NEW" /usr/local/lib/jolda/backup.mjs
+rm -f "$BACKUP_NEW"
+# Перед обновлением — копия текущей базы: если обновление что-то испортит, будет к чему вернуться. Такие копии хранятся
+# отдельно от ночных (последние 5): серия обновлений ночные копии не вытесняет. Без копии обновление не продолжается:
+# обновлять базу, к которой нельзя вернуться, — это риск потерять всё. Обойти осознанно: NO_BACKUP=1.
+if [ -f "$DATA/jolda.db" ]; then
+  if ! DATA_DIR="$DATA" node /usr/local/lib/jolda/backup.mjs /var/backups/jolda --update; then
+    if [ "${NO_BACKUP:-0}" = 1 ]; then
+      echo "Копия перед обновлением не удалась. Обновление продолжается без неё, как вы указали (NO_BACKUP=1)."
+    else
+      echo "Копия перед обновлением не удалась — обновление остановлено, сайт работает на прежней версии."
+      echo "Причина — строкой выше. Устраните её и запустите установку снова."
+      exit 1
+    fi
+  fi
+fi
+build git reset -q --hard origin/main
 # --ignore-scripts: библиотеки не выполняют свои установочные скрипты
 build npm ci --ignore-scripts --no-audit --no-fund --loglevel=error
 build npm run build >/dev/null
 # Данные (база, документы компаний, ключи) читает только служба: остальным программам на сервере они закрыты.
 install -d -m 750 -o jolda -g jolda "$DATA"
 chown -R jolda:jolda "$DATA" && chmod -R o-rwx "$DATA"
-# Перед перезапуском на новую версию — копия текущей базы: если обновление что-то испортит, будет к чему вернуться.
-# База до перезапуска службы не меняется, поэтому копию делает уже новый скрипт. Такие копии хранятся отдельно от ночных
-# (последние 5): серия обновлений ночные копии не вытесняет.
-if [ -f "$DATA/jolda.db" ]; then
-  DATA_DIR="$DATA" node /usr/local/lib/jolda/backup.mjs /var/backups/jolda --update || echo "Копия перед обновлением не удалась"
-fi
 # Демо-стенд становится боевой площадкой: в демо любой посетитель входил как администратор и мог выдать кому угодно
 # «проверено», баланс и тариф. Такая база боевой не становится — она уходит в архив, площадка начинает с чистой.
 # Оставить базу осознанно: DEMO_DATA_KEEP=1 в /etc/jolda.env.

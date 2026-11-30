@@ -34,7 +34,7 @@ export default function serviceRoutes(app) {
     const cat = L.SERVICE_CATEGORIES.includes(req.query.category) ? req.query.category : null;
     const city = cityById.has(String(req.query.city || '')) ? String(req.query.city) : null;
     const blocked = new Set(q('SELECT blocked_id FROM blocks WHERE company_id = ?', req.user.company_id).map((r) => r.blocked_id));
-    const rows = q(`${SQL} WHERE s.removed = 0 AND s.paid_until > ? AND cs.banned = 0 ${cat ? 'AND s.category = ?' : ''} ORDER BY s.id DESC`, L.now(), ...(cat ? [cat] : []))
+    const rows = q(`${SQL} WHERE s.removed = 0 AND s.paid_until > ? AND cs.banned = 0 AND ${L.SAME_SIDE('cs.id', '?')} ${cat ? 'AND s.category = ?' : ''} ORDER BY s.id DESC`, L.now(), L.sideOf(req.user), ...(cat ? [cat] : []))
       .filter((r) => !blocked.has(r.company_id))
       .filter((r) => !city || r.all_country || L.j(r.cities, []).includes(city))
       .map((r) => serviceOut(r, req.user));

@@ -396,11 +396,26 @@ export const resetCompanyCache = () => { companyCache.map = null; pool.at = 0; }
  * полные карточки (отклики, рейсы, отметки) загружаются только для показываемой страницы — hydrate().
  */
 // Тестовые компании проверяющих (server/review.js): их объявления видят только они сами, настоящим людям они не показываются нигде.
+// И наоборот: проверяющий видит только тестовые компании и объявления. Вход в его аккаунт есть у посторонних людей
+// (проверяющие магазинов, тестировщики), поэтому до настоящих людей, их телефонов и объявлений он не дотягивается.
 // Компания тестовая, если тестовый у неё владелец: человек, перешедший в чужую компанию, её тестовой не делает.
 export const REVIEW_CO = (col) => `EXISTS (SELECT 1 FROM users ru WHERE ru.company_id = ${col} AND ru.is_review = 1 AND ru.company_role = 'owner')`;
 export const isReviewCompany = (companyId) => !!q1(`SELECT 1 WHERE ${REVIEW_CO('?')}`, companyId);
-/** Может ли пользователь видеть объявления этой компании. Модератору видно всё. */
-export const seesCompany = (viewer, companyId) => !!viewer.is_admin || !isReviewCompany(companyId) || isReviewCompany(viewer.company_id);
+/** Может ли пользователь видеть эту компанию и её объявления: настоящие видят настоящих, тестовые — тестовых. Модератору видно всё. */
+export const seesCompany = (viewer, companyId) => !!viewer.is_admin || isReviewCompany(companyId) === isReviewCompany(viewer.company_id);
+/** Условие SQL для списков: компания из колонки `col` с той же стороны, что и зритель; параметр — sideOf(viewer). */
+export const SAME_SIDE = (col, param = ':rv') => `(${REVIEW_CO(col)}) = ${param}`;
+export const sideOf = (viewer) => (isReviewCompany(viewer.company_id) ? 1 : 0);
+/** То же для готовых списков: функция «компания с той же стороны, что и зритель» (ответ на компанию запоминается). */
+export function sameSide(viewer) {
+  if (viewer.is_admin) return () => true;
+  const mine = isReviewCompany(viewer.company_id);
+  const seen = new Map();
+  return (companyId) => {
+    if (!seen.has(companyId)) seen.set(companyId, isReviewCompany(companyId) === mine);
+    return seen.get(companyId);
+  };
+}
 
 let pool = { ver: -1, at: 0, rows: [] };
 function activePool() {
@@ -442,7 +457,7 @@ export function lightListings(viewer, kind, { exceptCompany = null } = {}) {
   const reviewer = isReviewCompany(viewer.company_id);
   const out = [];
   for (const r of activePool()) {
-    if (r.kind !== kind || (r.review && !reviewer) || r.dateTo < t || hidden.has(r.id) || blocked.has(r.companyId) || r.companyId === exceptCompany) continue;
+    if (r.kind !== kind || r.review !== reviewer || r.dateTo < t || hidden.has(r.id) || blocked.has(r.companyId) || r.companyId === exceptCompany) continue;
     out.push({ ...r, boosted: !!r.boostedUntil && r.boostedUntil > at, partner: partners.has(r.companyId), company: companies.get(r.companyId) || companyById(r.companyId) });
   }
   return out;

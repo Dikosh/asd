@@ -107,6 +107,8 @@ export function ensureReview() {
     if (!carrier || !customer) return;
     const pair = [customer.company_id, carrier.company_id];
     samples(customer, carrier);
+    // отклики на настоящие объявления остались с тех пор, когда тестовый аккаунт их видел: принять такой отклик уже нельзя
+    run(`UPDATE responses SET status = 'withdrawn' WHERE status = 'sent' AND company_id IN (?, ?) AND listing_id IN (SELECT id FROM listings WHERE company_id NOT IN (?, ?))`, ...pair, ...pair);
     // закрытый тестовый рейс требует отзыва и через три дня запирает аккаунт — для проверяющего это тупик
     run(`UPDATE trips SET status = 'cancelled' WHERE status IN ('completed', 'failed') AND customer_company = ? AND carrier_company = ?`, ...pair);
     if (q1(`SELECT 1 FROM trips WHERE status = 'active' AND customer_company = ? AND carrier_company = ?`, ...pair)) return;

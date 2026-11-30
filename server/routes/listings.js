@@ -243,7 +243,7 @@ function alertRelocators(listingId, author) {
   const start = cityById.get(L.j(l.points, [])[0]);
   const need = L.j(l.licenses, []);
   const hourAgo = new Date(Date.now() - 3600_000).toISOString();
-  const users = q(`SELECT id, company_id, licenses, relocator_city FROM users WHERE relocator = 1 AND company_id != ? AND company_role != 'driver'`, author.company_id)
+  const users = q(`SELECT id, company_id, licenses, relocator_city FROM users WHERE relocator = 1 AND is_review = 0 AND company_id != ? AND company_role != 'driver'`, author.company_id)
     .filter((u) => {
       const c = cityById.get(u.relocator_city);
       const has = L.j(u.licenses, []);
@@ -261,7 +261,7 @@ function alertRelocators(listingId, author) {
 function alertSubscribers(listingId, author) {
   const subs = q(
     `SELECT s.id, s.name, s.params, u.id AS user_id, u.company_id, u.name AS user_name FROM searches s JOIN users u ON u.id = s.user_id
-     WHERE s.notify = 1 AND s.kind = (SELECT kind FROM listings WHERE id = ?) AND u.company_id != ?`,
+     WHERE s.notify = 1 AND s.kind = (SELECT kind FROM listings WHERE id = ?) AND u.company_id != ? AND u.is_review = 0`,
     listingId,
     author.company_id,
   );
@@ -379,7 +379,8 @@ export default function listingRoutes(app) {
   // ---- отметки и скрытые ----
   app.get('/api/marks', auth, (req, res) => {
     const hidden = req.query.hidden === '1';
-    res.json(L.listings(req.user, hidden ? 'm.hidden = 1' : `m.hidden = 0 AND (m.marked = 1 OR m.note != '')`));
+    // отметка могла остаться с тех пор, когда тестовый аккаунт видел настоящие объявления
+    res.json(L.listings(req.user, `${hidden ? 'm.hidden = 1' : `m.hidden = 0 AND (m.marked = 1 OR m.note != '')`}${req.user.is_admin ? '' : ` AND ${L.SAME_SIDE('l.company_id')}`}`, req.user.is_admin ? {} : { rv: L.sideOf(req.user) }));
   });
   const markSchema = z.object({ marked: z.boolean().optional(), note: z.string().max(500).optional(), hidden: z.boolean().optional() });
   app.post('/api/listings/:id/mark', auth, (req, res) => {

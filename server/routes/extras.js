@@ -5,6 +5,7 @@ import { q, q1, run, insert, tx } from '../db.js';
 import { cityById, roadKm } from '../geo.js';
 import { route } from '../routing.js';
 import { isPushEndpoint, notify, pushPublicKey } from '../notify.js';
+import { banDeparted, forgetDeparted } from '../departed.js';
 import { fcmAccount } from '../fcm.js';
 import { declineOrphanResponses, marketRate, priceSamples } from './listings.js';
 import { loadRates } from '../rates.js';
@@ -108,6 +109,10 @@ export default function extraRoutes(app) {
       return res.json({ ok: true });
     }
     const mine = req.user.company_id;
+    // вход в тестовый аккаунт есть у посторонних — в настоящую компанию он не переходит
+    if (req.user.is_review) throw bad('forbidden', 'В тестовом аккаунте приглашения в команду отключены', 403);
+    // владелец заблокированной компании не уходит от блокировки в чужую команду
+    if (req.user.company_role === 'owner') L.requireActiveCompany(req.user);
     const alone = q1('SELECT COUNT(*) AS n FROM users WHERE company_id = ?', mine).n === 1;
     if (!alone && req.user.company_role === 'owner')
       throw bad('state', 'Вы владелец компании с сотрудниками — сначала удалите их из команды', 409);
@@ -134,6 +139,8 @@ export default function extraRoutes(app) {
   });
   app.post('/api/team/invite', auth, L.owner, (req, res) => {
     const b = parse(z.object({ phone: z.string(), name: z.string().trim().max(100).refine((v) => !v || L.nameOk(v), 'Допустимы только буквы, цифры, пробелы и знаки . , - « » ( ) & № /').default(''), role: z.enum(['manager', 'driver']).default('manager') }), req.body);
+    // вход в тестовый аккаунт есть у посторонних: приглашение — это уведомление настоящему человеку и дверь в его данные
+    if (L.isReviewCompany(req.user.company_id)) throw bad('forbidden', 'В тестовом аккаунте приглашения в команду отключены', 403);
     const phone = L.normPhone(b.phone);
     const existing = q1('SELECT id, company_id FROM users WHERE phone = ?', phone);
     if (existing?.company_id === req.user.company_id) throw bad('exists', 'Этот человек уже в вашей команде', 409);
@@ -204,7 +211,7 @@ export default function extraRoutes(app) {
     const target = id(req);
     const { on } = parse(z.object({ on: z.boolean() }), req.body);
     if (target === req.user.company_id) throw bad('own', 'Это ваша компания');
-    if (!q1('SELECT 1 FROM companies WHERE id = ?', target)) throw bad('not_found', 'Компания не найдена', 404);
+    if (!q1('SELECT 1 FROM companies WHERE id = ?', target) || !L.seesCompany(req.user, target)) throw bad('not_found', 'Компания не найдена', 404);
     if (on) run(`INSERT OR IGNORE INTO ${table}(company_id, ${column}) VALUES(?, ?)`, req.user.company_id, target);
     else run(`DELETE FROM ${table} WHERE company_id = ? AND ${column} = ?`, req.user.company_id, target);
     // партнёр и личный чёрный список исключают друг друга
@@ -215,6 +222,7 @@ export default function extraRoutes(app) {
   app.post('/api/companies/:id/block', auth, relation('blocks', 'blocked_id'));
   const listRelated = (table, column) => (req, res) =>
     res.json(q(`SELECT cs.* FROM ${table} r JOIN company_stats cs ON cs.id = r.${column} WHERE r.company_id = ? ORDER BY r.created_at DESC`, req.user.company_id)
+      .filter((c) => L.seesCompany(req.user, c.id))
       .map((c) => ({ ...L.companyOut(c), cityId: c.city_id, bin: c.bin })));
   app.get('/api/partners', auth, listRelated('partners', 'partner_id'));
   app.get('/api/blocks', auth, listRelated('blocks', 'blocked_id'));
@@ -230,7 +238,7 @@ export default function extraRoutes(app) {
     const b = parse(complaintSchema, req.body);
     const listing = b.listingId ? q1('SELECT id, company_id FROM listings WHERE id = ?', b.listingId) : null;
     const companyId = listing?.company_id ?? b.companyId;
-    if (!companyId || !q1('SELECT 1 FROM companies WHERE id = ?', companyId)) throw bad('not_found', 'Не найдено, на что жаловаться', 404);
+    if (!companyId || !q1('SELECT 1 FROM companies WHERE id = ?', companyId) || !L.seesCompany(req.user, companyId)) throw bad('not_found', 'Не найдено, на что жаловаться', 404);
     if (companyId === req.user.company_id) throw bad('own', 'Нельзя пожаловаться на свою компанию');
     if (q1(`SELECT 1 FROM complaints WHERE author_company = ? AND company_id = ? AND COALESCE(listing_id, 0) = ? AND status = 'open'`, req.user.company_id, companyId, listing?.id ?? 0))
       throw bad('duplicate', 'Вы уже пожаловались — модератор рассмотрит жалобу', 409);
@@ -411,6 +419,9 @@ export default function extraRoutes(app) {
     if (banned && reason.length < 5) throw bad('reason', 'Укажите причину блокировки — компания её увидит');
     run('UPDATE companies SET banned = ?, ban_reason = ? WHERE id = ?', banned ? 1 : 0, banned ? reason : '', c.id);
     L.resetCompanyCache();
+    // блокировку сняли — отметки «вернулся после удаления» этой компании тоже (server/departed.js)
+    if (banned) banDeparted(c.id, reason);
+    else forgetDeparted(c.id);
     // открытые жалобы на компанию закрываются блокировкой — пишем в журнал, сколько их было
     const closed = banned ? run(`UPDATE complaints SET status = 'closed' WHERE company_id = ? AND status = 'open'`, c.id).changes : 0;
     L.modLog(req.user, banned ? 'ban' : 'unban', c.name, closed ? `${reason} (закрыто жалоб: ${closed})` : reason);

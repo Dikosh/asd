@@ -139,6 +139,8 @@ export function housekeeping() {
     // связка номера с чатом Telegram, которой полгода не входили: номер мог сменить владельца — пусть подтвердит заново
     run(`DELETE FROM tg_links WHERE COALESCE(used_at, created_at) < strftime('%Y-%m-%dT%H:%M:%fZ','now','-180 days')`);
     run(`DELETE FROM route_cache WHERE created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-90 days')`);
+    // отметка об удалённом аккаунте с плохой историей (не с блокировкой) живёт год
+    run(`DELETE FROM departed WHERE banned = 0 AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-365 days')`);
     // на боевом сервере — присмотр за резервными копиями и местом на диске
     if (PROD) checkHealth();
   } catch (e) {
