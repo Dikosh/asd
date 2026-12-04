@@ -101,11 +101,11 @@ export function createApp() {
 
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'not_found', 'Нет такого метода')));
 
+  // поисковикам: внутренние разделы и личные ссылки рейсов не индексировать (и без собранного сайта, например в проверке)
+  app.get('/robots.txt', (_req, res) => res.type('text/plain').send('User-agent: *\nDisallow: /api/\nDisallow: /cabinet\nDisallow: /t/\nDisallow: /d/\n'));
   const dist = process.env.WEB_DIST || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
   if (fs.existsSync(dist)) {
     // сервис-воркер должен обновляться сразу, остальное можно кэшировать
-    // поисковикам: внутренние разделы и личные ссылки рейсов не индексировать
-    app.get('/robots.txt', (_req, res) => res.type('text/plain').send('User-agent: *\nDisallow: /api/\nDisallow: /cabinet\nDisallow: /t/\nDisallow: /d/\n'));
     app.get(/^\/(t|d)\//, (_req, res, next) => { res.setHeader('X-Robots-Tag', 'noindex, nofollow'); next(); });
     app.get('/sw.js', (_req, res) => res.sendFile(path.join(dist, 'sw.js'), { headers: { 'Cache-Control': 'no-cache' } }));
     // файлы сборки названы по содержимому — их можно хранить долго; отсутствующий файл сборки — это 404, а не главная

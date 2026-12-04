@@ -23,7 +23,7 @@ export default function HomePage() {
         <div>
           <div className="muted-on-blue">{t(ROLE_L[role])} · {companyTitle(c)}</div>
           <h1>{t('Здравствуйте, {name}!', { name: me!.user.name.split(' ')[0] })}</h1>
-          <p>{t('Ovi — биржа грузов и транспорта: заказчики и перевозчики договариваются напрямую, а рейс виден на карте.')}</p>
+          <p>{t('Ovi — биржа грузов и транспорта: заказчики, перевозчики, логисты и экспедиторы находят друг друга, договариваются в чате, а рейс виден на карте.')}</p>
           <div className="row wrap">
             {role === 'driver' ? (
               <>
