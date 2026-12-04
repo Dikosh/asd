@@ -616,7 +616,11 @@ export default function TripPage() {
             </div>
           </div>
 
-          {!isDriver && <Link to={`/trip/${trip.id}/doc`} className="btn soft"><FileText size={16} /> {t('Заявка на перевозку — печать или PDF')}</Link>}
+          {!isDriver && <div className="row wrap">
+            <Link to={`/trip/${trip.id}/doc`} className="btn soft"><FileText size={16} /> {t('Заявка на перевозку — печать или PDF')}</Link>
+            <Link to={`/trip/${trip.id}/ttn`} className="btn soft"><FileText size={16} /> {t('ТТН')}</Link>
+            {trip.myRole === 'carrier' && <Link to={`/trip/${trip.id}/waybill`} className="btn soft"><FileText size={16} /> {t('Путевой лист')}</Link>}
+          </div>}
 
           {trip.status !== 'failed' && trip.status !== 'cancelled' && <div className="card stack-s">
             <b><Share2 size={16} /> {t('Ссылка для получателя')}</b>

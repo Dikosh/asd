@@ -199,6 +199,11 @@ function tripOf(req) {
   if (req.user.company_role === 'driver' && t.driver_user !== req.user.id) throw bad('not_found', 'Рейс не найден', 404);
   return t;
 }
+// ТТН и путевой лист: какая сторона рейса может править бланк; поля — строки до 500 знаков, не больше 80 полей
+const TRIP_DOC_SIDES = { ttn: ['customer', 'carrier'], waybill: ['carrier'] };
+const tripDocSchema = z.object({
+  data: z.record(z.string().regex(/^[A-Za-z0-9_]{1,40}$/), z.string().max(500)).refine((d) => Object.keys(d).length <= 80, { message: 'Слишком много полей' }),
+});
 const DRIVER_LINK_HOURS = 12; // сколько ссылка водителя живёт после окончания рейса (дослать подписанную ТТН)
 const TRACK_LINK_HOURS = 48; // сколько ссылка отслеживания открывается после окончания рейса
 function tripByDriverToken(req) {
@@ -607,6 +612,31 @@ export default function dealRoutes(app) {
     );
   });
   app.get('/api/trips/:id', auth, (req, res) => res.json(tripOut(tripOf(req), req.user, true)));
+
+  // ТТН и путевой лист: правки полей бланка, которые компания внесла перед печатью. Сам бланк собирает сайт из рейса.
+  // ТТН правят обе стороны (заказчик обычно и есть грузоотправитель), путевой лист — только перевозчик.
+  const tripDoc = (req) => {
+    const t = tripOf(req);
+    const kind = String(req.params.kind);
+    if (!Object.hasOwn(TRIP_DOC_SIDES, kind)) throw bad('not_found', 'Такого документа нет', 404);
+    const side = t.carrier_company === req.user.company_id ? 'carrier' : 'customer';
+    if (!TRIP_DOC_SIDES[kind].includes(side)) throw bad('forbidden', 'Путевой лист оформляет перевозчик', 403);
+    return { t, kind };
+  };
+  app.get('/api/trips/:id/docs/:kind', auth, staff, (req, res) => {
+    const { t, kind } = tripDoc(req);
+    const row = q1('SELECT data, updated_at FROM trip_docs WHERE trip_id = ? AND company_id = ? AND kind = ?', t.id, req.user.company_id, kind);
+    res.json({ data: row ? L.j(row.data, {}) : {}, updatedAt: row?.updated_at || null });
+  });
+  app.put('/api/trips/:id/docs/:kind', auth, staff, (req, res) => {
+    const { t, kind } = tripDoc(req);
+    const { data } = parse(tripDocSchema, req.body);
+    rateLimit('tripdoc:' + req.user.id, 120, 3600_000, 'Слишком много сохранений за час — попробуйте позже');
+    run(`INSERT INTO trip_docs(trip_id, company_id, kind, data, user_id, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(trip_id, company_id, kind) DO UPDATE SET data = excluded.data, user_id = excluded.user_id, updated_at = excluded.updated_at`,
+      t.id, req.user.company_id, kind, JSON.stringify(data), req.user.id, L.now());
+    res.json({ ok: true });
+  });
 
   // Публичная ссылка отслеживания — без входа и без контактов сторон.
   app.get('/api/track/:token', (req, res) => {

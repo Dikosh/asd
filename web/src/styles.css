@@ -499,11 +499,20 @@ div.line:not(.card) { padding: 10px 0; border-top: 1px solid var(--line); }
 .doc-sign td { width: 50%; padding-right: 30px; vertical-align: top; }
 .sign-line { border-bottom: 1px solid #111; height: 46px; margin-bottom: 4px; }
 .doc-sign span, .doc footer { font-size: 11px; color: #555; }
+.doc-sign.three td { width: 33.3%; padding-right: 18px; }
+/* ТТН и путевой лист: поля правятся прямо в бланке, при печати вместо поля — текст (поле обрезало бы длинный адрес) */
+.doc-table th.doc-sec { width: auto; background: #e6e6e6; text-transform: uppercase; font-size: 12px; letter-spacing: .3px; }
+.doc-in { width: 100%; border: 0; border-bottom: 1px dashed #bbb; background: #fffbea; font: inherit; color: #111; padding: 2px 4px; border-radius: 3px; }
+.doc-in:focus { outline: 2px solid var(--blue, #2563eb); background: #fff; }
+.doc header .doc-in { width: 9em; font-size: inherit; font-weight: inherit; }
+.print-only { display: none; }
 @media print {
   .topbar, .bottomnav, .no-print, .toasts { display: none !important; }
   body, html { background: #fff; }
   .content { padding: 0; max-width: none; }
   .doc { border: 0; box-shadow: none; padding: 0; max-width: none; }
+  .print-only { display: inline; }
+  .doc-table { break-inside: avoid; }
 }
 
 /* ---------- вход: витрина и приглашение; водитель по ссылке; правила ---------- */

@@ -24,6 +24,7 @@ import PricesPage from './pages/Prices';
 import HelpPage, { DeleteAccountPage, PrivacyPage, PublicHelp, RulesPage } from './pages/Help';
 import NotificationsPage from './pages/Notifications';
 import TripDoc from './pages/TripDoc';
+import TripForm from './pages/TripForm';
 
 /** Платформа требует отзыв после завершения рейса: три дня можно отложить, потом без отзыва работа блокируется. */
 const REVIEW_GRACE_MS = 72 * 3600_000;
@@ -215,6 +216,8 @@ function Layout() {
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/trip/:id" element={<TripPage />} />
           <Route path="/trip/:id/doc" element={<TripDoc />} />
+          <Route path="/trip/:id/ttn" element={<TripForm kind="ttn" />} />
+          <Route path="/trip/:id/waybill" element={<TripForm kind="waybill" />} />
           <Route path="/company/:id" element={<CompanyPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

@@ -160,3 +160,42 @@ test('файлы в чате и рейсе: фото, ТТН, доступ то�
   assert.equal((await client().call('GET', `/api/track/${trip.trackToken}`)).data.files, undefined, 'получателю по ссылке документы не показываются');
   assert.ok((await customer.get('/api/notifications')).some((n) => n.title === 'Новый документ в рейсе: {route}'));
 });
+
+test('ТТН и путевой лист: правки бланка у каждой стороны свои, путевой лист — только перевозчику, водителю закрыто', async () => {
+  const customer = await signIn('+77061140001', { name: 'Заказчик', companyName: 'Бланк Груз', companyForm: 'ТОО', role: 'customer' });
+  const owner = await signIn('+77061140002', { name: 'Перевозчик', companyName: 'Бланк Парк', companyForm: 'ТОО', role: 'carrier' });
+  const stranger = await signIn('+77061140004', { name: 'Посторонний', companyName: 'Чужая', companyForm: 'ИП', role: 'carrier' });
+  await owner.post('/api/team/invite', { phone: '+77061140003', role: 'driver' });
+  const driver = await signIn('+77061140003', { name: 'Водитель Ерлан', joinInvite: true });
+  const { id } = await customer.post('/api/listings', { kind: 'cargo', points: ['karaganda', 'astana'], weight: 18, dateFrom: day(0), dateTo: day(2) });
+  const r = await owner.post(`/api/listings/${id}/responses`, { message: 'Беру' });
+  const { tripId } = await customer.post(`/api/responses/${r.id}/accept`);
+  await owner.post(`/api/trips/${tripId}/assign`, { brand: 'MAN', plate: '555 BBB 09', driverUserId: driver.me.user.id });
+
+  // пока никто не правил — пустые правки, бланк собирается из рейса
+  assert.deepEqual((await customer.get(`/api/trips/${tripId}/docs/ttn`)).data, {});
+  await customer.put(`/api/trips/${tripId}/docs/ttn`, { data: { consigneeName: 'ТОО «Мелькомбинат»', cargoPlaces: '33' } });
+  await owner.put(`/api/trips/${tripId}/docs/ttn`, { data: { carrierAddress: 'Караганда, ул. Ленина 1' } });
+  assert.deepEqual((await customer.get(`/api/trips/${tripId}/docs/ttn`)).data, { consigneeName: 'ТОО «Мелькомбинат»', cargoPlaces: '33' }, 'у заказчика — его правки');
+  assert.deepEqual((await owner.get(`/api/trips/${tripId}/docs/ttn`)).data, { carrierAddress: 'Караганда, ул. Ленина 1' }, 'у перевозчика — свои');
+
+  // путевой лист — документ перевозчика
+  await owner.put(`/api/trips/${tripId}/docs/waybill`, { data: { odoStart: '412 300', fuelKind: 'ДТ' } });
+  assert.equal((await owner.get(`/api/trips/${tripId}/docs/waybill`)).data.fuelKind, 'ДТ');
+  assert.equal((await customer.call('GET', `/api/trips/${tripId}/docs/waybill`)).status, 403);
+  assert.equal((await customer.call('PUT', `/api/trips/${tripId}/docs/waybill`, { data: { odoStart: '1' } })).status, 403);
+
+  // посторонним, водителю и несуществующему документу — нет
+  assert.equal((await stranger.call('GET', `/api/trips/${tripId}/docs/ttn`)).status, 404);
+  assert.equal((await driver.call('GET', `/api/trips/${tripId}/docs/ttn`)).status, 403, 'водитель бланки не правит');
+  assert.equal((await driver.call('PUT', `/api/trips/${tripId}/docs/ttn`, { data: {} })).status, 403);
+  assert.equal((await owner.call('GET', `/api/trips/${tripId}/docs/cmr`)).status, 404);
+
+  // проверка полей: имя поля — латиница, значение — до 500 знаков, полей — не больше 80
+  assert.equal((await owner.call('PUT', `/api/trips/${tripId}/docs/ttn`, { data: { 'bad key': 'x' } })).status, 400);
+  assert.equal((await owner.call('PUT', `/api/trips/${tripId}/docs/ttn`, { data: { note: 'x'.repeat(501) } })).status, 400);
+  assert.equal((await owner.call('PUT', `/api/trips/${tripId}/docs/ttn`, { data: Object.fromEntries(Array.from({ length: 81 }, (_, i) => [`f${i}`, 'x'])) })).status, 400);
+  // «Заполнить из рейса» — пустые правки
+  await owner.put(`/api/trips/${tripId}/docs/ttn`, { data: {} });
+  assert.deepEqual((await owner.get(`/api/trips/${tripId}/docs/ttn`)).data, {});
+});

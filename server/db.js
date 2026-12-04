@@ -156,6 +156,11 @@ db.exec(`CREATE TABLE IF NOT EXISTS files(
   by_driver_link INTEGER NOT NULL DEFAULT 0, created_at ${TS});
 CREATE INDEX IF NOT EXISTS files_ref ON files(scope, ref_id);`);
 addColumn('messages', 'file_id', 'INTEGER');
+// ТТН и путевой лист по рейсу: Ovi заполняет бланк из рейса, компания правит поля перед печатью.
+// У каждой стороны рейса своя копия правок: заказчик и перевозчик не переписывают бланк друг другу.
+db.exec(`CREATE TABLE IF NOT EXISTS trip_docs(
+  trip_id INTEGER NOT NULL, company_id INTEGER NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL DEFAULT '{}', user_id INTEGER, updated_at ${TS},
+  PRIMARY KEY(trip_id, company_id, kind))`);
 // перегон: что перегнать и какие права нужны; профиль перегонщика у пользователя
 addColumn('listings', 'vehicle_kind', 'TEXT');
 addColumn('listings', 'licenses', `TEXT NOT NULL DEFAULT '[]'`);
