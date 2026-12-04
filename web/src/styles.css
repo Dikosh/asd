@@ -639,6 +639,7 @@ div.line:not(.card) { padding: 10px 0; border-top: 1px solid var(--line); }
 }
 
 /* ---------- модерация, поддержка, рейс: правки после проверки сценариями ---------- */
+.cb-sample { background: var(--amber-l, #fff4d6); color: #7a5200; border: 1px dashed #d9a63a; border-radius: 7px; padding: 0 7px; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .cb-warn { background: var(--red-l); color: #9b1a1d; border-radius: 7px; padding: 1px 7px; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .cb-rating { color: #8a5a00; }
 .lang button { color: #55607a; }
@@ -914,3 +915,9 @@ input[aria-invalid='true']:focus, select[aria-invalid='true']:focus, textarea[ar
   .metrics .card, .metrics .stat { box-shadow: none; break-inside: avoid; }
   .metrics .goal i, .metrics .mbar i, .metrics .weeks i { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
+
+/* оценка по отзывам: водитель, исполнитель услуги (reviews.tsx) */
+.chip.score { display: inline-flex; align-items: center; gap: 4px; background: #fff6e0; color: #8a5a00; border: 0; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.chip.score:disabled { cursor: default; }
+.chip.score svg { color: #f5a623; }
+.btn.small { padding: 6px 12px; font-size: 13px; min-height: 0; }

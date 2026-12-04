@@ -4,12 +4,14 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, BadgeCheck, Ban, EyeOff, FileCheck2, Flag, Handshake, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { api, Company, DOC_L, fmtDate, Listing, ROLE_L, t, useApp, useLoad } from '../core';
 import { CompanyBadge, Empty, Field, Loading, Modal, ReasonModal, Stars } from '../ui';
+import { ReviewItem, ReviewList } from '../reviews';
 import { ComplaintModal, ContactButtons, ListingCard } from '../listing';
 
 type Full = Company & {
   bin: string | null; binValid: boolean; about: string; cityId: string | null; since: string; mine: boolean; isPartner: boolean; isBlocked: boolean; hadDeal: boolean; vehicles: number; documents: string[];
   contacts: { name: string; phone: string; role: string }[]; contactLimit?: boolean;
   reviewList: { rating: number; text: string; createdAt: string; author: string; authorId: number }[];
+  serviceReviews?: (ReviewItem & { category: string })[];
   blacklist: { id: number; reason: string; review: string; reply: string; createdAt: string; author: string; authorId: number; counted: number | boolean }[];
   listings: Listing[];
 };
@@ -67,6 +69,14 @@ export default function CompanyPage() {
               {c.reviewList.length === 0 && <div className="card"><Empty title={t('Отзывов пока нет')} text={t('Отзывы появляются после завершённых рейсов.')} /></div>}
             </div>
           </section>
+
+          {c.serviceReviews && c.serviceReviews.length > 0 && (
+            <section className="stack-s">
+              <h2>{t('Отзывы по услугам')} <span className="muted">· {c.serviceReviews.length}</span></h2>
+              <p className="muted small">{t('После подтверждённой совместной работы в каталоге услуг. В звёздный рейтинг компании не входят — он считается по рейсам.')}</p>
+              <ReviewList items={c.serviceReviews} />
+            </section>
+          )}
 
           {c.isBlocked && c.listings.length > 0 && <div className="info-line">{t('Вы скрыли объявления этой компании — в поиске их не видно. Вернуть можно кнопкой «Показывать объявления компании».')}</div>}
           {!c.isBlocked && c.listings.length > 0 && (

@@ -355,6 +355,11 @@ export function ReasonModal({ title, hint, label, min = 5, confirm, danger, onSu
 
 const IND_TEXT = { green: 'Хорошая репутация', red: 'Много плохих отзывов', gray: 'Пока мало отзывов' };
 /** Компания с индикатором репутации: зелёный — хорошая, красный — много плохих отзывов. */
+/** Пометка образца: так выглядит объявление, но это не настоящая заявка. */
+export function SampleChip() {
+  return <span className="cb-sample" title={t('Образец: так выглядит объявление на Ovi. Откликнуться на него нельзя.')}>{t('Пример')}</span>;
+}
+
 export function CompanyBadge({ c, link = true }: { c: Company; link?: boolean }) {
   const body = (
     <>
@@ -364,6 +369,7 @@ export function CompanyBadge({ c, link = true }: { c: Company; link?: boolean })
       </span>
       {c.verified === 'verified' && <BadgeCheck size={16} className="verified" aria-label={t('Компания проверена')} />}
       {c.pro && <span className="pro" title={t('Тариф Pro')}>PRO</span>}
+      {c.sample && <SampleChip />}
       {c.indicator === 'red' && <span className="cb-warn">{c.banned ? t('Заблокирована') : t('Плохая репутация')}</span>}
       {c.rating != null && (
         <span className="cb-rating">

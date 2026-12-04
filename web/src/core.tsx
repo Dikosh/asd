@@ -6,6 +6,8 @@ export interface City { id: string; ru: string; kz: string; en: string; zh: stri
 export interface Company {
   id: number; name: string; form: string; kind: string; verified: string; rating: number | null;
   reviews: number; trips: number; blacklisted: number; pro?: boolean; banned?: boolean; indicator: 'green' | 'red' | 'gray';
+  /** образец с пометкой «Пример»: за ним нет человека, откликнуться нельзя */
+  sample?: boolean;
 }
 export interface Listing {
   id: number; kind: Kind; status: 'active' | 'closed' | 'archived' | 'removed'; points: string[]; fromId: string; toId: string;
@@ -45,7 +47,7 @@ export interface Trip {
   position: { lat: number; lon: number; speed: number | null; at: string } | null; remainingKm: number | null; etaHours: number | null;
   myRole?: 'customer' | 'carrier'; trackToken?: string; reviewed?: boolean; canReview?: boolean; chatId?: number | null;
   confirmed: boolean; vehicle: { brand: string; plate: string; trailerPlate: string; bodyType: string | null };
-  driver?: { userId: number | null; name: string; phone: string }; loadAddress?: string; unloadAddress?: string; loadTime?: string;
+  driver?: { userId: number | null; name: string; phone: string; rating?: { rating: number | null; reviews: number } | null }; canRateDriver?: boolean; driverReviewed?: boolean; loadAddress?: string; unloadAddress?: string; loadTime?: string;
   files?: TripFile[];
   events?: { stage: string; at: string }[]; track?: [number, number][]; reviews?: { rating: number; text: string; author: string; createdAt: string }[];
 }

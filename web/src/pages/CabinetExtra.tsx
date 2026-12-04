@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { AlertTriangle, Ban, Crown, EyeOff, Flag, Handshake, History, LifeBuoy, Newspaper, Plus, Search, Trash2, UserPlus, UserRound } from 'lucide-react';
 import { api, companyTitle, Company, fmtDate, fmtWhen, Me, money, num, ROLE_L, t, useApp, useLoad } from '../core';
 import { CompanyBadge, Empty, Field, Loading, Modal, ReasonModal, Select, Tabs } from '../ui';
+import { ScoreChip } from '../reviews';
 
 // ---------- команда ----------
 const TEAM_ROLE: Record<string, string> = { owner: 'Владелец', manager: 'Сотрудник', driver: 'Водитель' };
@@ -42,7 +43,7 @@ export function Team() {
           {data?.members.map((m) => (
             <div className="card line team-line" key={m.id}>
               <UserRound size={22} className="line-icon" />
-              <div className="grow"><b>{m.name}</b>{m.me && <span className="muted"> · {t('это вы')}</span>}<div className="muted small">{m.phone} · {m.email}</div></div>
+              <div className="grow"><b>{m.name}</b>{m.me && <span className="muted"> · {t('это вы')}</span>}<div className="muted small">{m.phone} · {m.email}</div><ScoreChip s={m.driver} /></div>
               <span className={`status ${m.companyRole === 'owner' ? 'sent' : ''}`}>{t(TEAM_ROLE[m.companyRole] || 'Сотрудник')}</span>
               {owner && !m.me && (
                 <button className="icon-btn" aria-label={t('Удалить из команды')} onClick={async () => confirm(t('Убрать {name} из компании? Его сделки останутся в истории компании.', { name: m.name })) && (await act(() => api(`/team/members/${m.id}`, 'DELETE'), t('Сотрудник удалён из команды'))) && reload()}><Trash2 size={17} /></button>

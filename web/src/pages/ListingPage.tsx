@@ -299,7 +299,7 @@ export default function ListingPage() {
             {l.company.indicator === 'red' && <div className="form-error">{t('Осторожно: у компании много плохих отзывов или записи в чёрном списке.')}</div>}
             {l.company.verified !== 'verified' && <p className="muted small">{t('Компания ещё не прошла проверку документов.')}</p>}
             <div className="muted small">{t('Контакт')}: {l.user.name}</div>
-            {!l.mine && (l.user.phone ? <div className="row wrap"><ContactButtons full phone={l.user.phone} /></div>
+            {!l.mine && !l.company.sample && (l.user.phone ? <div className="row wrap"><ContactButtons full phone={l.user.phone} /></div>
               : l.contactLimit ? <p className="form-error">{t('Сегодня вы открыли слишком много контактов. Телефон появится завтра, а откликнуться и написать в чат можно уже сейчас.')}</p>
               : l.status !== 'active' ? <p className="muted small">{t('Объявление закрыто — контакты скрыты.')}</p>
               : <p className="muted small">{t('Телефон скрыт владельцем — свяжитесь через отклик и чат.')}</p>)}
@@ -333,6 +333,9 @@ export default function ListingPage() {
             </div>
           ) : (
             <div className="card d-act">
+              {l.company.sample && (
+                <p className="muted">{t('Это пример: так выглядит объявление на Ovi. Откликнуться на него нельзя — настоящие заявки и машины в поиске выше.')}</p>
+              )}
               {l.myResponse && (
                 <div className="my-resp">
                   <span className={`status ${l.myResponse.status}`}>{t('Ваш отклик')}: {t(RESP_L[l.myResponse.status])}</span>
@@ -375,7 +378,7 @@ export default function ListingPage() {
                   <p className="muted small">{t('После отправки откроется чат с владельцем объявления.')}{l.responsesLeft != null && l.responsesLeft < 3 ? ` ${t('Осталось откликов на это объявление: {n}', { n: l.responsesLeft })}` : ''}</p>
                 </form>
               )}
-              {!canRespond && !l.myResponse && <p className="muted">{t('Объявление больше не принимает отклики.')}</p>}
+              {!canRespond && !l.myResponse && !l.company.sample && <p className="muted">{t('Объявление больше не принимает отклики.')}</p>}
               <div className="row wrap">
                 <button className="btn soft" onClick={async () => (await act(() => api(`/listings/${l.id}/mark`, 'POST', { marked: !l.mark.marked }))) && reload()}>
                   {l.mark.marked ? <BookmarkCheck size={16} /> : <Bookmark size={16} />} {l.mark.marked ? t('Отмечено') : t('Отметить')}

@@ -302,7 +302,7 @@ export function AcceptResponseModal({ r, mode = 'accept', listingRate, onConfirm
 }
 
 /** Можно ли откликнуться на объявление (не своё, активно, не в рейсе, нет ожидающего отклика). */
-export const canRespondTo = (l: Listing) => !l.mine && l.status === 'active' && !l.full && l.myResponse?.status !== 'sent';
+export const canRespondTo = (l: Listing) => !l.mine && !l.company.sample && l.status === 'active' && !l.full && l.myResponse?.status !== 'sent';
 
 export function ListingCard({ l, onChange, footer }: { l: Listing; onChange: () => void; footer?: React.ReactNode }) {
   const { routeName, me } = useApp();

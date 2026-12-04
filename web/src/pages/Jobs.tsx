@@ -3,13 +3,15 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Briefcase, CarFront, MapPin, Megaphone, Phone, Plus, Trash2, UserPlus } from 'lucide-react';
 import { api, fmtDate, t, useApp, useLoad } from '../core';
-import { CitySelect, Empty, Field, Loading, Modal, Tabs } from '../ui';
+import { CitySelect, Empty, Field, Loading, Modal, SampleChip, Tabs } from '../ui';
 import { ContactButtons } from '../listing';
+import { ReviewsModal, ScoreChip } from '../reviews';
 
 const blank = { title: '', cityId: null as string | null, vehicle: '', licenseCats: '', experience: '', salary: '', dateFrom: '', description: '' };
 
 export default function JobsPage() {
   const { me, act, cityName } = useApp();
+  const [reviewsOf, setReviewsOf] = useState<{ id: number; name: string } | null>(null);
   const [kind, setKind] = useState(me!.user.role === 'driver' ? 'vacancy' : 'resume');
   const [city, setCity] = useState<string | null>(null);
   const [form, setForm] = useState<(typeof blank & { kind: string }) | null>(null);
@@ -82,6 +84,8 @@ export default function JobsPage() {
                 {j.salary && <div className="rate"><b>{j.salary}</b></div>}
               </div>
               <div className="chips">
+                {j.sample && <SampleChip />}
+                {kind === 'resume' && <ScoreChip s={j.driver} onClick={() => setReviewsOf({ id: j.id, name: j.userName })} />}
                 {j.vehicle && <span className="chip strong">{j.vehicle}</span>}
                 {j.licenseCats && <span className="chip">{t('Категории')}: {j.licenseCats}</span>}
                 {j.experience != null && <span className="chip">{kind === 'vacancy' ? t('стаж от {n} г.', { n: j.experience }) : t('стаж {n} г.', { n: j.experience })}</span>}
@@ -93,11 +97,13 @@ export default function JobsPage() {
                 <div className="row wrap">
                   {j.mine ? (
                     <button className="btn ghost" onClick={async () => confirm(t('Снять объявление?')) && (await act(() => api(`/jobs/${j.id}`, 'DELETE'), t('Объявление снято'))) && reload()}><Trash2 size={16} /> {t('Снять')}</button>
+                  ) : j.sample ? (
+                    <span className="muted small">{t('Это пример: так выглядит объявление. Откликнуться на него нельзя.')}</span>
                   ) : (
                     <>
                       {j.phoneHidden && !phones[j.id]
                         ? <button className="btn soft" onClick={() => showPhone(j)}><Phone size={16} /> {t('Показать телефон')}</button>
-                        : <ContactButtons full phone={j.phone || phones[j.id]} text={`${t('Здравствуйте! Пишу по объявлению на Ovi')}: ${j.title}`} />}
+                        : (j.phone || phones[j.id]) && <ContactButtons full phone={j.phone || phones[j.id]} text={`${t('Здравствуйте! Пишу по объявлению на Ovi')}: ${j.title}`} />}
                       {kind === 'resume' && canHire && <button className="btn soft" disabled={hired.includes(j.id)} onClick={() => hire(j)}><UserPlus size={16} /> {t('В сотрудники')}</button>}
                     </>
                   )}
@@ -109,6 +115,7 @@ export default function JobsPage() {
         </div>
       )}
 
+      {reviewsOf && <ReviewsModal title={t('Отзывы о водителе {name}', { name: reviewsOf.name })} url={`/jobs/${reviewsOf.id}/reviews`} onClose={() => setReviewsOf(null)} />}
       {form && (
         <Modal title={isVac ? t('Вакансия: ищу водителя') : t('Резюме: ищу работу')} onClose={() => setForm(null)}>
           <Field label={isVac ? t('Кого ищете') : t('Кто вы')}>

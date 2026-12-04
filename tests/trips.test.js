@@ -199,3 +199,78 @@ test('ТТН и путевой лист: правки бланка у каждо
   await owner.put(`/api/trips/${tripId}/docs/ttn`, { data: {} });
   assert.deepEqual((await owner.get(`/api/trips/${tripId}/docs/ttn`)).data, {});
 });
+
+test('отзыв водителю: оставляет заказчик после рейса, оценка видна в рейсе, резюме и команде', async () => {
+  const customer = await signIn('+77061150001', { name: 'Заказчик', companyName: 'Оценка Груз', companyForm: 'ТОО', role: 'customer' });
+  const owner = await signIn('+77061150002', { name: 'Перевозчик', companyName: 'Оценка Парк', companyForm: 'ТОО', role: 'carrier' });
+  await owner.post('/api/team/invite', { phone: '+77061150003', role: 'driver' });
+  const driver = await signIn('+77061150003', { name: 'Водитель Нурлан', joinInvite: true });
+  const { id } = await customer.post('/api/listings', { kind: 'cargo', points: ['pavlodar', 'astana'], weight: 20, dateFrom: day(0), dateTo: day(2) });
+  const r = await owner.post(`/api/listings/${id}/responses`, { message: 'Беру' });
+  const { tripId } = await customer.post(`/api/responses/${r.id}/accept`);
+  await owner.post(`/api/trips/${tripId}/assign`, { brand: 'DAF', plate: '321 CCC 14', driverUserId: driver.me.user.id });
+
+  // пока рейс идёт — оценить нельзя; перевозчик своего водителя не оценивает
+  assert.equal((await customer.call('POST', `/api/trips/${tripId}/driver-review`, { rating: 5 })).status, 409);
+  await customer.post(`/api/trips/${tripId}/fail`, { reason: 'Груз не готов к отгрузке, рейс отменён' });
+  assert.equal((await owner.call('POST', `/api/trips/${tripId}/driver-review`, { rating: 5 })).status, 403);
+  assert.equal((await driver.call('POST', `/api/trips/${tripId}/driver-review`, { rating: 5 })).status, 403);
+
+  let trip = await customer.get(`/api/trips/${tripId}`);
+  assert.deepEqual([trip.canRateDriver, trip.driverReviewed, trip.driver.rating.reviews], [true, false, 0]);
+  await customer.post(`/api/trips/${tripId}/driver-review`, { rating: 4, text: 'Приехал вовремя, вежливый' });
+  assert.equal((await customer.call('POST', `/api/trips/${tripId}/driver-review`, { rating: 1 })).status, 409, 'второй раз нельзя');
+  trip = await customer.get(`/api/trips/${tripId}`);
+  assert.equal(trip.driverReviewed, true);
+  // компания-заказчик не проверена: отзыв виден, но в среднюю оценку не идёт
+  assert.deepEqual(trip.driver.rating, { rating: null, reviews: 1 });
+  const list = await owner.get(`/api/trips/${tripId}/driver-reviews`);
+  assert.deepEqual([list.length, list[0].text, list[0].counted], [1, 'Приехал вовремя, вежливый', false]);
+
+  // оценка водителя видна в команде перевозчика и в его резюме, номер в резюме при этом не раскрывается лишний раз
+  const team = await owner.get('/api/team');
+  assert.equal(team.members.find((m) => m.id === driver.me.user.id).driver.reviews, 1);
+  const other = await signIn('+77061150004', { name: 'Водитель-одиночка', companyName: 'ИП Сам', companyForm: 'ИП', role: 'driver' });
+  const job = await other.post('/api/jobs', { kind: 'resume', title: 'Ищу работу на фуре', cityId: 'astana' });
+  const resumes = await customer.get('/api/jobs?kind=resume');
+  assert.deepEqual(resumes.find((j) => j.id === job.id).driver, { rating: null, reviews: 0 });
+  assert.equal(resumes.find((j) => j.id === job.id).rawPhone, undefined, 'служебное поле не уходит наружу');
+  assert.deepEqual(await customer.get(`/api/jobs/${job.id}/reviews`), []);
+});
+
+test('услуги: «Работали вместе» подтверждает исполнитель, потом стороны оценивают друг друга', async () => {
+  const provider = await signIn('+77061160001', { name: 'Брокер', companyName: 'Брокер Хоргос', companyForm: 'ТОО', role: 'broker' });
+  const customer = await signIn('+77061160002', { name: 'Заказчик', companyName: 'Импорт Плюс', companyForm: 'ТОО', role: 'customer' });
+  const stranger = await signIn('+77061160003', { name: 'Посторонний', companyName: 'Мимо', companyForm: 'ИП', role: 'customer' });
+  const { id: sid } = await provider.post('/api/services', { category: 'broker', title: 'Таможенное оформление на Хоргосе', allCountry: true });
+
+  assert.equal((await provider.call('POST', `/api/services/${sid}/deal`)).status, 403, 'себя не отмечают');
+  const { id: dealId } = await customer.post(`/api/services/${sid}/deal`);
+  assert.equal((await customer.call('POST', `/api/services/${sid}/deal`)).status, 409, 'одна отметка на исполнителя');
+  // до подтверждения отзыв оставить нельзя, подтверждает только исполнитель
+  assert.equal((await customer.call('POST', `/api/service-deals/${dealId}/review`, { rating: 5 })).status, 409);
+  assert.equal((await customer.call('POST', `/api/service-deals/${dealId}/decide`, { ok: true })).status, 403);
+  assert.equal((await stranger.call('POST', `/api/service-deals/${dealId}/decide`, { ok: true })).status, 404);
+  const incoming = (await provider.get('/api/service-deals')).incoming;
+  assert.deepEqual([incoming.length, incoming[0].companyName, incoming[0].status], [1, 'Импорт Плюс', 'pending']);
+  await provider.post(`/api/service-deals/${dealId}/decide`, { ok: true });
+
+  await customer.post(`/api/service-deals/${dealId}/review`, { rating: 5, text: 'Оформили за день' });
+  assert.equal((await customer.call('POST', `/api/service-deals/${dealId}/review`, { rating: 1 })).status, 409);
+  // отзыв второй стороне не виден, пока она не оставит свой
+  assert.deepEqual(await stranger.get(`/api/services/${sid}/reviews`), []);
+  assert.equal((await customer.get('/api/services?category=broker')).find((s) => s.id === sid)?.myDeal?.reviewed, undefined, 'неоплаченной карточки нет в каталоге');
+  await provider.post(`/api/service-deals/${dealId}/review`, { rating: 4, text: 'Документы прислали вовремя' });
+  const reviews = await stranger.get(`/api/services/${sid}/reviews`);
+  assert.deepEqual(reviews.map((r) => [r.rating, r.text, r.author]), [[5, 'Оформили за день', 'Импорт Плюс']]);
+  // на странице заказчика — отзыв исполнителя о нём
+  const page = await stranger.get(`/api/companies/${customer.me.company.id}`);
+  assert.deepEqual(page.serviceReviews.map((r) => [r.rating, r.category]), [[4, 'broker']]);
+
+  // отклонённая отметка закрывает отзыв
+  const other = await signIn('+77061160004', { name: 'Другой', companyName: 'Другой Импорт', companyForm: 'ТОО', role: 'customer' });
+  const { id: d2 } = await other.post(`/api/services/${sid}/deal`);
+  await provider.post(`/api/service-deals/${d2}/decide`, { ok: false });
+  assert.equal((await other.call('POST', `/api/service-deals/${d2}/review`, { rating: 1 })).status, 409);
+  assert.equal((await provider.call('POST', `/api/service-deals/${d2}/decide`, { ok: true })).status, 409, 'решение не переигрывается');
+});

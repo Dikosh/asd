@@ -120,6 +120,8 @@ addColumn('feedback', 'reply', `TEXT NOT NULL DEFAULT ''`);
 addColumn('feedback', 'replied_at', 'TEXT');
 db.exec(`CREATE TABLE IF NOT EXISTS mod_log(id INTEGER PRIMARY KEY, admin_user INTEGER NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', created_at ${TS})`);
 addColumn('companies', 'verify_note', `TEXT NOT NULL DEFAULT ''`);
+// образец с пометкой «Пример» (server/samples.js): виден всем, но откликнуться на него нельзя и в счётчики он не идёт
+addColumn('companies', 'is_sample', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('trips', 'driver_token', 'TEXT');
 addColumn('trips', 'fail_reason', `TEXT NOT NULL DEFAULT ''`);
 addColumn('trips', 'failed_by', 'INTEGER');
@@ -156,6 +158,24 @@ db.exec(`CREATE TABLE IF NOT EXISTS files(
   by_driver_link INTEGER NOT NULL DEFAULT 0, created_at ${TS});
 CREATE INDEX IF NOT EXISTS files_ref ON files(scope, ref_id);`);
 addColumn('messages', 'file_id', 'INTEGER');
+// Отзыв водителю после рейса: его оставляет заказчик, отзыв о компании-перевозчике остаётся отдельным.
+// Водитель узнаётся по номеру телефона: у водителя по ссылке аккаунта может не быть, а при найме номер тот же.
+db.exec(`CREATE TABLE IF NOT EXISTS driver_reviews(
+  id INTEGER PRIMARY KEY, trip_id INTEGER NOT NULL, author_user INTEGER NOT NULL, author_company INTEGER NOT NULL,
+  driver_phone TEXT NOT NULL, driver_name TEXT NOT NULL DEFAULT '', rating INTEGER NOT NULL, text TEXT NOT NULL DEFAULT '', created_at ${TS},
+  UNIQUE(trip_id, author_company));
+CREATE INDEX IF NOT EXISTS driver_reviews_phone ON driver_reviews(driver_phone);`);
+// Каталог услуг: сделки в системе нет (заказчик звонит исполнителю), поэтому отзыв — только после отметки «Работали вместе»,
+// которую подтвердил исполнитель. После подтверждения стороны оценивают друг друга, как после рейса.
+db.exec(`CREATE TABLE IF NOT EXISTS service_deals(
+  id INTEGER PRIMARY KEY, service_id INTEGER NOT NULL, provider_company INTEGER NOT NULL, customer_company INTEGER NOT NULL, customer_user INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending', created_at ${TS}, decided_at TEXT, UNIQUE(service_id, customer_company));
+CREATE INDEX IF NOT EXISTS service_deals_provider ON service_deals(provider_company, status);
+CREATE TABLE IF NOT EXISTS service_reviews(
+  id INTEGER PRIMARY KEY, deal_id INTEGER NOT NULL, service_id INTEGER NOT NULL, author_user INTEGER NOT NULL, author_company INTEGER NOT NULL,
+  target_company INTEGER NOT NULL, rating INTEGER NOT NULL, text TEXT NOT NULL DEFAULT '', created_at ${TS}, UNIQUE(deal_id, author_company));
+CREATE INDEX IF NOT EXISTS service_reviews_service ON service_reviews(service_id);
+CREATE INDEX IF NOT EXISTS service_reviews_target ON service_reviews(target_company);`);
 // ТТН и путевой лист по рейсу: Ovi заполняет бланк из рейса, компания правит поля перед печатью.
 // У каждой стороны рейса своя копия правок: заказчик и перевозчик не переписывают бланк друг другу.
 db.exec(`CREATE TABLE IF NOT EXISTS trip_docs(
@@ -266,6 +286,11 @@ db.exec(`
 DROP VIEW IF EXISTS company_stats;
 DROP VIEW IF EXISTS rated_reviews;
 DROP VIEW IF EXISTS visible_reviews;
+DROP VIEW IF EXISTS visible_service_reviews;
+-- Отзыв по услуге виден, когда отзыв оставили обе стороны или прошло 7 дней — так же, как по рейсу.
+CREATE VIEW visible_service_reviews AS SELECT r.* FROM service_reviews r
+WHERE EXISTS (SELECT 1 FROM service_reviews o WHERE o.deal_id = r.deal_id AND o.author_company = r.target_company)
+   OR r.created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days');
 CREATE VIEW visible_reviews AS SELECT r.* FROM reviews r
 WHERE EXISTS (SELECT 1 FROM reviews o WHERE o.trip_id = r.trip_id AND o.author_company = r.target_company)
    OR r.created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days');
@@ -275,7 +300,7 @@ CREATE VIEW rated_reviews AS SELECT r.* FROM visible_reviews r JOIN companies a 
 WHERE a.verified = 'verified' AND a.banned = 0 AND NOT EXISTS (SELECT 1 FROM visible_reviews n WHERE n.target_company = r.target_company AND n.author_company = r.author_company AND n.id > r.id);
 -- Отзыв учитывается в рейтинге, когда отзывы оставили обе стороны рейса или прошло 7 дней:
 -- так нельзя ответить оценкой на оценку.
-CREATE VIEW company_stats AS SELECT c.id, c.name, c.form, c.kind, c.bin, c.about, c.city_id, c.verified, c.created_at, c.banned,
+CREATE VIEW company_stats AS SELECT c.id, c.name, c.form, c.kind, c.bin, c.about, c.city_id, c.verified, c.created_at, c.banned, c.is_sample,
   CASE WHEN c.plan = 'pro' AND c.plan_until > strftime('%Y-%m-%dT%H:%M:%fZ','now') THEN 1 ELSE 0 END AS pro,
   (SELECT ROUND(AVG(rating), 1) FROM rated_reviews r WHERE r.target_company = c.id) AS rating,
   (SELECT COUNT(*) FROM visible_reviews r WHERE r.target_company = c.id) AS reviews,

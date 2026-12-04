@@ -21,6 +21,7 @@ import { seed } from './seed.js';
 import { startTelegram } from './telegram.js';
 import { handleWebhook, signed, wa } from './whatsapp.js';
 import { closeReview } from './review.js';
+import { syncSamples } from './samples.js';
 
 // Что может менять водитель из команды: вести рейс и свои личные настройки. Остальное — сотрудники и владелец.
 // По ссылке водителя (/drive/…) право даёт сама ссылка, поэтому вошедшему водителю она тоже доступна.
@@ -178,6 +179,7 @@ export function housekeeping() {
   try {
     expireListings();
     autoCompleteTrips();
+    syncSamples(); // образцам «Пример» продлеваем сроки
     run(`DELETE FROM sessions WHERE COALESCE(used_at, created_at) < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')`);
     run(`DELETE FROM login_codes WHERE created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 days')`);
     // вход истёк сам — уведомления на его устройство тоже прекращаются
@@ -234,6 +236,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   leaveDemoMode();
   syncAdmins();
   closeReview();
+  syncSamples();
   if (DEMO && !q1('SELECT 1 FROM users LIMIT 1')) seed();
   const port = Number(process.env.PORT || 3000);
   housekeeping();

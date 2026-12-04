@@ -91,7 +91,8 @@ export default function extraRoutes(app) {
       seats: seats(req.user.company_id),
       members: q(`SELECT id, name, phone, email, role, company_role AS companyRole, id = :u AS me FROM users WHERE company_id = :c AND is_admin = 0 OR id = :u ORDER BY id`, {
         c: req.user.company_id, u: req.user.id,
-      }).map((m) => ({ ...m, me: !!m.me })),
+      // у водителей команды — оценка по отзывам заказчиков
+      }).map((m) => ({ ...m, me: !!m.me, driver: m.companyRole === 'driver' ? L.driverRating(m.phone) : undefined })),
       // есть ли у приглашённого аккаунт, список не сообщает: иначе приглашениями можно проверять чужую клиентскую базу
       invites: q('SELECT id, phone, name, role, created_at AS createdAt FROM invites WHERE company_id = ? ORDER BY id DESC', req.user.company_id),
       // приглашение в другую компанию, адресованное мне
@@ -349,7 +350,7 @@ export default function extraRoutes(app) {
         companies: count('SELECT COUNT(*) AS n FROM companies'),
         verified: count(`SELECT COUNT(*) AS n FROM companies WHERE verified = 'verified'`),
         // заблокированные компании в поиске не видны — и в счётчике их объявления не учитываем
-        listings: count(`SELECT COUNT(*) AS n FROM listings l JOIN companies c ON c.id = l.company_id WHERE l.status = 'active' AND c.banned = 0 AND NOT ${L.REVIEW_CO('c.id')}`),
+        listings: count(`SELECT COUNT(*) AS n FROM listings l JOIN companies c ON c.id = l.company_id WHERE l.status = 'active' AND c.banned = 0 AND NOT ${L.HIDDEN_CO('c.id')}`),
         tripsActive: count(`SELECT COUNT(*) AS n FROM trips WHERE status = 'active'`),
         tripsDone: count(`SELECT COUNT(*) AS n FROM trips WHERE status = 'completed'`),
         tripsFailed: count(`SELECT COUNT(*) AS n FROM trips WHERE status = 'failed'`),

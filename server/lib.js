@@ -262,6 +262,33 @@ export function requireActiveCompany(user) {
 /** Состоявшаяся сделка — основание для отзыва и записи в чёрный список: рейс завершён либо сорван после того,
  *  как перевозчик подтвердил машину и водителя. Рейс, отменённый до выезда, основанием не считается —
  *  иначе можно принять отклик конкурента, сразу отменить рейс и испортить ему репутацию. */
+/** Оценка водителя по отзывам заказчиков. Как у компаний: в среднее идут только проверенные компании, от каждой — её последний отзыв. */
+export function driverRating(phone) {
+  if (!phone) return null;
+  const r = q1(
+    `SELECT COUNT(*) AS n, (SELECT ROUND(AVG(d.rating), 1) FROM driver_reviews d JOIN companies a ON a.id = d.author_company
+       WHERE d.driver_phone = :p AND a.verified = 'verified' AND a.banned = 0
+         AND NOT EXISTS (SELECT 1 FROM driver_reviews n WHERE n.driver_phone = d.driver_phone AND n.author_company = d.author_company AND n.id > d.id)) AS avg
+     FROM driver_reviews WHERE driver_phone = :p`,
+    { p: phone },
+  );
+  return { rating: r.avg, reviews: r.n };
+}
+/** Отзывы о водителе для показа: последние 30. */
+export const driverReviews = (phone) => q(
+  `SELECT d.rating, d.text, d.created_at AS createdAt, a.name AS author, a.id AS authorId, a.verified = 'verified' AS counted
+   FROM driver_reviews d JOIN companies a ON a.id = d.author_company WHERE d.driver_phone = ? ORDER BY d.id DESC LIMIT 30`, phone,
+).map((r) => ({ ...r, counted: !!r.counted }));
+/** Оценка исполнителя по карточке услуги: видимые отзывы заказчиков; в среднее — проверенные компании. */
+export function serviceRating(serviceId, providerCompany) {
+  const r = q1(
+    `SELECT COUNT(*) AS n, (SELECT ROUND(AVG(v.rating), 1) FROM visible_service_reviews v JOIN companies a ON a.id = v.author_company
+       WHERE v.service_id = :s AND v.target_company = :c AND a.verified = 'verified' AND a.banned = 0) AS avg
+     FROM visible_service_reviews WHERE service_id = :s AND target_company = :c`,
+    { s: serviceId, c: providerCompany },
+  );
+  return { rating: r.avg, reviews: r.n };
+}
 export const DEAL_DONE_SQL = `(status = 'completed' OR (status = 'failed' AND confirmed_at IS NOT NULL))`;
 export const dealDone = (trip) => trip.status === 'completed' || (trip.status === 'failed' && !!trip.confirmed_at);
 /** Повторное нажатие «Оплатить» не должно списывать деньги второй раз: такую же покупку принимаем не раньше чем через полминуты. */
@@ -337,6 +364,7 @@ export function companyOut(r, prefix = '') {
     blacklisted: g('bl'),
     pro: !!g('pro'),
     banned: !!g('banned'),
+    sample: !!g('is_sample'),
     // заблокированная компания всегда «красная», какими бы ни были прежние отзывы
     indicator: g('banned') ? 'red' : (() => {
       const i = indicator(g('rating'), g('reviews'), g('bl'), g('reviewers'));
@@ -346,7 +374,7 @@ export function companyOut(r, prefix = '') {
   };
 }
 export const COMPANY_COLS = (a, p) =>
-  ['name', 'form', 'kind', 'verified', 'rating', 'reviews', 'reviewers', 'trips', 'bl', 'pro', 'banned'].map((k) => `${a}.${k} AS ${p}${k}`).join(', ');
+  ['name', 'form', 'kind', 'verified', 'rating', 'reviews', 'reviewers', 'trips', 'bl', 'pro', 'banned', 'is_sample'].map((k) => `${a}.${k} AS ${p}${k}`).join(', ');
 
 // ---------- объявления ----------
 /**
@@ -407,6 +435,13 @@ export const resetCompanyCache = () => { companyCache.map = null; pool.at = 0; }
 // Компания тестовая, если тестовый у неё владелец: человек, перешедший в чужую компанию, её тестовой не делает.
 export const REVIEW_CO = (col) => `EXISTS (SELECT 1 FROM users ru WHERE ru.company_id = ${col} AND ru.is_review = 1 AND ru.company_role = 'owner')`;
 export const isReviewCompany = (companyId) => !!q1(`SELECT 1 WHERE ${REVIEW_CO('?')}`, companyId);
+/** Тестовая компания проверяющего или образец «Пример» (server/samples.js): в счётчики, цены и витрину для гостей не идёт. */
+export const HIDDEN_CO = (col) => `(${REVIEW_CO(col)} OR EXISTS (SELECT 1 FROM companies sc WHERE sc.id = ${col} AND sc.is_sample = 1))`;
+export const isSampleCompany = (companyId) => !!q1('SELECT 1 FROM companies WHERE id = ? AND is_sample = 1', companyId);
+/** Образцу нельзя откликнуться, написать или заказать услугу: за ним нет человека. */
+export function noSample(companyId) {
+  if (isSampleCompany(companyId)) throw bad('sample', 'Это пример объявления, на него нельзя откликнуться', 409);
+}
 /** Может ли пользователь видеть эту компанию и её объявления: настоящие видят настоящих, тестовые — тестовых. Модератору видно всё. */
 export const seesCompany = (viewer, companyId) => !!viewer.is_admin || isReviewCompany(companyId) === isReviewCompany(viewer.company_id);
 /** Условие SQL для списков: компания из колонки `col` с той же стороны, что и зритель; параметр — sideOf(viewer). */
@@ -421,7 +456,7 @@ export function publicListings(id = null) {
     `SELECT l.id, l.kind, l.points, l.body_type, l.cargo_type, l.weight, l.volume, l.date_from, l.date_to, l.rate, l.currency, l.distance_km
      FROM listings l JOIN companies c ON c.id = l.company_id
      WHERE ${id === null ? '' : 'l.id = :id AND '}l.status = 'active' AND l.date_to >= :today AND c.banned = 0
-       AND ${BOOKED('l')} < l.trucks AND NOT ${REVIEW_CO('c.id')}
+       AND ${BOOKED('l')} < l.trucks AND NOT ${HIDDEN_CO('c.id')}
      ORDER BY l.id DESC LIMIT 12`,
     // одно объявление ищется по номеру, а не перебором всех активных
     id === null ? { today: today() } : { today: today(), id: Number.isInteger(id) ? id : -1 },
@@ -449,7 +484,7 @@ function activePool() {
     const t0 = performance.now();
     const rows = q(
       `SELECT l.id, l.kind, l.points, l.body_type, l.cargo_type, l.weight, l.volume, l.loading, l.date_from, l.date_to, l.pay_terms, l.adr_class, l.flags,
-         l.rate, l.currency, l.distance_km, l.created_at, l.boosted_until, l.company_id, l.trucks, l.vehicle_kind, l.licenses, ${BOOKED('l')} AS booked, ${REVIEW_CO('l.company_id')} AS review
+         l.rate, l.currency, l.distance_km, l.created_at, l.boosted_until, l.company_id, l.trucks, l.vehicle_kind, l.licenses, ${BOOKED('l')} AS booked, ${REVIEW_CO('l.company_id')} AS review, c.is_sample AS sample
        FROM listings l JOIN companies c ON c.id = l.company_id
        WHERE l.status = 'active' AND c.banned = 0 AND l.date_to >= ? ORDER BY l.id DESC`,
       today(),
@@ -462,7 +497,7 @@ function activePool() {
           id: r.id, kind: r.kind, points, bodyType: r.body_type, cargoType: r.cargo_type, weight: r.weight, volume: r.volume, loading: j(r.loading, []),
           dateFrom: r.date_from, dateTo: r.date_to, payTerms: j(r.pay_terms, []), adrClass: r.adr_class, flags: j(r.flags, []), rate: r.rate, currency: r.currency,
           distanceKm: r.distance_km, createdAt: r.created_at, boostedUntil: r.boosted_until, companyId: r.company_id,
-          vehicleKind: r.vehicle_kind, licenses: j(r.licenses, []), review: !!r.review,
+          vehicleKind: r.vehicle_kind, licenses: j(r.licenses, []), review: !!r.review, sample: !!r.sample,
           international: new Set(points.map((id) => cityById.get(id)?.country)).size > 1,
         };
       }),
@@ -472,7 +507,7 @@ function activePool() {
   return pool.rows;
 }
 /** Объявления вида kind, которые видит пользователь: без скрытых им объявлений и компаний из его личного чёрного списка. */
-export function lightListings(viewer, kind, { exceptCompany = null } = {}) {
+export function lightListings(viewer, kind, { exceptCompany = null, samples = true } = {}) {
   const companies = companyMap();
   const hidden = new Set(q('SELECT listing_id FROM marks WHERE user_id = ? AND hidden = 1', viewer.id).map((r) => r.listing_id));
   const blocked = new Set(q('SELECT blocked_id FROM blocks WHERE company_id = ?', viewer.company_id).map((r) => r.blocked_id));
@@ -482,7 +517,7 @@ export function lightListings(viewer, kind, { exceptCompany = null } = {}) {
   const reviewer = isReviewCompany(viewer.company_id);
   const out = [];
   for (const r of activePool()) {
-    if (r.kind !== kind || r.review !== reviewer || r.dateTo < t || hidden.has(r.id) || blocked.has(r.companyId) || r.companyId === exceptCompany) continue;
+    if (r.kind !== kind || r.review !== reviewer || r.dateTo < t || hidden.has(r.id) || blocked.has(r.companyId) || r.companyId === exceptCompany || (!samples && r.sample)) continue;
     out.push({ ...r, boosted: !!r.boostedUntil && r.boostedUntil > at, partner: partners.has(r.companyId), company: companies.get(r.companyId) || companyById(r.companyId) });
   }
   return out;

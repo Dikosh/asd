@@ -7,6 +7,7 @@ import {
 import { api, BODY_L, CARGO_L, deviceKind, FILE_KIND_L, fmtDates, fmtStamp, fmtWhen, LOADING_L, money, num, opts, prepareUpload, stageLabel, t, Trip, useApp, useEvent, useLoad, waLink } from '../core';
 import { Empty, Field, Loading, Logo, MapMarker, MapRoute, MapView, Modal, Select, Stars } from '../ui';
 import { ContactButtons, RouteTitle } from '../listing';
+import { ReviewForm, ReviewsModal, ScoreChip } from '../reviews';
 
 /** Флаг демо-симуляции: пока она идёт, реальная геолокация не отправляется. */
 export const simulating = { on: false };
@@ -229,6 +230,7 @@ export function TripBeacon({ tripId }: { tripId: number }) {
 
 /** Машина и водитель рейса: госномер крупно, чтобы узнать машину на погрузке. */
 function VehicleInfo({ trip, showDriver = true }: { trip: Trip; showDriver?: boolean }) {
+  const [reviews, setReviews] = useState(false);
   if (!trip.confirmed) return null;
   const v = trip.vehicle;
   return (
@@ -244,9 +246,11 @@ function VehicleInfo({ trip, showDriver = true }: { trip: Trip; showDriver?: boo
         <div className="vehicle-line">
           <User size={18} />
           <span>{trip.driver.name}</span>
+          <ScoreChip s={trip.driver.rating} onClick={() => setReviews(true)} />
           {trip.driver.phone && <a href={`tel:${trip.driver.phone}`} className="link"><Phone size={14} /> {trip.driver.phone}</a>}
         </div>
       )}
+      {reviews && <ReviewsModal title={t('Отзывы о водителе {name}', { name: trip.driver?.name || '' })} url={`/trips/${trip.id}/driver-reviews`} onClose={() => setReviews(false)} />}
     </div>
   );
 }
@@ -595,6 +599,13 @@ export default function TripPage() {
               <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder={t('Что понравилось или не понравилось?')} maxLength={1000} />
               <button className="btn primary block" disabled={!rating} onClick={() => post('review', { rating, text }, t('Спасибо за отзыв!'))}>{t('Отправить отзыв')}</button>
             </div>
+          )}
+          {!active && trip.canRateDriver && !trip.driverReviewed && trip.driver?.name && (
+            <ReviewForm
+              title={t('Оцените водителя: {name}', { name: trip.driver.name })}
+              hint={t('Отдельно от оценки компании. Отзыв увидят перевозчик и те, кто будет нанимать этого водителя.')}
+              onSend={(rating, text) => post('driver-review', { rating, text }, t('Спасибо за отзыв!'))}
+            />
           )}
           {trip.reviews && trip.reviews.length > 0 && (
             <div className="card stack-s">

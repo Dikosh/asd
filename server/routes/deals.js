@@ -163,6 +163,12 @@ function tripOut(t, viewer, full = false, mode = 'party') {
     const track = q('SELECT lat, lon FROM positions WHERE trip_id = ? ORDER BY id', t.id);
     const step = Math.ceil(track.length / 300) || 1;
     out.track = track.filter((_, i) => i % step === 0 || i === track.length - 1).map((p) => [p.lat, p.lon]);
+    if (mode === 'party' && t.driver_phone && t.l_kind !== 'relocation') {
+      // оценка водителя по прошлым рейсам — видна обеим сторонам; заказчик после рейса может оценить водителя сам
+      out.driver.rating = L.driverRating(t.driver_phone);
+      out.canRateDriver = t.customer_company === viewer.company_id && viewer.company_role !== 'driver' && L.dealDone(t) && !!t.confirmed_at;
+      out.driverReviewed = !!q1('SELECT 1 FROM driver_reviews WHERE trip_id = ? AND author_company = ?', t.id, viewer.company_id);
+    }
     if (mode === 'party') {
       // отзыв другой стороны виден только после своего — чтобы не отвечать оценкой на оценку
       out.reviews = q(
@@ -362,6 +368,7 @@ export default function dealRoutes(app) {
     const l = q1('SELECT * FROM listings WHERE id = ?', Number(req.params.id));
     if (!l || l.status !== 'active' || !L.seesCompany(req.user, l.company_id)) throw bad('not_found', 'Объявление недоступно', 404);
     if (l.company_id === req.user.company_id) throw bad('own', 'Нельзя откликнуться на объявление своей компании');
+    L.noSample(l.company_id);
     // компания, которую владелец объявления скрыл, откликнуться не может (ответ тот же, что для закрытого объявления)
     if (q1('SELECT 1 FROM blocks WHERE company_id = ? AND blocked_id = ?', l.company_id, req.user.company_id)) throw bad('not_found', 'Объявление недоступно', 404);
     rateLimit('resp:' + req.user.company_id, 60, 3600_000, 'Слишком много откликов за час — попробуйте позже');
@@ -795,6 +802,29 @@ export default function dealRoutes(app) {
     });
     for (const a of q('SELECT id FROM users WHERE is_admin = 1')) notify(a.id, { kind: 'system', title: 'Сорванный рейс №{n}', vars: { n: t.id }, body: reason.slice(0, 140), link: '/cabinet/admin' });
     res.json({ ok: true });
+  });
+
+  // Отзыв водителю: оценивает заказчик после состоявшегося рейса. Это отдельная оценка человека за рулём,
+  // она копится по номеру водителя и видна в его резюме, в команде перевозчика и в следующих рейсах.
+  app.post('/api/trips/:id/driver-review', auth, staff, (req, res) => {
+    const t = tripOf(req);
+    const b = parse(z.object({ rating: z.number().int().min(1).max(5), text: z.string().trim().max(1000).default('') }), req.body);
+    if (t.customer_company !== req.user.company_id) throw bad('forbidden', 'Водителя оценивает заказчик рейса', 403);
+    if (t.status === 'active') throw bad('state', 'Отзыв можно оставить после завершения рейса', 409);
+    if (!L.dealDone(t) || !t.confirmed_at || !t.driver_phone || t.l_kind === 'relocation') throw bad('state', 'По этому рейсу водителя оценить нельзя', 409);
+    L.requireActiveCompany(req.user);
+    if (q1('SELECT 1 FROM driver_reviews WHERE trip_id = ? AND author_company = ?', t.id, req.user.company_id)) throw bad('duplicate', 'Отзыв уже оставлен', 409);
+    run('INSERT INTO driver_reviews(trip_id, author_user, author_company, driver_phone, driver_name, rating, text) VALUES(?, ?, ?, ?, ?, ?, ?)',
+      t.id, req.user.id, req.user.company_id, t.driver_phone, t.driver_name || '', b.rating, b.text);
+    // водителю из команды и его компании — уведомление, что о нём оставили отзыв
+    const to = [...new Set([...staffOf(t.carrier_company), ...(t.driver_user ? [t.driver_user] : [])])];
+    notify(to, { kind: 'review', title: 'Водителю {name} оставили отзыв', vars: { name: t.driver_name || '' }, body: b.text.slice(0, 140), link: `/trip/${t.id}` });
+    res.json({ ok: true });
+  });
+  // отзывы о водителе этого рейса — тем, кто видит рейс
+  app.get('/api/trips/:id/driver-reviews', auth, (req, res) => {
+    const t = tripOf(req);
+    res.json(t.driver_phone ? L.driverReviews(t.driver_phone) : []);
   });
 
   // Отзыв можно оставить по завершённому и по сорванному рейсу (см. L.dealDone); обязателен он только по завершённому.

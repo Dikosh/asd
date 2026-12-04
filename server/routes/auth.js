@@ -91,7 +91,7 @@ const inviteFor = (phone) =>
 export default function authRoutes(app) {
   app.get('/api/meta', (_req, res) => {
     const active = (kind) =>
-      q1(`SELECT COUNT(*) AS n FROM listings l JOIN companies c ON c.id = l.company_id WHERE l.kind = ? AND l.status = 'active' AND l.date_to >= ? AND c.banned = 0 AND NOT ${L.REVIEW_CO('c.id')}`, kind, L.today()).n;
+      q1(`SELECT COUNT(*) AS n FROM listings l JOIN companies c ON c.id = l.company_id WHERE l.kind = ? AND l.status = 'active' AND l.date_to >= ? AND c.banned = 0 AND NOT ${L.HIDDEN_CO('c.id')}`, kind, L.today()).n;
     res.json({
       demo: L.DEMO,
       flags: L.FLAGS,
@@ -118,7 +118,7 @@ export default function authRoutes(app) {
         cargo: active('cargo'),
         truck: active('truck'),
         relocation: active('relocation'),
-        companies: q1(`SELECT COUNT(*) AS n FROM companies c WHERE banned = 0 AND NOT ${L.REVIEW_CO('c.id')}`).n,
+        companies: q1(`SELECT COUNT(*) AS n FROM companies c WHERE banned = 0 AND NOT ${L.HIDDEN_CO('c.id')}`).n,
         trips: q1(`SELECT COUNT(*) AS n FROM trips WHERE status = 'completed'`).n,
         shippers: q1('SELECT COUNT(*) AS n FROM shippers WHERE visible = 1').n,
       },

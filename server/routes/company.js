@@ -6,6 +6,7 @@ import { q, q1, run, insert, tx, UPLOAD_DIR } from '../db.js';
 import { cityById, isValidBin } from '../geo.js';
 import { contactAllowed, jobContactAllowed } from '../contacts.js';
 import * as L from '../lib.js';
+import { SAMPLES_ON } from '../samples.js';
 import { notify } from '../notify.js';
 
 const { bad, parse, auth, owner, staff } = L;
@@ -29,10 +30,10 @@ export default function companyRoutes(app) {
     res.json(
       q(
         `SELECT * FROM company_stats cs WHERE (name LIKE :t OR bin LIKE :t) AND (:k IS NULL OR kind = :k)
-           AND id NOT IN (SELECT company_id FROM users WHERE is_admin = 1) AND ${L.SAME_SIDE('cs.id')}
+           AND id NOT IN (SELECT company_id FROM users WHERE is_admin = 1) AND ${L.SAME_SIDE('cs.id')} AND (cs.is_sample = 0 OR :s = 1)
            AND EXISTS (SELECT 1 FROM users u WHERE u.company_id = cs.id AND u.phone NOT LIKE 'deleted-%')
          ORDER BY (verified = 'verified') DESC, trips DESC, reviews DESC, id DESC LIMIT 100`,
-        { t: term, k: kind, rv: L.sideOf(req.user) },
+        { t: term, k: kind, rv: L.sideOf(req.user), s: SAMPLES_ON && !L.DEMO ? 1 : 0 },
       ).map((c) => ({ ...L.companyOut(c), cityId: c.city_id, bin: c.bin })),
     );
   });
@@ -66,6 +67,12 @@ export default function companyRoutes(app) {
          FROM visible_reviews r JOIN companies a ON a.id = r.author_company JOIN trips t ON t.id = r.trip_id WHERE r.target_company = ? ORDER BY r.id DESC LIMIT 50`,
         c.id,
       ),
+      // отзывы по каталогу услуг (после подтверждённой «совместной работы»): в звёздный рейтинг компании не входят — он по рейсам
+      serviceReviews: q(
+        `SELECT v.rating, v.text, v.created_at AS createdAt, a.name AS author, a.id AS authorId, a.verified = 'verified' AS counted, s.category
+         FROM visible_service_reviews v JOIN companies a ON a.id = v.author_company JOIN services s ON s.id = v.service_id WHERE v.target_company = ? ORDER BY v.id DESC LIMIT 50`,
+        c.id,
+      ).map((r) => ({ ...r, counted: !!r.counted })),
       blacklist: q(
         `SELECT b.id, b.reason, b.review, b.reply, b.created_at AS createdAt, a.name AS author, a.id AS authorId, a.verified = 'verified' AS counted
          FROM blacklist b JOIN companies a ON a.id = b.author_company WHERE b.company_id = ? ORDER BY b.id DESC`,
@@ -335,18 +342,27 @@ export default function companyRoutes(app) {
     res.json(
       q(
         `SELECT j.id, j.kind, j.title, j.city_id AS cityId, j.vehicle, j.license_cats AS licenseCats, j.experience, j.salary, j.date_from AS dateFrom,
-           j.description, CASE WHEN j.user_id = :u OR COALESCE(json_extract(u.settings, '$.showPhone'), 1) THEN j.phone END AS phone, j.created_at AS createdAt, j.user_id = :u AS mine, u.name AS userName, c.name AS companyName, c.id AS companyId
+           j.description, j.phone AS rawPhone, CASE WHEN j.user_id = :u OR COALESCE(json_extract(u.settings, '$.showPhone'), 1) THEN j.phone END AS phone, j.created_at AS createdAt, j.user_id = :u AS mine, u.name AS userName, c.name AS companyName, c.id AS companyId, c.is_sample AS sample
          FROM jobs j JOIN users u ON u.id = j.user_id JOIN companies c ON c.id = j.company_id
-         WHERE j.kind = :k AND j.status = 'active' AND c.banned = 0 AND (:city IS NULL OR j.city_id = :city) AND ${L.SAME_SIDE('c.id')} ORDER BY j.id DESC LIMIT 200`,
+         WHERE j.kind = :k AND j.status = 'active' AND c.banned = 0 AND (:city IS NULL OR j.city_id = :city) AND ${L.SAME_SIDE('c.id')} ORDER BY c.is_sample, j.id DESC LIMIT 200`,
         { u: req.user.id, k: kind, city: cityById.has(req.query.city) ? req.query.city : null, rv: L.sideOf(req.user) },
       ).map((r) => {
         // свои объявления и объявления своей компании в счёт не идут; сверх дневного счёта номер открывается кнопкой
         const shown = r.mine || !r.phone || r.companyId === req.user.company_id || jobContactAllowed(req.user, r.id);
-        return { ...r, mine: !!r.mine, phone: shown ? r.phone : null, phoneHidden: !shown };
+        const { rawPhone, ...rest } = r;
+        // у резюме — оценка водителя по отзывам заказчиков (по его номеру), сам номер при этом не раскрывается
+        return { ...rest, mine: !!r.mine, sample: !!r.sample, phone: shown ? r.phone : null, phoneHidden: !shown, driver: kind === 'resume' ? L.driverRating(rawPhone) : undefined };
       }),
     );
   });
   // Номер одного объявления сверх дневного счёта списка: человек открыл его сам — в счёт общего предела контактов.
+  // отзывы заказчиков о водителе из резюме
+  app.get('/api/jobs/:id/reviews', auth, (req, res) => {
+    const job = q1(`SELECT j.phone FROM jobs j JOIN companies c ON c.id = j.company_id WHERE j.id = :id AND j.kind = 'resume' AND j.status = 'active' AND c.banned = 0 AND ${L.SAME_SIDE('c.id')}`,
+      { id: id(req), rv: L.sideOf(req.user) });
+    if (!job) throw bad('not_found', 'Объявление не найдено', 404);
+    res.json(L.driverReviews(job.phone));
+  });
   app.post('/api/jobs/:id/phone', auth, (req, res) => {
     const job = q1(
       `SELECT j.id, j.phone FROM jobs j JOIN users u ON u.id = j.user_id JOIN companies c ON c.id = j.company_id

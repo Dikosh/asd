@@ -2,10 +2,11 @@
 // Исполнитель размещает карточку и оплачивает показ с баланса компании; заказчики звонят ему напрямую.
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Plus, Trash2, Pencil, Megaphone, MapPin, Eye } from 'lucide-react';
+import { Plus, Trash2, Pencil, Megaphone, MapPin, Eye, Handshake, Check, X } from 'lucide-react';
 import { api, Company, fmtDate, money, t, useApp, useLoad } from '../core';
 import { CitySelect, CompanyBadge, Empty, Field, Loading, Modal, Select, Tabs } from '../ui';
 import { ContactButtons } from '../listing';
+import { ReviewForm, ReviewsModal, Score, ScoreChip } from '../reviews';
 
 export const SERVICE_L: Record<string, string> = {
   relocation: 'Перегон машин и техники', escort: 'Сопровождение негабаритных грузов', broker: 'Таможенный брокер',
@@ -18,7 +19,9 @@ const SERVICE_HINT: Record<string, string> = {
 interface Service {
   id: number; category: string; title: string; cities: string[]; allCountry: boolean; description: string; phone: string;
   paidUntil: string | null; active: boolean; mine: boolean; views?: number; company: Company;
+  score?: Score; myDeal?: { id: number; status: 'pending' | 'confirmed' | 'declined'; reviewed: boolean } | null;
 }
+interface Deal { id: number; status: 'pending' | 'confirmed' | 'declined'; createdAt: string; title: string; category: string; companyId: number; companyName: string; reviewed: boolean }
 const CATS = ['relocation', 'escort', 'broker'];
 // короткие названия для вкладок — длинные не помещаются на телефоне
 const TAB_L: Record<string, string> = { relocation: 'Перегон', escort: 'Сопровождение негабарита', broker: 'Таможенный брокер' };
@@ -37,11 +40,11 @@ export default function ServicesPage() {
         {!teamDriver && <button className="btn primary" onClick={() => setForm({ category: CATS.includes(tab) ? tab : 'relocation' })}><Plus size={17} /> {t('Разместить свою компанию')}</button>}
       </div>
       <Tabs
-        items={[...CATS.map((c) => ({ value: c, label: t(TAB_L[c]) })), ...(teamDriver ? [] : [{ value: 'mine', label: t('Мои карточки'), count: mine.data?.items.length }])]}
+        items={[...CATS.map((c) => ({ value: c, label: t(TAB_L[c]) })), ...(teamDriver ? [] : [{ value: 'mine', label: t('Мои карточки'), count: mine.data?.items.length }, { value: 'deals', label: t('Совместная работа') }])]}
         value={tab}
         onChange={(v) => nav(`/services?cat=${v}`, { replace: true })}
       />
-      {tab === 'mine' ? <Mine data={mine.data} reload={mine.reload} onEdit={setForm} /> : <Catalog cat={tab} onAdd={() => setForm({ category: tab })} />}
+      {tab === 'mine' ? <Mine data={mine.data} reload={mine.reload} onEdit={setForm} /> : tab === 'deals' ? <Deals /> : <Catalog cat={tab} onAdd={() => setForm({ category: tab })} />}
       {form && <ServiceForm initial={form} price={mine.data?.price} onClose={() => setForm(null)} onSaved={() => { setForm(null); mine.reload(); nav('/services?cat=mine', { replace: true }); }} />}
     </div>
   );
@@ -56,7 +59,15 @@ function Cities({ s }: { s: Service }) {
 
 function Catalog({ cat, onAdd }: { cat: string; onAdd: () => void }) {
   const [city, setCity] = useState<string | null>(null);
-  const { data, loading } = useLoad(() => api<Service[]>(`/services?category=${cat}${city ? `&city=${city}` : ''}`), [cat, city]);
+  const { data, loading, reload } = useLoad(() => api<Service[]>(`/services?category=${cat}${city ? `&city=${city}` : ''}`), [cat, city]);
+  const { act, me } = useApp();
+  const [reviews, setReviews] = useState<Service | null>(null);
+  const [rate, setRate] = useState<Service | null>(null);
+  const teamDriver = me?.user.companyRole === 'driver';
+  const worked = async (s: Service) => {
+    if (!confirm(t('Отметить, что вы работали с «{name}»? Исполнитель подтвердит — и вы сможете оставить отзывы друг о друге.', { name: s.company.name }))) return;
+    if (await act(() => api(`/services/${s.id}/deal`, 'POST'), t('Отметка отправлена исполнителю'))) reload();
+  };
   return (
     <>
       <p className="muted">{t(SERVICE_HINT[cat] || '')}</p>
@@ -68,9 +79,17 @@ function Catalog({ cat, onAdd }: { cat: string; onAdd: () => void }) {
         <div className="list">
           {data?.map((s) => (
             <article key={s.id} className="card stack-s">
-              <b>{s.title}</b>
+              <div className="row between wrap"><b>{s.title}</b><ScoreChip s={s.score} onClick={() => setReviews(s)} /></div>
               <Cities s={s} />
               {s.description && <p className="desc">{s.description}</p>}
+              {!s.mine && !teamDriver && !s.company.sample && (
+                <div className="row wrap">
+                  {!s.myDeal && <button className="btn ghost small" onClick={() => worked(s)}><Handshake size={15} /> {t('Работали вместе')}</button>}
+                  {s.myDeal?.status === 'pending' && <span className="muted small">{t('Ждём, когда исполнитель подтвердит совместную работу')}</span>}
+                  {s.myDeal?.status === 'confirmed' && !s.myDeal.reviewed && <button className="btn soft small" onClick={() => setRate(s)}>{t('Оставить отзыв')}</button>}
+                  {s.myDeal?.status === 'confirmed' && s.myDeal.reviewed && <span className="muted small">{t('Ваш отзыв оставлен')}</span>}
+                </div>
+              )}
               <div className="lcard-foot">
                 <CompanyBadge c={s.company} />
                 {!s.mine && s.phone && (
@@ -90,7 +109,79 @@ function Catalog({ cat, onAdd }: { cat: string; onAdd: () => void }) {
           )}
         </div>
       )}
+      {reviews && <ReviewsModal title={t('Отзывы: {name}', { name: reviews.company.name })} url={`/services/${reviews.id}/reviews`} onClose={() => setReviews(null)} />}
+      {rate?.myDeal && (
+        <Modal title={rate.company.name} onClose={() => setRate(null)}>
+          <ReviewForm
+            title={t('Как прошла работа с «{name}»?', { name: rate.company.name })}
+            hint={t('Исполнитель увидит ваш отзыв после того, как оставит свой, или через 7 дней.')}
+            onSend={async (rating, text) => {
+              const ok = await act(() => api(`/service-deals/${rate.myDeal!.id}/review`, 'POST', { rating, text }), t('Спасибо за отзыв!'));
+              if (ok) { setRate(null); reload(); }
+              return ok;
+            }}
+          />
+        </Modal>
+      )}
     </>
+  );
+}
+
+/** Отметки «Работали вместе»: входящие подтверждает исполнитель, после подтверждения стороны оценивают друг друга. */
+function Deals() {
+  const { act } = useApp();
+  const { data, loading, reload } = useLoad(() => api<{ incoming: Deal[]; outgoing: Deal[] }>('/service-deals'), []);
+  const [rate, setRate] = useState<Deal | null>(null);
+  if (loading && !data) return <Loading />;
+  const decide = async (d: Deal, ok: boolean) => {
+    if (await act(() => api(`/service-deals/${d.id}/decide`, 'POST', { ok }), ok ? t('Подтверждено — можно оставить отзыв') : t('Отметка отклонена'))) reload();
+  };
+  const row = (d: Deal, incoming: boolean) => (
+    <article key={d.id} className="card stack-s">
+      <div className="row between wrap">
+        <span className="tag">{t(SERVICE_L[d.category])}</span>
+        <span className="muted small">{fmtDate(d.createdAt)}</span>
+      </div>
+      <b><Link to={`/company/${d.companyId}`}>{d.companyName}</Link></b>
+      <span className="muted small">{d.title}</span>
+      <div className="row wrap">
+        {d.status === 'pending' && incoming && <>
+          <button className="btn primary small" onClick={() => decide(d, true)}><Check size={15} /> {t('Да, работали')}</button>
+          <button className="btn ghost small" onClick={() => decide(d, false)}><X size={15} /> {t('Не работали')}</button>
+        </>}
+        {d.status === 'pending' && !incoming && <span className="muted small">{t('Ждём, когда исполнитель подтвердит совместную работу')}</span>}
+        {d.status === 'declined' && <span className="muted small">{t('Исполнитель не подтвердил совместную работу')}</span>}
+        {d.status === 'confirmed' && (d.reviewed ? <span className="muted small">{t('Ваш отзыв оставлен')}</span> : <button className="btn soft small" onClick={() => setRate(d)}>{t('Оставить отзыв')}</button>)}
+      </div>
+    </article>
+  );
+  return (
+    <div className="stack">
+      <p className="muted">{t('Здесь отметки «Работали вместе». Заказчик отмечает работу с исполнителем из каталога, исполнитель подтверждает — и стороны оставляют отзывы друг о друге.')}</p>
+      <h2>{t('Отметили вас как исполнителя')}</h2>
+      <div className="list">
+        {data?.incoming.map((d) => row(d, true))}
+        {data?.incoming.length === 0 && <div className="card"><Empty icon={<Handshake size={26} />} title={t('Пока никто не отмечал работу с вами')} /></div>}
+      </div>
+      <h2>{t('Ваши отметки')}</h2>
+      <div className="list">
+        {data?.outgoing.map((d) => row(d, false))}
+        {data?.outgoing.length === 0 && <div className="card"><Empty icon={<Handshake size={26} />} title={t('Вы ещё не отмечали работу с исполнителями')} text={t('Работали с исполнителем из каталога? Нажмите «Работали вместе» на его карточке.')} /></div>}
+      </div>
+      {rate && (
+        <Modal title={rate.companyName} onClose={() => setRate(null)}>
+          <ReviewForm
+            title={t('Как прошла работа с «{name}»?', { name: rate.companyName })}
+            hint={t('Вторая сторона увидит ваш отзыв после того, как оставит свой, или через 7 дней.')}
+            onSend={async (rating, text) => {
+              const ok = await act(() => api(`/service-deals/${rate.id}/review`, 'POST', { rating, text }), t('Спасибо за отзыв!'));
+              if (ok) { setRate(null); reload(); }
+              return ok;
+            }}
+          />
+        </Modal>
+      )}
+    </div>
   );
 }
 

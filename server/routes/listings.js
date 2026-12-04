@@ -139,7 +139,7 @@ const VISIBLE = `COALESCE(m.hidden, 0) = 0
 function matchesFor(user, listing, limit = 10) {
   if (listing.kind === 'relocation') return []; // перегонщика ищут в разделе «Перегон», встречных объявлений у заявки нет
   const otherKind = listing.kind === 'cargo' ? 'truck' : 'cargo';
-  const best = L.lightListings(user, otherKind, { exceptCompany: listing.company.id })
+  const best = L.lightListings(user, otherKind, { exceptCompany: listing.company.id, samples: false })
     .map((o) => ({ ...o, match: listing.kind === 'cargo' ? matchScore(listing, o) : matchScore(o, listing) }))
     .filter((o) => o.match)
     .sort((a, b) => b.match.score - a.match.score)
@@ -186,7 +186,7 @@ function readPrices(kind, bodyType) {
   const rows = q(
     `SELECT l.id, l.company_id, l.from_id, l.to_id, l.rate, l.currency, l.distance_km AS km, l.body_type, l.weight, 0 AS deal
      FROM listings l JOIN companies c ON c.id = l.company_id
-     WHERE l.kind = :kind AND l.rate > 0 AND l.distance_km > 50 AND l.status != 'removed' AND c.banned = 0 AND NOT ${L.REVIEW_CO('c.id')}
+     WHERE l.kind = :kind AND l.rate > 0 AND l.distance_km > 50 AND l.status != 'removed' AND c.banned = 0 AND NOT ${L.HIDDEN_CO('c.id')}
        AND (c.verified = 'verified' OR EXISTS (SELECT 1 FROM trips t WHERE t.status = 'completed' AND (t.customer_company = c.id OR t.carrier_company = c.id)))
        AND (:body IS NULL OR l.body_type = :body) AND l.created_at > :since
      ORDER BY l.id DESC LIMIT 5000`,
@@ -197,7 +197,7 @@ function readPrices(kind, bodyType) {
   const deals = q(
     `SELECT t.carrier_company AS company_id, l.from_id, l.to_id, t.price AS rate, t.currency, l.distance_km AS km, l.body_type, l.weight, 1 AS deal
      FROM trips t JOIN listings l ON l.id = t.listing_id
-     WHERE t.status = 'completed' AND t.price > 0 AND l.distance_km > 50 AND l.kind = :kind AND NOT ${L.REVIEW_CO('l.company_id')} AND (:body IS NULL OR l.body_type = :body) AND t.finished_at > :since
+     WHERE t.status = 'completed' AND t.price > 0 AND l.distance_km > 50 AND l.kind = :kind AND NOT ${L.HIDDEN_CO('l.company_id')} AND (:body IS NULL OR l.body_type = :body) AND t.finished_at > :since
      ORDER BY t.id DESC LIMIT 2000`,
     { kind, body: bodyType, since },
   );
@@ -329,7 +329,9 @@ export default function listingRoutes(app) {
       date_asc: (a, b) => a.dateFrom.localeCompare(b.dateFrom),
       distance_asc: (a, b) => a.distanceKm - b.distanceKm,
     };
-    items.sort(Object.hasOwn(sorters, f.sort) ? sorters[f.sort] : sorters.new);
+    const sorter = Object.hasOwn(sorters, f.sort) ? sorters[f.sort] : sorters.new;
+    // образцы «Пример» — всегда после настоящих объявлений
+    items.sort((a, b) => Number(a.sample) - Number(b.sample) || sorter(a, b));
     res.json({ total: items.length, items: L.hydrate(req.user, items.slice(0, limit)) });
   });
 
@@ -363,7 +365,7 @@ export default function listingRoutes(app) {
       // свежие объявления — из того же быстрого списка, что и поиск: сначала поднятые в топ, потом новые
       const fresh = L.hydrate(req.user, L.lightListings(req.user, kind, { exceptCompany: req.user.company_id })
         .filter((l) => !seen.has(l.id))
-        .sort((a, b) => Number(b.boosted) - Number(a.boosted) || b.id - a.id)
+        .sort((a, b) => Number(a.sample) - Number(b.sample) || Number(b.boosted) - Number(a.boosted) || b.id - a.id)
         .slice(0, role === 'broker' ? 80 : 12));
       // брокеру в первую очередь интересны международные перевозки — там нужна таможня
       // сначала — объявления, где заказчик прямо отметил «нужен таможенный брокер»
