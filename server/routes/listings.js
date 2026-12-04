@@ -257,6 +257,56 @@ function alertRelocators(listingId, author) {
   }
 }
 
+/**
+ * Новый груз — водителям на своей машине (роль «Водитель», своя компания), даже без сохранённого поиска, если погрузка
+ * рядом: до NEAR_KM от города в профиле, от последней точки GPS за двое суток или от выгрузки идущего рейса (там машина
+ * освободится). Заведены машины — груз должен подойти хотя бы одной по кузову и грузоподъёмности. Кому уже пришло
+ * уведомление от этой компании за час (в том числе по подписке), не тревожим; не больше NEAR_DAY таких уведомлений
+ * в сутки на человека и 100 человек на груз. Отключается в настройках (`settings.nearCargo`).
+ */
+export const NEAR_KM = 150;
+export const NEAR_DAY = 10;
+function alertDrivers(listingId, author) {
+  const l = q1('SELECT points, body_type, weight FROM listings WHERE id = ?', listingId);
+  const pts = L.j(l.points, []);
+  const start = cityById.get(pts[0]);
+  if (!start) return;
+  const ago = (h) => new Date(Date.now() - h * 3600_000).toISOString();
+  const drivers = q(
+    `SELECT u.id, u.company_id, u.settings, c.city_id FROM users u JOIN companies c ON c.id = u.company_id
+     WHERE u.role = 'driver' AND u.company_role = 'owner' AND u.is_review = 0 AND u.phone NOT LIKE 'deleted-%' AND c.banned = 0 AND u.company_id != ?`,
+    author.company_id,
+  );
+  let sent = 0;
+  for (const u of drivers) {
+    if (sent >= 100) break;
+    if (L.j(u.settings, {}).nearCargo === false) continue;
+    // где водитель сейчас или скоро будет
+    const places = [cityById.get(u.city_id)];
+    const gps = q1(`SELECT p.lat, p.lon FROM positions p JOIN trips t ON t.id = p.trip_id WHERE t.carrier_company = ? AND p.at > ? ORDER BY p.id DESC LIMIT 1`, u.company_id, ago(48));
+    places.push(gps);
+    for (const t of q(`SELECT l.points FROM trips t JOIN listings l ON l.id = t.listing_id WHERE t.carrier_company = ? AND t.status = 'active'`, u.company_id)) {
+      places.push(cityById.get(L.j(t.points, []).at(-1)));
+    }
+    const near = places.filter(Boolean).map((p) => haversine(p, start));
+    if (!near.length || Math.min(...near) > NEAR_KM) continue;
+    const trucks = q('SELECT body_type, weight FROM vehicles WHERE company_id = ?', u.company_id);
+    const fits = (v) => (!l.body_type || !v.body_type || v.body_type === l.body_type) && (!l.weight || !v.weight || v.weight >= l.weight);
+    if (trucks.length && !trucks.some(fits)) continue;
+    if (q1('SELECT 1 FROM blocks WHERE company_id = ? AND blocked_id = ?', author.company_id, u.company_id)) continue;
+    if (q1(`SELECT 1 FROM notifications WHERE user_id = ? AND kind = 'match' AND created_at > ? AND json_extract(vars, '$.by') = ?`, u.id, ago(1), author.company_id)) continue;
+    if (q1(`SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND kind = 'match' AND created_at > ? AND json_extract(vars, '$.near') = 1`, u.id, ago(24)).n >= NEAR_DAY) continue;
+    // объявление должно быть видно водителю (скрытые компании, тестовые аккаунты)
+    if (!L.listings({ id: u.id, company_id: u.company_id }, `l.id = :id AND ${VISIBLE}`, { id: listingId }).length) continue;
+    sent++;
+    notify(u.id, {
+      kind: 'match', title: 'Новый груз: {route}',
+      body: trucks.length ? 'Погрузка рядом с вами, подходит под вашу машину' : 'Погрузка рядом с вами',
+      vars: { route: pts, by: author.company_id, near: 1 }, link: `/listing/${listingId}`,
+    });
+  }
+}
+
 /** Сообщить подписчикам сохранённых поисков о новом объявлении. */
 function alertSubscribers(listingId, author) {
   const subs = q(
@@ -477,6 +527,7 @@ export default function listingRoutes(app) {
     try {
       alertSubscribers(id, req.user);
       if (b.kind === 'relocation') alertRelocators(id, req.user);
+      if (b.kind === 'cargo') alertDrivers(id, req.user);
     } catch (e) {
       console.error('[alerts]', e); // сбой рассылки не должен ломать размещение
     }

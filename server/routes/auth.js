@@ -383,7 +383,7 @@ export default function authRoutes(app) {
   const meSchema = z.object({
     name: L.safeName(z.string().trim().min(2).max(100)).optional(),
     email: z.string().trim().email().max(120).optional(),
-    settings: z.object({ showPhone: z.boolean(), news: z.boolean(), lang: z.enum(['ru', 'kz', 'en', 'zh']) }).partial().strict().optional(),
+    settings: z.object({ showPhone: z.boolean(), news: z.boolean(), nearCargo: z.boolean(), lang: z.enum(['ru', 'kz', 'en', 'zh']) }).partial().strict().optional(),
   });
   app.patch('/api/me', L.auth, (req, res) => {
     const b = parse(meSchema, req.body);
@@ -391,7 +391,7 @@ export default function authRoutes(app) {
     if (b.email) run('UPDATE users SET email = ? WHERE id = ?', b.email, req.user.id);
     if (b.settings) {
       const cur = L.j(req.user.settings, {});
-      const next = { showPhone: cur.showPhone, news: cur.news, lang: cur.lang, ...b.settings };
+      const next = { showPhone: cur.showPhone, news: cur.news, nearCargo: cur.nearCargo, lang: cur.lang, ...b.settings };
       run('UPDATE users SET settings = ? WHERE id = ?', JSON.stringify(next), req.user.id);
     }
     res.json(L.meOut(q1('SELECT * FROM users WHERE id = ?', req.user.id)));

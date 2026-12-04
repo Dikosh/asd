@@ -641,6 +641,12 @@ function SettingsTab() {
         <h3>{t('Уведомления')}</h3>
         <p className="muted small">{t('Новые отклики, изменения по рейсам и грузы по вашим подпискам — на телефон, даже когда платформа закрыта.')}</p>
         <PushToggle />
+        {me!.user.role === 'driver' && me!.user.companyRole === 'owner' && (
+          <>
+            <label className="switch">{toggle('nearCargo', true)}<span>{t('Грузы рядом со мной')}</span></label>
+            <p className="muted small">{t('Новый груз с погрузкой до 150 км от вашего города, последней точки GPS или выгрузки текущего рейса. Если в разделе «Машины» есть ваша машина, придут только подходящие под неё. Не больше 10 в сутки.')}</p>
+          </>
+        )}
       </div>
       <div className="card form">
         <h3>{t('Согласия')}</h3>
