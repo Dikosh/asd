@@ -13,6 +13,8 @@
   if (!saved && (params.get('lang') === 'kk' || params.get('lang') === 'ru')) st.lang = params.get('lang');
   var src = (params.get('s') || '').replace(/[^\w.-]/g, '').slice(0, 40);
   if (src) st.source = src;
+  // черновик с ролью, которой в опросе больше нет, начинаем заново с выбора роли
+  if (st.role && roleIds.indexOf(st.role) < 0) { st.role = ''; st.step = 0; }
   var r0 = params.get('r');
   if (r0 && roleIds.indexOf(r0) >= 0 && !st.role) st.role = r0;
   var sending = false;

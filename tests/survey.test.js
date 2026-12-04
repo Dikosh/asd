@@ -34,7 +34,7 @@ test('вопросы опроса: коды уникальны, у каждог�
   vm.runInNewContext(fs.readFileSync(new URL('../server/survey/questions.js', import.meta.url), 'utf8'), ctx);
   const { ROLES, SECTIONS, UI } = JSON.parse(JSON.stringify(ctx.window.OVI_SURVEY)); // массивы из другого контекста — к обычным
   const roles = ROLES.map((r) => r[0]);
-  assert.deepEqual(roles.slice().sort(), ['broker', 'carrier', 'customer', 'driver', 'forwarder', 'logist'], 'роли опроса совпадают с сервером');
+  assert.deepEqual(roles.slice().sort(), ['broker', 'carrier', 'customer', 'forwarder'], 'роли опроса совпадают с сервером');
   const ids = new Set();
   for (const s of SECTIONS) {
     for (const r of s.roles || []) assert.ok(roles.includes(r), `${s.id}: роль ${r}`);
@@ -69,12 +69,12 @@ test('ответ на опрос: без входа, лишнее отсекае
   assert.equal(JSON.parse(row.contact).phone, '+7 701 000 00 00');
 
   assert.equal((await send({ role: 'boss', lang: 'ru', answers: {} })).status, 400, 'роль только из списка');
-  assert.equal((await send({ role: 'driver', lang: 'ru', answers: { 'a b': { p: [] } } })).status, 400, 'код вопроса только латиницей');
-  assert.equal((await send({ role: 'driver', lang: 'ru', answers: { x: { p: ['<b>'] } } })).status, 400, 'код варианта только латиницей');
-  assert.equal((await send({ role: 'driver', lang: 'ru', answers: { x: { p: [], t: 'а'.repeat(1501) } } })).status, 400, 'длинный текст');
+  assert.equal((await send({ role: 'carrier', lang: 'ru', answers: { 'a b': { p: [] } } })).status, 400, 'код вопроса только латиницей');
+  assert.equal((await send({ role: 'carrier', lang: 'ru', answers: { x: { p: ['<b>'] } } })).status, 400, 'код варианта только латиницей');
+  assert.equal((await send({ role: 'carrier', lang: 'ru', answers: { x: { p: [], t: 'а'.repeat(1501) } } })).status, 400, 'длинный текст');
 
   // робот заполнил скрытое поле — ответ «принят», но в базу не попал
-  assert.equal((await send({ role: 'driver', lang: 'ru', answers: {}, website: 'http://spam' })).status, 200);
+  assert.equal((await send({ role: 'carrier', lang: 'ru', answers: {}, website: 'http://spam' })).status, 200);
   assert.equal(q('SELECT id FROM survey_answers').length, 1);
 });
 

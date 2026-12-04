@@ -1,4 +1,4 @@
-// Опрос участников рынка (/survey): заказчики, перевозчики, водители, логисты, экспедиторы, брокеры отвечают без входа.
+// Опрос участников рынка (/survey): заказчики, перевозчики, экспедиторы, брокеры отвечают без входа.
 // Страница и вопросы — отдельные файлы в server/survey/ (не часть React-сайта): ссылку рассылают в мессенджерах,
 // открываться она должна быстро. Сервер хранит ответ как есть; итоги считает страница /survey/results (только модератор).
 import express from 'express';
@@ -13,7 +13,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS survey_answers(
   answers TEXT NOT NULL, contact TEXT NOT NULL DEFAULT '', seconds INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS survey_answers_role ON survey_answers(role);`);
 
-export const SURVEY_ROLES = ['customer', 'carrier', 'driver', 'logist', 'forwarder', 'broker'];
+export const SURVEY_ROLES = ['customer', 'carrier', 'forwarder', 'broker'];
 const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'survey');
 const id = z.string().regex(/^[a-z0-9_]{1,40}$/);
 

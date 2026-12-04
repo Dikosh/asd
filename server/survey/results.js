@@ -3,6 +3,7 @@
 (function () {
   var S = window.OVI_SURVEY;
   var ROLE = {};
+  for (var k in S.OLD_ROLES) ROLE[k] = S.OLD_ROLES[k];
   S.ROLES.forEach(function (r) { ROLE[r[0]] = r[1]; });
   var all = [];
   var f = { role: '', source: '' };
@@ -107,6 +108,7 @@
     return h('div', { cls: 'stats' },
       h('div', { cls: 'stat' }, h('b', { text: String(list.length) }), h('span', { text: 'ответов' })),
       S.ROLES.map(function (r) { return h('div', { cls: 'stat' }, h('b', { text: String(by[r[0]] || 0) }), h('span', { text: r[1] })); }),
+      Object.keys(S.OLD_ROLES).filter(function (k) { return by[k]; }).map(function (k) { return h('div', { cls: 'stat' }, h('b', { text: String(by[k]) }), h('span', { text: S.OLD_ROLES[k] })); }),
       h('div', { cls: 'stat' }, h('b', { text: med ? med + ' мин' : '—' }), h('span', { text: 'обычно на опрос' })),
       h('div', { cls: 'stat' }, h('b', { text: String(withContact) }), h('span', { text: 'готовы к разговору' })));
   }
