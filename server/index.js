@@ -14,12 +14,14 @@ import extraRoutes from './routes/extras.js';
 import relocationRoutes from './routes/relocation.js';
 import serviceRoutes from './routes/services.js';
 import shipperRoutes from './routes/shippers.js';
+import surveyRoutes from './survey.js';
 import { loadRates } from './rates.js';
 import { checkHealth, reportFailure } from './health.js';
 import { seed } from './seed.js';
 import { startTelegram } from './telegram.js';
 import { handleWebhook, signed, wa } from './whatsapp.js';
 import { closeReview } from './review.js';
+import { syncSamples } from './samples.js';
 
 // Что может менять водитель из команды: вести рейс и свои личные настройки. Остальное — сотрудники и владелец.
 // По ссылке водителя (/drive/…) право даёт сама ссылка, поэтому вошедшему водителю она тоже доступна.
@@ -98,11 +100,12 @@ export function createApp() {
   relocationRoutes(app);
   serviceRoutes(app);
   shipperRoutes(app);
+  surveyRoutes(app);
 
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'not_found', 'Нет такого метода')));
 
   // поисковикам: внутренние разделы и личные ссылки рейсов не индексировать (и без собранного сайта, например в проверке)
-  app.get('/robots.txt', (_req, res) => res.type('text/plain').send('User-agent: *\nDisallow: /api/\nDisallow: /cabinet\nDisallow: /t/\nDisallow: /d/\n'));
+  app.get('/robots.txt', (_req, res) => res.type('text/plain').send('User-agent: *\nDisallow: /api/\nDisallow: /cabinet\nDisallow: /t/\nDisallow: /d/\nDisallow: /survey\n'));
   const dist = process.env.WEB_DIST || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
   if (fs.existsSync(dist)) {
     // сервис-воркер должен обновляться сразу, остальное можно кэшировать
@@ -176,6 +179,7 @@ export function housekeeping() {
   try {
     expireListings();
     autoCompleteTrips();
+    syncSamples(); // образцам «Пример» продлеваем сроки
     run(`DELETE FROM sessions WHERE COALESCE(used_at, created_at) < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')`);
     run(`DELETE FROM login_codes WHERE created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 days')`);
     // вход истёк сам — уведомления на его устройство тоже прекращаются
@@ -232,6 +236,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   leaveDemoMode();
   syncAdmins();
   closeReview();
+  syncSamples();
   if (DEMO && !q1('SELECT 1 FROM users LIMIT 1')) seed();
   const port = Number(process.env.PORT || 3000);
   housekeeping();
