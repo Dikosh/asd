@@ -3,7 +3,7 @@
 // а после возврата из объявления поиск остаётся тем же и на том же месте.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeftRight, BadgeCheck, Bell, BellOff, ChevronDown, FileCheck2, HelpCircle, List, Map as MapIcon, PanelLeftClose, Save, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowLeftRight, BadgeCheck, Bell, BellOff, ChevronDown, FileCheck2, HelpCircle, List, Map as MapIcon, PanelLeftClose, Plus, Save, Search, SlidersHorizontal, X } from 'lucide-react';
 import { api, BODY_L, CARGO_L, COUNTRY_L, FLAG_L, fmtDates, Listing, LOADING_L, money, num, opts, PAY_L, t, useApp, useLoad } from '../core';
 import { Chips, CitySelect, Empty, Field, Loading, MapView, Modal, Select, Tabs } from '../ui';
 import { ListingCard, RouteTitle } from '../listing';
@@ -13,12 +13,18 @@ type View = 'list' | 'map';
 type Result = { total: number; items: Listing[] };
 
 // те же имена, что принимает API (FILTER_KEYS на сервере), — ссылки вида /search/cargo?flags=customs работают как есть
-const KEYS = ['from', 'to', 'radius', 'fromCountry', 'toCountry', 'dateFrom', 'dateTo', 'body', 'cargoType', 'wMin', 'wMax', 'vMin', 'vMax', 'loading',
+const KEYS = ['from', 'to', 'via', 'radius', 'rTo', 'actual', 'fromCountry', 'toCountry', 'dateFrom', 'dateTo', 'body', 'cargoType', 'wMin', 'wMax', 'vMin', 'vMax', 'loading',
   'rateMin', 'rateMax', 'currency', 'pay', 'flags', 'adr', 'withRate', 'verified', 'noRed', 'direct', 'partners', 'fresh', 'intl', 'sort'];
-// редкие условия спрятаны за «Ещё фильтры»
-const EXTRA = ['vMin', 'vMax', 'loading', 'rateMin', 'rateMax', 'currency', 'pay', 'fromCountry', 'toCountry', 'flags', 'direct', 'partners', 'fresh', 'withRate', 'adr', 'intl'];
+// простой поиск — маршрут, кузов, вес, объём, дата; остальное спрятано за «Расширенный поиск»
+const EXTRA = ['cargoType', 'verified', 'noRed', 'loading', 'rateMin', 'rateMax', 'currency', 'pay', 'fromCountry', 'toCountry', 'flags', 'direct', 'partners', 'fresh', 'withRate', 'adr', 'intl'];
+// общие условия, которые переносятся между «груз» и «транспорт»
+const SHARED = ['from', 'to', 'via', 'radius', 'rTo', 'actual', 'dateFrom', 'dateTo', 'body', 'wMin', 'wMax', 'verified', 'noRed', 'intl'];
+const RADII = [0, 25, 50, 100, 200, 300];
+const DAYS = [0, 1, 2, 3, 5, 7, 14, 30];
+const addDays = (d: string, k: number) => new Date(Date.parse(d) + k * 86400_000).toISOString().slice(0, 10);
+const today = () => new Date().toISOString().slice(0, 10);
 const DECIMAL = ['wMin', 'wMax', 'vMin', 'vMax'];
-const INTEGER = ['rateMin', 'rateMax', 'radius'];
+const INTEGER = ['rateMin', 'rateMax', 'radius', 'rTo'];
 /** Только цифры и один десятичный разделитель: «12,5» → «12.5», «abc» → «». */
 const decimal = (s: string) => {
   const v = s.replace(/,/g, '.').replace(/[^\d.]/g, '');
@@ -68,6 +74,7 @@ export default function SearchPage() {
   const toggleFilter = () => setHideFilter((v) => { try { localStorage.setItem('search.hideFilter', v ? '0' : '1'); } catch { /* приватный режим */ } return !v; });
   const [more, setMore] = useState(() => EXTRA.some((k) => init.f[k]));
   const [hint, setHint] = useState(false);
+  const [viaOpen, setViaOpen] = useState(false);
   const [saveName, setSaveName] = useState<string | null>(null);
   const [sel, setSel] = useState<string | null>(null); // город, выбранный на карте
   const set = (k: string, v: string | null) => setF((x) => clean({ ...x, [k]: v ?? '' }));
@@ -241,13 +248,37 @@ export default function SearchPage() {
     gt(f.rateMin, f.rateMax) && t('Ставка «от» больше, чем «до»'),
     !!f.dateFrom && !!f.dateTo && f.dateFrom > f.dateTo && t('Дата «с» позже, чем «по»'),
   ].filter(Boolean) as string[];
-  const hasCity = !!(f.from || f.to);
+  const hasCity = !!(f.from || f.to || f.via);
   const defaultName = [f.from && city(f.from)?.ru, f.to && city(f.to)?.ru].filter(Boolean).join(' → ') || (kind === 'cargo' ? t('Все грузы') : t('Весь транспорт'));
   const numField = (k: string, label: string, int = false) => (
     <Field label={label}>
       <input inputMode={int ? 'numeric' : 'decimal'} autoComplete="off" value={f[k] || ''} onChange={(e) => set(k, int ? e.target.value.replace(/\D/g, '') : decimal(e.target.value))} />
     </Field>
   );
+
+  // радиус у погрузки и у разгрузки — свой; без выбранного города выбирать нечего
+  const radiusSelect = (k: 'radius' | 'rTo', value: string, off: boolean) => (
+    <label className="sfield-r">
+      <span className="sr-only">{t('Радиус от города')}</span>
+      <select value={off ? '' : value} disabled={off} onChange={(e) => set(k, k === 'radius' && e.target.value === '50' ? '' : e.target.value)} title={t('Радиус от города')}>
+        {off && <option value="">± {t('км')}</option>}
+        {RADII.map((r) => <option key={r} value={String(r)}>{`± ${r} ${t('км')}`}</option>)}
+      </select>
+    </label>
+  );
+  // дата погрузки и сколько дней после неё подходит: «и позже» — без конечной даты
+  const days = f.dateFrom && f.dateTo ? String(Math.max(0, Math.round((Date.parse(f.dateTo) - Date.parse(f.dateFrom)) / 86400_000))) : '';
+  const setDate = (d: string) => setF((x) => clean({ ...x, dateFrom: d, dateTo: d && days ? addDays(d, Number(days)) : '' }));
+  const setDays = (v: string) => setF((x) => {
+    const from = x.dateFrom || today();
+    return clean({ ...x, dateFrom: v ? from : x.dateFrom || '', dateTo: v ? addDays(from, Number(v)) : '' });
+  });
+  // фильтр применяется сам; кнопка — сразу, без ожидания, и на телефоне закрывает панель
+  const runSearch = () => {
+    setDebounced(f);
+    setPanel(false);
+    if (narrow) document.querySelector('.results')?.scrollIntoView({ behavior: 'smooth' });
+  };
 
   const filters = (
     <>
@@ -258,51 +289,71 @@ export default function SearchPage() {
         <button className="icon-btn fpanel-hide hide-s" onClick={toggleFilter} aria-label={t('Скрыть фильтр')} title={t('Скрыть фильтр')}><PanelLeftClose size={18} /></button>
       </div>
       <div className="fpanel-body filters">
-        <Field label={t('Место погрузки')}><CitySelect value={f.from || null} onChange={(v) => set('from', v)} placeholder={t('Любой город')} /></Field>
-        <button className="swap" onClick={() => setF(clean({ ...f, from: f.to || '', to: f.from || '' }))} aria-label={t('Поменять местами')}><ArrowLeftRight size={15} /></button>
-        <Field label={t('Место разгрузки')}><CitySelect value={f.to || null} onChange={(v) => set('to', v)} placeholder={t('Любой город')} /></Field>
-        <Field label={t('Радиус от города')} hint={hasCity ? undefined : t('Сначала выберите город погрузки или разгрузки')}>
-          {hasCity ? (
-            <Select value={f.radius || '50'} onChange={(v) => set('radius', v === '50' ? '' : v)}
-              options={[{ value: '0', label: t('Только этот город') }, ...[50, 100, 200, 300].map((r) => ({ value: String(r), label: r === 50 ? t('Город и окрестности, 50 км') : `+ ${r} ${t('км')}` }))]} />
-          ) : (
-            <Select value="" onChange={() => {}} placeholder={t('Город не выбран')} options={[]} />
-          )}
-        </Field>
-        <div className="grid2">
-          <Field label={t('Дата с')}><input type="date" value={f.dateFrom || ''} max={f.dateTo || undefined} onChange={(e) => set('dateFrom', e.target.value)} /></Field>
-          <Field label={t('Дата по')}><input type="date" value={f.dateTo || ''} min={f.dateFrom || undefined} onChange={(e) => set('dateTo', e.target.value)} /></Field>
+        <div className="field">
+          <span className="field-label">{t('Место погрузки')}</span>
+          <div className="sfield">
+            <CitySelect value={f.from || null} onChange={(v) => set('from', v)} placeholder={t('Любой город')} />
+            {radiusSelect('radius', f.radius || '50', !f.from && !f.via)}
+          </div>
+        </div>
+        {f.via || viaOpen ? (
+          <div className="field">
+            <span className="field-label">{t('Промежуточный пункт')}</span>
+            <div className="sfield">
+              <CitySelect value={f.via || null} onChange={(v) => set('via', v)} placeholder={t('Любой город')} />
+              <button className="icon-btn" onClick={() => { set('via', ''); setViaOpen(false); }} aria-label={t('Убрать')} title={t('Убрать')}><X size={17} /></button>
+            </div>
+          </div>
+        ) : (
+          <div className="row between">
+            <button className="link" onClick={() => setViaOpen(true)}><Plus size={15} /> {t('Добавить промежуточный пункт')}</button>
+            <button className="swap" onClick={() => setF(clean({ ...f, from: f.to || '', to: f.from || '' }))} aria-label={t('Поменять местами')}><ArrowLeftRight size={15} /></button>
+          </div>
+        )}
+        <div className="field">
+          <span className="field-label">{t('Место разгрузки')}</span>
+          <div className="sfield">
+            <CitySelect value={f.to || null} onChange={(v) => set('to', v)} placeholder={t('Любой город')} />
+            {radiusSelect('rTo', f.rTo || f.radius || '50', !f.to && !f.via)}
+          </div>
         </div>
         <Field label={t('Тип кузова')}><Select value={f.body || ''} onChange={(v) => set('body', v)} placeholder={t('Любой')} options={opts(meta.body, BODY_L)} /></Field>
-        {kind === 'cargo' && <Field label={t('Тип груза')}><Select value={f.cargoType || ''} onChange={(v) => set('cargoType', v)} placeholder={t('Любой')} options={opts(meta.cargo, CARGO_L)} /></Field>}
         <div className="grid2">
           {numField('wMin', t('Вес от, т'))}
           {numField('wMax', t('Вес до, т'))}
         </div>
-        <div className="field checks">
-          <span className="field-label">{t('Показывать только')}</span>
-          {flag('verified', t('от проверенных компаний'))}
-          {flag('noRed', t('без компаний с плохой репутацией'))}
+        <div className="grid2">
+          {numField('vMin', t('Объём от, м³'))}
+          {numField('vMax', t('Объём до, м³'))}
         </div>
-        <Field label={t('Сортировка')}>
-          <Select value={f.sort || 'new'} onChange={(v) => set('sort', v === 'new' ? '' : v)}
-            options={[
-              { value: 'new', label: t('Сначала новые') }, { value: 'rate_desc', label: t('Ставка: по убыванию') }, { value: 'rate_asc', label: t('Ставка: по возрастанию') },
-              { value: 'rate_km', label: t('Выгоднее за километр') }, { value: 'date_asc', label: t('Ближайшая дата') }, { value: 'weight_desc', label: t('Больше вес') }, { value: 'distance_asc', label: t('Короче маршрут') },
-            ]} />
-        </Field>
+        <div className="grid2">
+          <Field label={t('Дата погрузки')}><input type="date" value={f.dateFrom || ''} onChange={(e) => setDate(e.target.value)} /></Field>
+          <Field label={t('Дней')}>
+            <Select value={days} onChange={setDays}
+              options={[{ value: '', label: t('и позже') }, ...[...new Set([...DAYS, ...(days ? [Number(days)] : [])])].sort((a, b) => a - b)
+                .map((d) => ({ value: String(d), label: d ? `+ ${d}` : t('Только этот день') }))]} />
+          </Field>
+        </div>
+        <label className="switch small" title={t('Размещены за последние 3 дня или подняты в топ')}>
+          <input type="checkbox" checked={f.actual === '1'} onChange={(e) => set('actual', e.target.checked ? '1' : '')} /><span>{t('Только актуальные заявки')}</span>
+        </label>
+        <button className="btn primary block hide-s" onClick={runSearch}><Search size={16} /> {kind === 'cargo' ? t('Искать груз') : t('Искать транспорт')}</button>
 
         <button className={`more-toggle ${more ? 'open' : ''}`} onClick={() => setMore(!more)} aria-expanded={more} aria-controls="more-filters">
-          <span>{t('Ещё фильтры')}{extraActive > 0 && <span className="badge inline">{extraActive}</span>}</span>
-          <span className="muted small">{t('объём, ставка, оплата, документы')}</span>
+          <span>{t('Расширенный поиск')}{extraActive > 0 && <span className="badge inline">{extraActive}</span>}</span>
+          <span className="muted small">{t('тип груза, ставка, оплата, документы, сортировка')}</span>
           <ChevronDown size={17} />
         </button>
         {more && (
           <div className="filters" id="more-filters">
-            <div className="grid2">
-              {numField('vMin', t('Объём от, м³'))}
-              {numField('vMax', t('Объём до, м³'))}
-            </div>
+            {kind === 'cargo' && <Field label={t('Тип груза')}><Select value={f.cargoType || ''} onChange={(v) => set('cargoType', v)} placeholder={t('Любой')} options={opts(meta.cargo, CARGO_L)} /></Field>}
+            <Field label={t('Сортировка')}>
+              <Select value={f.sort || 'new'} onChange={(v) => set('sort', v === 'new' ? '' : v)}
+                options={[
+                  { value: 'new', label: t('Сначала новые') }, { value: 'rate_desc', label: t('Ставка: по убыванию') }, { value: 'rate_asc', label: t('Ставка: по возрастанию') },
+                  { value: 'rate_km', label: t('Выгоднее за километр') }, { value: 'date_asc', label: t('Ближайшая дата') }, { value: 'weight_desc', label: t('Больше вес') }, { value: 'distance_asc', label: t('Короче маршрут') },
+                ]} />
+            </Field>
             <div className="field">
               <span className="field-label">{t('Способ погрузки')}</span>
               <Chips options={opts(meta.loading, LOADING_L)} value={f.loading ? f.loading.split(',') : []} onChange={(v: string[]) => set('loading', v.join(','))} />
@@ -326,6 +377,8 @@ export default function SearchPage() {
             </div>
             <div className="field checks">
               <span className="field-label">{t('Показывать только')}</span>
+              {flag('verified', t('от проверенных компаний'))}
+              {flag('noRed', t('без компаний с плохой репутацией'))}
               {flag('direct', kind === 'cargo' ? t('от прямых заказчиков') : t('от владельцев машин'))}
               {flag('partners', t('от моих партнёров'))}
               {flag('fresh', t('новые за сутки'))}
@@ -341,7 +394,7 @@ export default function SearchPage() {
       <div className="fpanel-foot">
         <button className="btn ghost" onClick={() => setF({})} disabled={!active && !f.sort}><X size={16} /> {t('Сбросить')}</button>
         <button className="btn soft hide-s" onClick={() => setSaveName(defaultName)}><Save size={16} /> {t('Сохранить поиск')}</button>
-        <button className="btn primary only-s fpanel-show" onClick={() => setPanel(false)}>{t('Показать')} · {foundLabel}</button>
+        <button className="btn primary only-s fpanel-show" onClick={runSearch}><Search size={16} /> {kind === 'cargo' ? t('Искать груз') : t('Искать транспорт')} · {data?.total ?? '…'}</button>
       </div>
     </>
   );
@@ -352,7 +405,7 @@ export default function SearchPage() {
         <Tabs items={[{ value: 'cargo', label: t('Найти груз') }, { value: 'truck', label: t('Найти транспорт') }]} value={kind} onChange={(v) => {
           // общие условия (маршрут, даты, вес, кузов, надёжность) переносим на другую вкладку
           const keep = new URLSearchParams();
-          for (const k of ['from', 'to', 'radius', 'dateFrom', 'dateTo', 'body', 'wMin', 'wMax', 'verified', 'noRed', 'intl']) if (f[k]) keep.set(k, f[k]);
+          for (const k of SHARED) if (f[k]) keep.set(k, f[k]);
           const s = keep.toString();
           nav(`/search/${v}${s ? `?${s}` : ''}`);
         }} />
@@ -461,6 +514,8 @@ export default function SearchPage() {
           <ul className="hint-list">
             <li><b>{t('Место погрузки и разгрузки')}.</b> {t('Начните с них — остальные поля необязательны. Пустое поле означает «любой город».')}</li>
             <li><b>{t('Радиус')}.</b> {t('Добавляет соседние города: «+100 км» от Караганды найдёт и Темиртау.')}</li>
+            <li><b>{t('Промежуточный пункт')}.</b> {t('Найдёт грузы на любом отрезке пути: из первого города во второй, из второго в третий или сразу до конца.')}</li>
+            <li><b>{t('Только актуальные заявки')}.</b> {t('Размещены за последние 3 дня или подняты в топ')}.</li>
             <li><b>{kind === 'truck' ? t('Транспорт по пути') : t('Грузы по пути')}.</b> {kind === 'truck' ? t('Машина найдётся, даже если ваши города — промежуточные точки её маршрута.') : t('Чтобы найти догруз, разместите транспорт — подходящие грузы появятся в рекомендациях.')}</li>
             <li><b>{t('Вес, объём, кузов, погрузка')}.</b> {t('Сужают выдачу под вашу машину или груз.')}</li>
             <li><b>{t('Сортировка')}.</b> {t('«Выгоднее за километр» ставит наверх объявления с лучшей ставкой за км; сортировка по ставке работает в одной валюте (по умолчанию — тенге).')}</li>

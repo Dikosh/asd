@@ -287,6 +287,12 @@ input[type='checkbox'] { width: 18px; height: 18px; min-height: 0; accent-color:
 .filters-head { display: flex; justify-content: space-between; align-items: center; }
 .filters .link { font-size: 13px; }
 .swap { align-self: center; border: 1px solid var(--line); background: #fff; border-radius: 50%; width: 30px; height: 30px; margin: -8px 0; color: var(--blue); transform: rotate(90deg); display: flex; align-items: center; justify-content: center; }
+.row.between > .swap { margin: 0; }
+/* простой поиск: город и радиус от него в одной строке */
+.sfield { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+.sfield-r select { width: 86px; padding: 9px 6px; font-size: 14px; }
+.sfield-r select:disabled { color: var(--muted); background: #f4f6fa; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .filters-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .filters-actions .btn { flex: 1; }
 .results { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -790,7 +796,8 @@ input[aria-invalid='true']:focus, select[aria-invalid='true']:focus, textarea[ar
 /* фильтр: шапка, прокручиваемая середина и закреплённый низ */
 .fpanel { padding: 0; gap: 0; overflow: hidden; }
 .fpanel-head { display: flex; align-items: center; gap: 10px; padding: 14px 16px 10px; }
-.fpanel-head > b { margin-right: auto; display: inline-flex; align-items: center; font-size: 16px; }
+.fpanel-head > b { margin-right: auto; display: inline-flex; align-items: center; font-size: 16px; white-space: nowrap; }
+.fpanel-head .link { white-space: nowrap; }
 .fpanel-head .link { font-size: 13px; }
 .fpanel-close { display: none; }
 .fpanel-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 16px 16px; }

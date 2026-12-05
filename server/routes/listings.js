@@ -124,21 +124,40 @@ export function passes(l, f) {
     if ((l.licenses || []).some((x) => !own.includes(x))) return false;
   }
 
+  // «актуальные» — размещены за последние трое суток или подняты в топ
+  if (f.actual === '1' && !l.boosted && Date.now() - Date.parse(l.createdAt) > 3 * 24 * 3600_000) return false;
+
   const from = cityById.get(f.from);
   const to = cityById.get(f.to);
-  // по умолчанию ищем город с окрестностями: груз из Каскелена должен находиться по запросу «Алматы»
+  const via = cityById.get(f.via); // промежуточный пункт: «еду из A через B в C»
+  // по умолчанию ищем город с окрестностями: груз из Каскелена должен находиться по запросу «Алматы».
+  // У разгрузки свой радиус (rTo); без него — тот же, что у погрузки
   const radius = Math.min(n(f.radius) ?? 50, 500);
+  const rTo = Math.min(n(f.rTo) ?? radius, 500);
   const route = pts(l);
   if (has(f.fromCountry) && route[0]?.country !== f.fromCountry) return false;
   if (has(f.toCountry) && route[route.length - 1]?.country !== f.toCountry) return false;
   if (l.kind === 'truck') {
-    // транспорт подходит, если его маршрут проходит рядом с обеими точками в нужном порядке
-    const detour = routeFit(route, from, to, Math.max(radius, 25));
-    if (detour === null) return false;
+    // транспорт подходит, если его маршрут проходит рядом со всеми точками в нужном порядке
+    const r = Math.max(radius, rTo, 25);
+    const legs = via ? [[from, via], [via, to]] : [[from, to]];
+    let detour = 0;
+    for (const [a, b] of legs) {
+      const d = routeFit(route, a, b, r);
+      if (d === null) return false;
+      detour += d;
+    }
     l.detourKm = detour;
   } else {
-    const near = (a, b) => !b || (radius ? haversine(a, b) <= radius : a.id === b.id);
-    if (!near(route[0], from) || !near(route[route.length - 1], to)) return false;
+    const near = (a, b, r) => !b || (r ? haversine(a, b) <= r : a.id === b.id);
+    const start = route[0];
+    const end = route[route.length - 1];
+    if (!via) return near(start, from, radius) && near(end, to, rTo);
+    // с промежуточным пунктом подходит груз на любом отрезке пути: A → B, B → C или A → C
+    const viaLoad = near(start, via, radius);
+    const viaUnload = near(end, via, rTo);
+    if (!from && !to) return viaLoad || viaUnload;
+    return (near(start, from, radius) && (viaUnload || near(end, to, rTo))) || (viaLoad && near(end, to, rTo));
   }
   return true;
 }
@@ -348,7 +367,7 @@ function alertSubscribers(listingId, author) {
   }
 }
 
-const FILTER_KEYS = ['vehicle', 'lic', 'from', 'to', 'radius', 'fromCountry', 'toCountry', 'dateFrom', 'dateTo', 'body', 'cargoType', 'wMin', 'wMax', 'vMin', 'vMax', 'loading',
+const FILTER_KEYS = ['vehicle', 'lic', 'from', 'to', 'via', 'radius', 'rTo', 'actual', 'fromCountry', 'toCountry', 'dateFrom', 'dateTo', 'body', 'cargoType', 'wMin', 'wMax', 'vMin', 'vMax', 'loading',
   'rateMin', 'rateMax', 'currency', 'pay', 'flags', 'adr', 'withRate', 'verified', 'noRed', 'direct', 'partners', 'fresh', 'intl', 'sort'];
 
 /** Истёкшие объявления сами уходят в «Закрытые». */
