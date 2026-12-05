@@ -2024,10 +2024,9 @@ export const EN: Record<string, string> = {
   "Объявление и отклики": "Listing and responses",
   "Груз везёт перевозчик, найденный по вашему объявлению: машину, водителя и этапы он отмечает в своём рейсе, здесь они появляются сами.": "The cargo is carried by the carrier found through your listing: they enter the truck, driver and stages in their trip, and these appear here automatically.",
   "Рейс с перевозчиком": "Trip with the carrier",
-  "Перевозчик ищет машину на этот рейс. Когда найдёт, здесь появятся машина и водитель — мы пришлём уведомление.": "The carrier is looking for a truck for this trip. Once found, the truck and driver will appear here — we’ll notify you.",
   "Рейс, под который вы искали машину, уже завершён или груз в пути": "The trip you were finding a truck for has ended or the cargo is already on the way",
   "Машину и водителя на этот рейс указывает перевозчик, найденный по вашему объявлению. Чтобы поменять их, отмените рейс с ним": "The truck and driver for this trip are set by the carrier found through your listing. To change them, cancel the trip with that carrier",
   "Машину на этот рейс уже ищут: объявление — в разделе «Мои объявления»": "A truck is already being sought for this trip: the listing is in «My listings»",
   "Машина снята с рейса: {route}": "Truck removed from the trip: {route}",
-  "Перевозчик ищет другую машину": "The carrier is looking for another truck",
+  "Перевозчик укажет другую машину": "The carrier will specify another truck",
 };

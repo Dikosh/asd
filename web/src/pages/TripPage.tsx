@@ -537,9 +537,7 @@ export default function TripPage() {
             </div>
           )}
           {active && !carrier && !trip.confirmed && (
-            <div className="info-line">{trip.searchingTruck
-              ? t('Перевозчик ищет машину на этот рейс. Когда найдёт, здесь появятся машина и водитель — мы пришлём уведомление.')
-              : t('Ждём, пока перевозчик подтвердит рейс: укажет машину и водителя. Мы пришлём уведомление.')}</div>
+            <div className="info-line">{t('Ждём, пока перевозчик подтвердит рейс: укажет машину и водителя. Мы пришлём уведомление.')}</div>
           )}
 
           {active && carrier && trip.confirmed && (

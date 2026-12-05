@@ -183,7 +183,7 @@ function tripOut(t, viewer, full = false, mode = 'party') {
 }
 
 /** Машину на рейс ищут на площадке: перевозчику — его объявление, рейс с найденным водителем и можно ли начать поиск;
- *  заказчику — что машину ищут; логисту в рейсе с водителем — под какой его рейс эта машина. */
+ *  логисту в рейсе с водителем — под какой его рейс эта машина. Заказчику о поиске не сообщаем: для него рейс просто ждёт подтверждения. */
 function truckSearchOut(t, viewer) {
   const out = {};
   const listing = q1(`SELECT id FROM listings WHERE parent_trip_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1`, t.id);
@@ -195,7 +195,6 @@ function truckSearchOut(t, viewer) {
     };
     Object.assign(out, { adrClass: t.l_adr_class ?? null, flags: L.j(t.l_flags, []) });
   }
-  if (t.customer_company === viewer.company_id) out.searchingTruck = t.status === 'active' && !t.confirmed_at && !!listing;
   if (t.parent_trip_id && t.customer_company === viewer.company_id && viewer.company_role !== 'driver') out.forTripId = t.parent_trip_id;
   return out;
 }
@@ -211,7 +210,7 @@ function detachTruck(sub) {
   if (!p || L.STAGES.indexOf(p.stage) >= L.STAGES.indexOf('in_transit')) return;
   run(`UPDATE trips SET vehicle_brand = '', plate = '', trailer_plate = '', driver_user = NULL, driver_name = '', driver_phone = '', confirmed_at = NULL WHERE id = ?`, p.id);
   L.push(tripUsers(p), 'trip', { tripId: p.id });
-  notify(staffOf(p.customer_company), { kind: 'trip', title: 'Машина снята с рейса: {route}', vars: routeOf(p.listing_id), body: 'Перевозчик ищет другую машину', link: `/trip/${p.id}` });
+  notify(staffOf(p.customer_company), { kind: 'trip', title: 'Машина снята с рейса: {route}', vars: routeOf(p.listing_id), body: 'Перевозчик укажет другую машину', link: `/trip/${p.id}` });
 }
 const activeSubTrip = (tripId) => q1(`SELECT id FROM trips WHERE parent_trip_id = ? AND status = 'active'`, tripId);
 /** Рейс заказчика закрыт — искать под него машину больше не нужно. */

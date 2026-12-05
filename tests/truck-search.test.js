@@ -59,7 +59,6 @@ test('логист берёт груз без машины, находит во�
   let main = await logist.get(`/api/trips/${tripId}`);
   assert.equal(main.confirmed, false);
   assert.deepEqual(main.truckSearch, { listingId: null, tripId: null, tripActive: false, canStart: true });
-  assert.equal((await customer.get(`/api/trips/${tripId}`)).searchingTruck, false);
 
   // объявление «ищу машину» под этот рейс; второе такое же — нельзя
   const { id: sid } = await logist.post('/api/listings', cargo({ rate: 330000, parentTripId: tripId, trucks: 3 }));
@@ -69,7 +68,9 @@ test('логист берёт груз без машины, находит во�
   main = await logist.get(`/api/trips/${tripId}`);
   assert.equal(main.truckSearch.listingId, sid);
   assert.equal(main.truckSearch.canStart, false);
-  assert.equal((await customer.get(`/api/trips/${tripId}`)).searchingTruck, true, 'заказчик видит, что машину ищут');
+  const forCustomer = await customer.get(`/api/trips/${tripId}`);
+  assert.equal(forCustomer.truckSearch, undefined, 'заказчику о поиске машины не сообщаем');
+  assert.equal(forCustomer.searchingTruck, undefined);
   // чужой рейс — нельзя
   assert.equal((await driver.call('POST', '/api/listings', cargo({ parentTripId: tripId }))).status, 404);
 
@@ -90,7 +91,6 @@ test('логист берёт груз без машины, находит во�
   assert.equal(seen.vehicle.plate, '123 ABC 02');
   assert.equal(seen.driver.name, 'Серик Водитель');
   assert.equal(seen.driver.userId, null, 'водитель чужой компании в рейс заказчика не записывается');
-  assert.equal(seen.searchingTruck, false);
   assert.ok((await customer.get('/api/notifications')).some((x) => x.link === `/trip/${tripId}` && x.title === 'Перевозчик подтвердил рейс: {route}'));
 
   // GPS и этапы водителя идут в рейс заказчика
@@ -110,8 +110,7 @@ test('логист берёт груз без машины, находит во�
   seen = await customer.get(`/api/trips/${tripId}`);
   assert.equal(seen.confirmed, false);
   assert.equal(seen.vehicle.plate, '');
-  assert.equal(seen.searchingTruck, true);
-  assert.ok((await customer.get('/api/notifications')).some((x) => x.title === 'Машина снята с рейса: {route}'));
+  assert.ok((await customer.get('/api/notifications')).some((x) => x.title === 'Машина снята с рейса: {route}' && x.body === 'Перевозчик укажет другую машину'));
   main = await logist.get(`/api/trips/${tripId}`);
   assert.equal(main.truckSearch.listingId, sid);
   // своей машиной логист теперь может подтвердить рейс сам
@@ -131,5 +130,4 @@ test('компания со своими машинами подтверждае
   await carrier.post(`/api/trips/${tripId}/assign`, { brand: 'DAF', plate: '555BBB02', driverName: 'Ерлан Водитель', driverPhone: '+77073334455' });
   const t = await customer.get(`/api/trips/${tripId}`);
   assert.equal(t.confirmed, true);
-  assert.equal(t.searchingTruck, false);
 });
