@@ -93,7 +93,7 @@ function progress(t, pos) {
 /** mode: 'party' — участник сделки, 'driver' — водитель по ссылке, 'public' — получатель по ссылке. */
 function tripOut(t, viewer, full = false, mode = 'party') {
   const points = L.j(t.l_points, []);
-  const last = q1('SELECT lat, lon, speed, at FROM positions WHERE trip_id = ? ORDER BY id DESC LIMIT 1', t.id) || null;
+  const last = q1('SELECT lat, lon, speed, at FROM positions WHERE trip_id = ? ORDER BY at DESC, id DESC LIMIT 1', t.id) || null;
   const { remainingKm, etaHours } = progress(t, last);
   const out = {
     id: t.id,
@@ -170,7 +170,7 @@ function tripOut(t, viewer, full = false, mode = 'party') {
     // документы и фото рейса видят обе стороны и водитель; получателю по ссылке — нет
     if (mode !== 'public') out.files = tripFiles(t.id);
     // трек прореживается до ~300 точек
-    const track = q('SELECT lat, lon FROM positions WHERE trip_id = ? ORDER BY id', t.id);
+    const track = q('SELECT lat, lon FROM positions WHERE trip_id = ? ORDER BY at, id', t.id);
     const step = Math.ceil(track.length / 300) || 1;
     out.track = track.filter((_, i) => i % step === 0 || i === track.length - 1).map((p) => [p.lat, p.lon]);
     if (mode === 'party' && t.driver_phone && t.l_kind !== 'relocation') {
@@ -288,7 +288,7 @@ function isJump(t, last, p, seconds) {
 const pushPosition = (t, p, at) => L.push(tripUsers(t), 'position', { tripId: t.id, lat: p.lat, lon: p.lon, speed: p.speed ?? null, at, ...progress(t, p) });
 function addPosition(t, b) {
   if (t.status !== 'active' || !t.share_gps) throw bad('state', 'Передача GPS выключена', 409);
-  const last = q1('SELECT lat, lon, at FROM positions WHERE trip_id = ? ORDER BY id DESC LIMIT 1', t.id);
+  const last = q1('SELECT lat, lon, at FROM positions WHERE trip_id = ? ORDER BY at DESC, id DESC LIMIT 1', t.id);
   if (last) {
     const seconds = (Date.now() - Date.parse(last.at)) / 1000;
     if (seconds < 1.5) return { ok: true, skipped: true };
@@ -308,22 +308,31 @@ function addPosition(t, b) {
 function addPositions(t, points, now = null) {
   if (t.status !== 'active' || !t.share_gps) throw bad('state', 'Передача GPS выключена', 409);
   const nowMs = Date.now();
+  // поправка часов — только по `now` телефона: угадывать по самим точкам нельзя, одна точка «из будущего» сдвинула бы всю пачку
   const skew = now ? nowMs - Date.parse(now) : 0;
   if (Math.abs(skew) > 30_000) points = points.map((p) => ({ ...p, at: new Date(Date.parse(p.at) + skew).toISOString() }));
-  let last = q1('SELECT lat, lon, at FROM positions WHERE trip_id = ? ORDER BY id DESC LIMIT 1', t.id);
+  let last = q1('SELECT lat, lon, at FROM positions WHERE trip_id = ? ORDER BY at DESC, id DESC LIMIT 1', t.id);
   const saved = [];
+  let skipped = 0;
   tx(() => {
+    // точки раньше последней записанной (живая точка обогнала пачку, накопленную без связи) — тоже часть пути:
+    // их сверяем с соседней точкой пачки, а не с последней, и пропускаем только повторы того же момента
+    let prev = null;
     for (const p of [...points].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
       const ms = Math.min(Date.parse(p.at), nowMs);
-      if (Date.parse(p.at) > nowMs + 60_000 || ms < nowMs - 86400_000) continue;
-      if (last) {
-        const seconds = (ms - Date.parse(last.at)) / 1000;
-        if (seconds < 1.5 || isJump(t, last, p, seconds)) continue;
+      if (Date.parse(p.at) > nowMs + 60_000 || ms < nowMs - 86400_000) { skipped++; continue; }
+      const late = last && ms < Date.parse(last.at);
+      const ref = late ? prev : last;
+      if (late && q1('SELECT 1 FROM positions WHERE trip_id = ? AND at BETWEEN ? AND ?', t.id, new Date(ms - 1500).toISOString(), new Date(ms + 1500).toISOString())) { skipped++; continue; }
+      if (ref) {
+        const seconds = (ms - Date.parse(ref.at)) / 1000;
+        if (seconds < 1.5 || isJump(t, ref, p, seconds)) { skipped++; continue; }
       }
       const at = new Date(ms).toISOString();
       run('INSERT INTO positions(trip_id, lat, lon, speed, at) VALUES(?, ?, ?, ?, ?)', t.id, p.lat, p.lon, p.speed ?? null, at);
-      last = { lat: p.lat, lon: p.lon, speed: p.speed ?? null, at };
-      saved.push(last);
+      prev = { lat: p.lat, lon: p.lon, speed: p.speed ?? null, at };
+      saved.push(prev);
+      if (!late) last = prev;
     }
   });
   if (saved.length) {
@@ -332,7 +341,8 @@ function addPositions(t, points, now = null) {
     L.push(tripUsers(t), 'trip', { tripId: t.id });
     mirrorPositions(t, saved);
   }
-  return { ok: true, saved: saved.length };
+  // сколько точек не записано (повтор, скачок, время вне суток) — водитель видит, что часть пути не дошла
+  return { ok: true, saved: saved.length, skipped };
 }
 /** Точки машины, найденной логистом на площадке, видит и заказчик в своём рейсе. Проверены они уже в рейсе водителя. */
 function mirrorPositions(t, points) {
@@ -346,6 +356,15 @@ function mirrorPositions(t, points) {
   pushPosition(p, last, last.at);
   if (points.length > 1 || !p.share_gps) L.push(tripUsers(p), 'trip', { tripId: p.id });
 }
+/** Рейс не может закончиться быстрее, чем машина проедет маршрут. Расстояние — из условий сделки (t.distance_km после
+ *  withTerms), а не из объявления, которое могли поправить. Текст — про остаток пути, а не про «едете слишком быстро». */
+function tooFast(t, started) {
+  const km = t.distance_km || 0;
+  const left = Math.ceil((km / L.MAX_SPEED) * 60 - (Date.now() - Date.parse(started || L.now())) / 60_000);
+  if (left <= 0) return;
+  if (left < 60) throw L.tbad('too_fast', 'Доставку пока нельзя отметить: по маршруту машине нужно ещё {m} мин в пути', { m: left }, 409);
+  throw L.tbad('too_fast', 'Доставку пока нельзя отметить: по маршруту машине нужно ещё {h} ч {m} мин в пути', { h: Math.floor(left / 60), m: left % 60 }, 409);
+}
 function setStage(t, stage) {
   if (t.status !== 'active') throw bad('state', 'Рейс уже завершён', 409);
   if (L.STAGES.indexOf(stage) <= L.STAGES.indexOf(t.stage)) throw bad('state', 'Этап уже пройден', 409);
@@ -357,9 +376,9 @@ function setStage(t, stage) {
   const noGps = t.no_gps === 'agreed';
   if (!t.share_gps && !noGps) throw bad('gps_required', 'Включите «Делиться GPS», чтобы начать рейс', 409);
   if (L.STAGES.indexOf(stage) >= L.STAGES.indexOf('in_transit') && !noGps) {
-    const last = q1('SELECT lat, lon, at FROM positions WHERE trip_id = ? ORDER BY id DESC LIMIT 1', t.id);
+    const last = q1('SELECT lat, lon, at FROM positions WHERE trip_id = ? ORDER BY at DESC, id DESC LIMIT 1', t.id);
     if (!last || Date.now() - Date.parse(last.at) > 60 * 60_000)
-      throw bad('gps_stale', 'Нет свежей GPS-позиции. Разрешите геолокацию на телефоне водителя и подождите несколько секунд', 409);
+      throw bad('gps_stale', 'Нет свежей GPS-позиции: последняя пришла больше часа назад. Откройте рейс на телефоне водителя и разрешите геолокацию', 409);
     // доставку можно отметить только рядом с пунктом выгрузки — так рейтинг нельзя накрутить рейсом «на бумаге»
     const points = L.j(t.l_points, []);
     const dest = cityById.get(points[points.length - 1]);
@@ -371,17 +390,13 @@ function setStage(t, stage) {
     // рейс не может закончиться быстрее, чем машина способна проехать маршрут: так его не «нарисовать» за минуту
     if (stage === 'delivered' && !(L.DEMO && q1('SELECT sim FROM trips WHERE id = ?', t.id).sim)) {
       const started = q1(`SELECT at FROM trip_events WHERE trip_id = ? AND stage = 'in_transit'`, t.id)?.at;
-      const km = q1('SELECT distance_km AS km FROM listings WHERE id = ?', t.listing_id)?.km || 0;
-      const left = Math.ceil((km / L.MAX_SPEED) * 60 - (Date.now() - Date.parse(started || L.now())) / 60_000);
-      if (left > 0) throw L.tbad('too_fast', 'Слишком быстро для такого расстояния — отметить доставку можно через {n} мин', { n: left }, 409);
+      tooFast(t, started);
     }
   }
   // без GPS карта не проверяется, но рейс всё равно не может закончиться быстрее, чем машина проедет маршрут
   if (noGps && stage === 'delivered') {
     const started = q1(`SELECT at FROM trip_events WHERE trip_id = ? AND stage = 'in_transit'`, t.id)?.at;
-    const km = q1('SELECT distance_km AS km FROM listings WHERE id = ?', t.listing_id)?.km || 0;
-    const left = Math.ceil((km / L.MAX_SPEED) * 60 - (Date.now() - Date.parse(started || L.now())) / 60_000);
-    if (left > 0) throw L.tbad('too_fast', 'Слишком быстро для такого расстояния — отметить доставку можно через {n} мин', { n: left }, 409);
+    tooFast(t, started);
   }
   applyStage(t, stage);
   // неотвеченная просьба о рейсе без GPS теряет смысл, когда машина поехала с GPS
@@ -436,7 +451,7 @@ export function autoCompleteTrips() {
 }
 
 const posSchema = z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180), speed: z.number().min(0).max(250).nullable().optional(), sim: z.boolean().optional() });
-const positionsSchema = z.object({ points: z.array(z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180), speed: z.number().min(0).max(250).nullable().optional(), at: z.string().datetime() })).min(1).max(300), now: z.string().datetime().optional() });
+const positionsSchema = z.object({ points: z.array(z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180), speed: z.number().min(0).max(250).nullable().optional(), at: z.string().datetime('Неверное время точки GPS') })).min(1, 'Нет точек GPS').max(300, 'Слишком много точек GPS за раз — не больше 300'), now: z.string().datetime('Неверное время телефона').optional() });
 const stageSchema = z.object({ stage: z.enum(L.STAGES) });
 const gpsSchema = z.object({ share: z.boolean() });
 
@@ -486,6 +501,14 @@ export default function dealRoutes(app) {
       if (free <= 0 && l.trucks > 1) throw bad('in_trip', 'Все машины по объявлению уже найдены', 409);
       if (free <= 0) throw bad('in_trip', 'По объявлению уже идёт рейс', 409);
       if (b.trucks > free) throw L.tbad('trucks', 'По объявлению осталось машин: {n}', { n: free }, 409);
+    }
+    // перегон: откликается перегонщик с профилем и подходящими правами; машин — не больше, чем перегонщиков в компании
+    if (l.kind === 'relocation') {
+      const me = q1('SELECT relocator, licenses FROM users WHERE id = ?', req.user.id);
+      if (!me.relocator) throw bad('relocator', 'Откликаться на перегон может перегонщик: заполните профиль «Я перегонщик» в разделе «Перегон»', 409);
+      if (!L.licensesFit(L.j(l.licenses, []), L.j(me.licenses, []))) throw bad('licenses', 'Для этой заявки нужны другие категории прав', 409);
+      const drivers = q1('SELECT COUNT(*) AS n FROM users WHERE company_id = ? AND relocator = 1', req.user.company_id).n;
+      if (b.trucks > drivers) throw L.tbad('trucks', 'Перегонщиков в вашей компании: {n} — машин в отклике не может быть больше', { n: drivers }, 409);
     }
     if (b.turnkey) {
       if (broker || l.kind !== 'cargo' || !L.j(l.flags, []).includes('customs'))
@@ -591,6 +614,8 @@ export default function dealRoutes(app) {
           if (!p || p.status !== 'active' || L.STAGES.indexOf(p.stage) >= L.STAGES.indexOf('in_transit'))
             throw bad('state', 'Рейс, под который вы искали машину, уже завершён или груз в пути', 409);
           if (activeSubTrip(row.parent_trip_id)) throw bad('in_trip', 'По объявлению уже идёт рейс', 409);
+          // рейс по цепочке «заказчик → логист → перевозчик» идёт только с GPS: согласие «без GPS» снимается
+          if (q1('SELECT no_gps FROM trips WHERE id = ?', row.parent_trip_id)?.no_gps) run('UPDATE trips SET no_gps = NULL WHERE id = ?', row.parent_trip_id);
         }
         run(`UPDATE responses SET status = 'accepted' WHERE id = ?`, row.id);
         const terms = JSON.stringify(q1(TERMS_SQL, row.listing_id));
@@ -873,6 +898,9 @@ export default function dealRoutes(app) {
     if (L.STAGES.indexOf(t.stage) >= L.STAGES.indexOf('in_transit')) throw bad('state', 'Груз уже в пути — машину и водителя заменить нельзя', 409);
     if (activeSubTrip(t.id)) throw bad('linked', 'Машину и водителя на этот рейс указывает перевозчик, найденный по вашему объявлению. Чтобы поменять их, отмените рейс с ним', 409);
     if (b.noGps && !t.no_gps && parentOf(t)) throw bad('linked', 'Этот рейс связан с рейсом другого заказчика — без GPS его не провести', 409);
+    // отказ «без GPS» — до замены машины: иначе номер уже заменён и заказчику ушло уведомление, а ответ — ошибка
+    if (b.noGps && !t.no_gps && t.l_kind === 'relocation') throw bad('relocation', 'Перегон идёт только с GPS', 409);
+    if (b.noGps && !t.no_gps && q1(`SELECT 1 FROM listings WHERE parent_trip_id = ? AND status = 'active'`, t.id)) throw bad('linked', 'Под этот рейс вы ищете машину на площадке — без GPS его не провести', 409);
     let { brand, plate } = b;
     let bodyType = null;
     if (b.vehicleId) {
@@ -920,6 +948,7 @@ export default function dealRoutes(app) {
       if (t.l_kind === 'relocation') throw bad('relocation', 'Перегон идёт только с GPS', 409);
       // рейс по цепочке «заказчик → логист → перевозчик»: третий участник своего согласия не давал
       if (parentOf(t) || activeSubTrip(t.id)) throw bad('linked', 'Этот рейс связан с рейсом другого заказчика — без GPS его не провести', 409);
+      if (q1(`SELECT 1 FROM listings WHERE parent_trip_id = ? AND status = 'active'`, t.id)) throw bad('linked', 'Под этот рейс вы ищете машину на площадке — без GPS его не провести', 409);
       run(`UPDATE trips SET no_gps = 'asked' WHERE id = ?`, t.id);
       notify(staffOf(t.customer_company), { kind: 'trip', title: 'Перевозчик предлагает рейс без GPS: {route}', vars: routeOf(t.listing_id), body: 'Этапы будут отмечаться без проверки по карте. Согласитесь или откажитесь в рейсе', link: `/trip/${t.id}` });
     } else {
@@ -935,6 +964,15 @@ export default function dealRoutes(app) {
     const { agree } = parse(z.object({ agree: z.boolean() }), req.body);
     if (t.customer_company !== req.user.company_id) throw bad('forbidden', 'Отвечает заказчик', 403);
     if (t.status !== 'active') throw bad('state', 'Рейс уже завершён', 409);
+    // согласие можно отозвать до выезда: рейс снова с GPS
+    if (!agree && t.no_gps === 'agreed') {
+      if (L.STAGES.indexOf(t.stage) >= L.STAGES.indexOf('in_transit')) throw bad('state', 'Груз уже в пути — изменить нельзя', 409);
+      run('UPDATE trips SET no_gps = NULL WHERE id = ?', t.id);
+      notify(staffOf(t.carrier_company), { kind: 'trip', title: 'Рейс снова с GPS: {route}', vars: routeOf(t.listing_id), body: 'Заказчик отозвал согласие на рейс без GPS', link: `/trip/${t.id}` });
+      L.push(tripUsers(t), 'trip', { tripId: t.id });
+      return res.json({ ok: true });
+    }
+    if (t.no_gps === 'agreed') throw bad('state', 'Вы уже согласились на рейс без GPS', 409);
     if (t.no_gps !== 'asked') throw bad('state', 'Перевозчик не предлагал рейс без GPS', 409);
     if (L.STAGES.indexOf(t.stage) >= L.STAGES.indexOf('in_transit')) throw bad('state', 'Груз уже в пути — изменить нельзя', 409);
     run('UPDATE trips SET no_gps = ? WHERE id = ?', agree ? 'agreed' : null, t.id);

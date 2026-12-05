@@ -36,6 +36,8 @@ export const SERVICE_PLAN = { price: 5000, days: 30 };
 export const RELOC_VEHICLES = ['car', 'truck', 'special', 'bus', 'moto', 'other'];
 // категории прав РК; tractor — удостоверение тракториста-машиниста (погрузчики, тракторы, экскаваторы)
 export const LICENSES = ['A', 'B', 'BE', 'C', 'CE', 'D', 'DE', 'tractor'];
+/** Подходят ли права перегонщику: в заявке категории перечислены как варианты («грузовик — C или CE»), хватает любой из них. */
+export const licensesFit = (need, has) => !need.length || need.some((x) => has.includes(x));
 export const PAY = ['prepay', 'cash', 'card', 'cashless_vat', 'cashless_novat'];
 export const CURRENCIES = ['KZT', 'USD', 'RUB'];
 export const STAGES = ['planned', 'to_loading', 'loading', 'in_transit', 'unloading', 'delivered'];
@@ -79,7 +81,7 @@ function issueOut(i) {
   let rule = 'invalid';
   let n;
   // у правила задан свой текст по-русски (например, «Укажите пункт погрузки и пункт выгрузки») — он точнее общего
-  if ((i.code === 'too_small' || i.code === 'too_big') && /[а-яё]/i.test(i.message)) return { field, message: i.message };
+  if (i.code !== 'invalid_type' && /[а-яё]/i.test(i.message)) return { field, message: i.message };
   if (i.code === 'invalid_type' && (i.received === 'undefined' || i.received === 'null')) rule = 'required';
   else if (i.code === 'too_small') [rule, n] = [i.type === 'string' || i.type === 'array' ? (Number(i.minimum) <= 1 ? 'required' : 'min_len') : 'min', Number(i.minimum)];
   else if (i.code === 'too_big') [rule, n] = [i.type === 'string' || i.type === 'array' ? 'max_len' : 'max', Number(i.maximum)];

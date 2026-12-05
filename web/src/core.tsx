@@ -330,7 +330,7 @@ export const LOADING_L: Record<string, string> = { top: 'Верхняя', rear: 
 export const PAY_L: Record<string, string> = { prepay: 'С предоплатой', cash: 'Наличными', card: 'На карту', cashless_vat: 'Безнал с НДС', cashless_novat: 'Безнал без НДС' };
 export const ROLE_L: Record<string, string> = { customer: 'Заказчик', carrier: 'Перевозчик', logist: 'Логист', broker: 'Брокер', driver: 'Водитель' };
 export const ROLE_HINT: Record<string, string> = {
-  customer: 'Размещаю грузы и ищу транспорт', carrier: 'Размещаю транспорт и ищу грузы', logist: 'Свожу заказчиков и перевозчиков',
+  customer: 'Размещаю грузы и ищу транспорт', carrier: 'Размещаю транспорт и ищу грузы', logist: 'Экспедитор или логист: организую перевозки для заказчиков',
   broker: 'Оформляю таможню и документы', driver: 'Ищу работу или рейсы',
 };
 export const STAGE_L: Record<string, string> = {

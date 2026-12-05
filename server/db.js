@@ -62,6 +62,8 @@ CREATE TABLE IF NOT EXISTS trips(
 CREATE TABLE IF NOT EXISTS trip_events(id INTEGER PRIMARY KEY, trip_id INTEGER NOT NULL REFERENCES trips(id), stage TEXT NOT NULL, at ${TS});
 CREATE TABLE IF NOT EXISTS positions(id INTEGER PRIMARY KEY, trip_id INTEGER NOT NULL REFERENCES trips(id), lat REAL NOT NULL, lon REAL NOT NULL, speed REAL, at ${TS});
 CREATE INDEX IF NOT EXISTS positions_trip ON positions(trip_id, id);
+-- точки, накопленные без связи, приходят позже живых: порядок пути и последняя позиция — по времени точки
+CREATE INDEX IF NOT EXISTS positions_trip_at ON positions(trip_id, at);
 CREATE TABLE IF NOT EXISTS reviews(
   id INTEGER PRIMARY KEY, trip_id INTEGER NOT NULL REFERENCES trips(id), author_user INTEGER NOT NULL, author_company INTEGER NOT NULL,
   target_company INTEGER NOT NULL, rating INTEGER NOT NULL, text TEXT NOT NULL DEFAULT '', created_at ${TS}, UNIQUE(trip_id, author_company));

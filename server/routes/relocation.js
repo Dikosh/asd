@@ -37,7 +37,10 @@ export default function relocationRoutes(app) {
   app.get('/api/relocators', auth, (req, res) => {
     L.browseLimit(req);
     const city = cityById.get(String(req.query.city || ''));
-    const need = String(req.query.lic || '').split(',').filter((x) => L.LICENSES.includes(x));
+    const asked = String(req.query.lic || '').split(',').filter(Boolean);
+    const need = asked.filter((x) => L.LICENSES.includes(x));
+    // спросили только неизвестные категории — подходящих нет (а не «все подряд»)
+    if (asked.length && !need.length) return res.json([]);
     const companies = L.companyMap();
     const blocked = new Set(q('SELECT blocked_id FROM blocks WHERE company_id = ?', req.user.company_id).map((r) => r.blocked_id));
     const rows = q(
@@ -52,7 +55,7 @@ export default function relocationRoutes(app) {
     for (const r of rows) {
       if (blocked.has(r.company_id)) continue;
       const lic = L.j(r.licenses, []);
-      if (need.some((x) => !lic.includes(x))) continue;
+      if (!L.licensesFit(need, lic)) continue;
       const at = cityById.get(r.relocator_city);
       const km = city && at ? Math.round(haversine(city, at)) : null;
       if (city && (km === null || km > 300)) continue;

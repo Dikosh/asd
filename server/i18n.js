@@ -113,6 +113,7 @@ const T = {
   'Таможенное оформление отменено: {route}': ['Кедендік рәсімдеуден бас тартылды: {route}', 'Customs clearance cancelled: {route}', '清关已取消：{route}'],
   'Перевозчик предлагает рейс без GPS: {route}': ['Тасымалдаушы GPS-сіз рейсті ұсынады: {route}', 'The carrier suggests a trip without GPS: {route}', '承运人提议不使用GPS运输：{route}'],
   'Этапы будут отмечаться без проверки по карте. Согласитесь или откажитесь в рейсе': ['Кезеңдер картамен тексерілмей белгіленеді. Рейсте келісіңіз немесе бас тартыңыз', 'Stages will be marked without a map check. Agree or decline in the trip', '各阶段将不经地图核验标记。请在行程中同意或拒绝'],
+  'Заказчик отозвал согласие на рейс без GPS': ['Тапсырыс беруші GPS-сіз рейске келісімін қайтарып алды', 'The customer withdrew consent to a trip without GPS', '客户撤回了对无GPS行程的同意'],
   'Рейс снова с GPS: {route}': ['Рейс қайтадан GPS-пен: {route}', 'The trip is back on GPS: {route}', '行程恢复使用GPS：{route}'],
   'Заказчик согласился на рейс без GPS: {route}': ['Тапсырыс беруші GPS-сіз рейске келісті: {route}', 'The customer agreed to a trip without GPS: {route}', '货主同意不使用GPS运输：{route}'],
   'Этапы отмечаются без проверки по карте': ['Кезеңдер картамен тексерілмей белгіленеді', 'Stages are marked without a map check', '各阶段不经地图核验标记'],

@@ -120,12 +120,9 @@ export function passes(l, f) {
   if (f.fresh === '1' && Date.now() - Date.parse(l.createdAt) > 24 * 3600_000) return false;
   if (f.intl === '1' && !l.international) return false;
   if (f.intl === '0' && l.international) return false;
-  // перегон: вид техники и права перегонщика — подходят заявки, где нужны только те категории, что у него есть
+  // перегон: вид техники и права перегонщика — подходят заявки, где есть хотя бы одна из его категорий (L.licensesFit)
   if (L.RELOC_VEHICLES.includes(f.vehicle) && l.vehicleKind !== f.vehicle) return false;
-  if (has(f.lic)) {
-    const own = String(f.lic).split(',');
-    if ((l.licenses || []).some((x) => !own.includes(x))) return false;
-  }
+  if (has(f.lic) && !L.licensesFit(l.licenses || [], String(f.lic).split(','))) return false;
 
   // «актуальные» — размещены за последние трое суток или подняты в топ
   if (f.actual === '1' && !l.boosted && Date.now() - Date.parse(l.createdAt) > 3 * 24 * 3600_000) return false;
@@ -282,7 +279,7 @@ function alertRelocators(listingId, author) {
     .filter((u) => {
       const c = cityById.get(u.relocator_city);
       const has = L.j(u.licenses, []);
-      return c && start && haversine(c, start) <= 150 && need.every((x) => has.includes(x));
+      return c && start && haversine(c, start) <= 150 && L.licensesFit(need, has);
     })
     .filter((u) => !q1('SELECT 1 FROM blocks WHERE company_id = ? AND blocked_id = ?', author.company_id, u.company_id))
     .filter((u) => !q1(`SELECT 1 FROM notifications WHERE user_id = ? AND kind = 'match' AND created_at > ? AND json_extract(vars, '$.by') = ?`, u.id, hourAgo, author.company_id))

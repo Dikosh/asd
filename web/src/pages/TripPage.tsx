@@ -638,6 +638,13 @@ export default function TripPage() {
               </div>
             </div>
           )}
+          {/* согласие на рейс без GPS можно отозвать, пока машина не выехала с грузом */}
+          {active && !carrier && trip.noGps === 'agreed' && stageIdx < meta.stages.indexOf('in_transit') && (
+            <div className="row wrap">
+              <span className="muted small grow">{t('Вы согласились на рейс без GPS. Передумали — верните GPS до выезда с грузом.')}</span>
+              <button className="btn ghost" disabled={answering} onClick={async () => { setAnswering(true); await post('no-gps', { agree: false }, t('Перевозчик получит просьбу включить GPS')); setAnswering(false); }}>{t('Вернуть GPS')}</button>
+            </div>
+          )}
           {active && !carrier && (
             <div className="card stack-s">
               <b>{t('Контроль рейса')}</b>
