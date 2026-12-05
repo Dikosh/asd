@@ -3,8 +3,8 @@
 // а после возврата из объявления поиск остаётся тем же и на том же месте.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeftRight, BadgeCheck, Bell, BellOff, ChevronDown, FileCheck2, HelpCircle, List, Map as MapIcon, PanelLeftClose, Plus, Save, Search, SlidersHorizontal, X } from 'lucide-react';
-import { api, BODY_L, cargoGroups, COUNTRY_L, FLAG_L, fmtDates, Listing, LOADING_L, money, num, opts, PAY_L, t, useApp, useLoad } from '../core';
+import { ArrowLeftRight, ArrowUpDown, BadgeCheck, Bell, BellOff, BellRing, ChevronDown, FileCheck2, HelpCircle, History, List, Map as MapIcon, PanelLeftClose, Plus, Save, Search, SlidersHorizontal, X } from 'lucide-react';
+import { api, BODY_L, CARGO_L, cargoGroups, COUNTRY_L, FLAG_L, fmtDates, Listing, LOADING_L, money, num, opts, PAY_L, t, useApp, useLoad } from '../core';
 import { Chips, CitySelect, Empty, Field, Loading, MapView, Modal, SearchSelect, Select, Tabs } from '../ui';
 import { ListingCard, RouteTitle } from '../listing';
 
@@ -55,6 +55,25 @@ const store = {
   get: (k: string) => { try { return sessionStorage.getItem(k); } catch { return null; } },
   set: (k: string, v: string) => { try { sessionStorage.setItem(k, v); } catch { /* хранилище недоступно */ } },
 };
+
+// недавние поиски — в браузере, под префиксом черновиков: при выходе и смене пользователя стираются вместе с ними (clearDrafts)
+const RECENT = 'jolda.draft.search.';
+const hasTerms = (f: Filter) => Object.keys(f).some((k) => k !== 'sort');
+const readRecent = (kind: string): Filter[] => {
+  try {
+    const v = JSON.parse(localStorage.getItem(RECENT + kind) || '[]');
+    return Array.isArray(v) ? v.map((x) => clean(x || {})).filter(hasTerms) : [];
+  } catch {
+    return [];
+  }
+};
+const writeRecent = (kind: string, items: Filter[]) => {
+  try {
+    if (items.length) localStorage.setItem(RECENT + kind, JSON.stringify(items));
+    else localStorage.removeItem(RECENT + kind);
+  } catch { /* хранилище недоступно */ }
+};
+const sameQuery = (a: Filter, b: Filter) => new URLSearchParams(clean(a)).toString() === new URLSearchParams(clean(b)).toString();
 
 export default function SearchPage() {
   const kind = useParams().kind === 'truck' ? 'truck' : 'cargo';
@@ -123,6 +142,33 @@ export default function SearchPage() {
   }, [query, limit]);
   const data = res.data ?? (lastResult?.query === query ? lastResult.data : null);
   const saved = useLoad(() => api<{ id: number; kind: string; name: string; params: Filter; notify: boolean }[]>('/searches'));
+  const mySaved = (saved.data || []).filter((s) => s.kind === kind);
+  const match = mySaved.find((s) => sameQuery(s.params, f));
+
+  // ---- быстрый поиск: недавние условия, свежие первыми (не больше 6) ----
+  const [recent, setRecent] = useState<Filter[]>(() => readRecent(kind));
+  useEffect(() => setRecent(readRecent(kind)), [kind]);
+  const remember = (x: Filter = f) => {
+    const c = clean(x);
+    if (!hasTerms(c)) return;
+    const next = [c, ...readRecent(kind).filter((r) => !sameQuery(r, c))].slice(0, 6);
+    writeRecent(kind, next);
+    setRecent(next);
+  };
+  const forget = (x: Filter) => {
+    const next = recent.filter((r) => !sameQuery(r, x));
+    writeRecent(kind, next);
+    setRecent(next);
+  };
+  // поиск, которым пользовались, попадает в недавние, когда условия перестали меняться (3 с) или человек ушёл со страницы
+  const fRef = useRef(f);
+  fRef.current = f;
+  useEffect(() => {
+    const id = setTimeout(() => remember(debounced), 3000);
+    return () => clearTimeout(id);
+  }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => remember(fRef.current), [kind]); // eslint-disable-line react-hooks/exhaustive-deps
+  const quick = recent.filter((r) => !mySaved.some((s) => sameQuery(s.params, r)));
 
   // ---- положение прокрутки ----
   const locKey = useRef(loc.key);
@@ -250,6 +296,27 @@ export default function SearchPage() {
   ].filter(Boolean) as string[];
   const hasCity = !!(f.from || f.to || f.via);
   const defaultName = [f.from && city(f.from)?.ru, f.to && city(f.to)?.ru].filter(Boolean).join(' → ') || (kind === 'cargo' ? t('Все грузы') : t('Весь транспорт'));
+  // коротко об условиях: «Алматы → Астана · Тент · +2»
+  const describe = (x: Filter) => {
+    const parts: string[] = [];
+    if (x.from || x.to || x.via) parts.push([x.from ? cityName(x.from) : t('Любой город'), ...(x.via ? [cityName(x.via)] : []), x.to ? cityName(x.to) : t('Любой город')].join(' → '));
+    if (x.body) parts.push(t(BODY_L[x.body] || x.body));
+    if (x.cargoType) parts.push(t(CARGO_L[x.cargoType] || x.cargoType));
+    const rest = Object.keys(x).filter((k) => !['from', 'to', 'via', 'radius', 'rTo', 'body', 'cargoType', 'sort'].includes(k)).length;
+    if (rest) parts.push(`+${rest}`);
+    return parts.join(' · ') || (kind === 'cargo' ? t('Все грузы') : t('Весь транспорт'));
+  };
+  // «Сообщать о новых…» по текущему поиску: колокольчик у сохранённого поиска или новый сохранённый поиск с ним
+  const notify = async (on: boolean) => {
+    const name = describe(clean(f)).slice(0, 80);
+    const ok = match
+      ? await act(() => api(`/searches/${match.id}`, 'PATCH', { notify: on }), on ? t('Сообщим о новых объявлениях по этому поиску') : t('Уведомления по поиску выключены'))
+      : on && await act(() => api('/searches', 'POST', { kind, name, params: clean(f), notify: true }), t('Сообщим о новых объявлениях по этому поиску'));
+    if (ok) {
+      remember();
+      saved.reload();
+    }
+  };
   const numField = (k: string, label: string, int = false) => (
     <Field label={label}>
       <input inputMode={int ? 'numeric' : 'decimal'} autoComplete="off" value={f[k] || ''} onChange={(e) => set(k, int ? e.target.value.replace(/\D/g, '') : decimal(e.target.value))} />
@@ -276,6 +343,7 @@ export default function SearchPage() {
   // фильтр применяется сам; кнопка — сразу, без ожидания, и на телефоне закрывает панель
   const runSearch = () => {
     setDebounced(f);
+    remember();
     setPanel(false);
     if (narrow) document.querySelector('.results')?.scrollIntoView({ behavior: 'smooth' });
   };
@@ -425,11 +493,23 @@ export default function SearchPage() {
         </div>
       </div>
 
-      {saved.data && saved.data.filter((s) => s.kind === kind).length > 0 && (
+      {/* на телефоне главное — откуда, куда и большая кнопка поиска; на компьютере то же в панели фильтра слева */}
+      <div className="card msearch only-s">
+        <div className="msearch-route">
+          <div className="msearch-cities">
+            <CitySelect value={f.from || null} onChange={(v) => set('from', v)} placeholder={t('Откуда')} />
+            <CitySelect value={f.to || null} onChange={(v) => set('to', v)} placeholder={t('Куда')} />
+          </div>
+          <button className="icon-btn" onClick={() => setF(clean({ ...f, from: f.to || '', to: f.from || '' }))} disabled={!f.from && !f.to} aria-label={t('Поменять местами')} title={t('Поменять местами')}><ArrowUpDown size={18} /></button>
+        </div>
+        <button className="btn primary block big" onClick={runSearch}><Search size={18} /> {kind === 'cargo' ? t('Найти груз') : t('Найти транспорт')}</button>
+      </div>
+
+      {(mySaved.length > 0 || quick.length > 0) && (
         <div className="saved">
-          <span className="muted small">{t('Сохранённые поиски')}:</span>
-          {saved.data.filter((s) => s.kind === kind).map((s) => (
-            <span className="saved-chip" key={s.id}>
+          <span className="muted small">{t('Быстрый поиск')}:</span>
+          {mySaved.map((s) => (
+            <span className={`saved-chip ${match?.id === s.id ? 'on' : ''}`} key={s.id}>
               <button
                 className={s.notify ? 'bell on' : 'bell'}
                 title={s.notify ? t('Уведомления включены — нажмите, чтобы выключить') : t('Сообщать о новых объявлениях по этому поиску')}
@@ -440,10 +520,19 @@ export default function SearchPage() {
                 {s.notify ? <Bell size={13} /> : <BellOff size={13} />}
                 <span className="bell-label">{s.notify ? t('Уведомления вкл.') : t('Уведомления выкл.')}</span>
               </button>
-              <button onClick={() => setF(clean(s.params))}>{s.name}</button>
+              <button onClick={() => { setF(clean(s.params)); remember(s.params); }}>{s.name}</button>
               <button aria-label={t('Удалить поиск «{name}»', { name: s.name })} onClick={async () => (await act(() => api(`/searches/${s.id}`, 'DELETE'))) && saved.reload()}><X size={13} /></button>
             </span>
           ))}
+          {quick.map((r) => {
+            const label = describe(r);
+            return (
+              <span className={`saved-chip recent ${sameQuery(r, f) ? 'on' : ''}`} key={new URLSearchParams(r).toString()}>
+                <button onClick={() => { setF(r); remember(r); }} title={t('Недавний поиск')}><History size={13} /> {label}</button>
+                <button aria-label={t('Убрать')} title={t('Убрать')} onClick={() => forget(r)}><X size={13} /></button>
+              </span>
+            );
+          })}
         </div>
       )}
 
@@ -466,6 +555,16 @@ export default function SearchPage() {
               )}
             </div>
           </div>
+          {hasTerms(f) && saved.data && (
+            <label className={`card notify-card ${match?.notify ? 'on' : ''}`}>
+              {match?.notify ? <BellRing size={20} /> : <Bell size={20} />}
+              <span className="notify-text">
+                <b>{kind === 'cargo' ? t('Сообщать о новых грузах по этому поиску') : t('Сообщать о новых машинах по этому поиску')}</b>
+                <span className="muted small">{t('Уведомление в Ovi и push на телефон')}</span>
+              </span>
+              <span className="switch"><input type="checkbox" checked={!!match?.notify} onChange={(e) => notify(e.target.checked)} /></span>
+            </label>
+          )}
           {view === 'map' && (
             <div className="card map-card search-map">
               <div className="map-click" onClick={onMapPick} onKeyDown={onMapPick}>

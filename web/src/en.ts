@@ -2334,4 +2334,11 @@ export const EN: Record<string, string> = {
   "Ставка {r} ₸ — это {p} ₸ за километр, намного ниже обычной для такого рейса (от {low} ₸). Проверьте сумму: возможно, пропущен ноль.": "The rate of {r} ₸ is {p} ₸ per km, far below the usual for such a trip (from {low} ₸). Check the amount: a zero may be missing.",
   "Ставка {r} ₸ — это всего {p} ₸ за километр. Проверьте сумму: возможно, пропущен ноль.": "The rate of {r} ₸ is only {p} ₸ per km. Check the amount: a zero may be missing.",
   "Ставка {r} ₸ за {km} км — это меньше 1 ₸ за километр. Проверьте сумму: возможно, пропущены нули.": "The rate of {r} ₸ for {km} km is less than 1 ₸ per km. Check the amount: some zeros may be missing.",
+  "Подходит для груза «{c}»": "Suits “{c}” cargo",
+  "Другие типы кузова": "Other body types",
+  "Быстрый поиск": "Quick search",
+  "Недавний поиск": "Recent search",
+  "Сообщать о новых грузах по этому поиску": "Notify me about new loads for this search",
+  "Сообщать о новых машинах по этому поиску": "Notify me about new trucks for this search",
+  "Уведомление в Ovi и push на телефон": "Ovi notification and push to your phone",
 };

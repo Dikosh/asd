@@ -1,8 +1,8 @@
 // «Мои грузы» и «Мои машины»: списки по статусам и размещение в 4 шага.
 import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Archive, ArrowLeft, ArrowRight, Check, ChevronDown, Copy, Package, Pencil, Plus, RotateCcw, Trash2, Truck, Undo2, Users, Zap } from 'lucide-react';
-import { api, BODY_L, CARGO_L, cargoGroups, CUR, FLAG_L, fmtDates, fmtWhen, Listing, LOADING_L, money, num, opts, PAY_L, t, todayStr, Trip, useApp, useLoad } from '../core';
+import { Archive, ArrowLeft, ArrowRight, Check, Copy, Package, Pencil, Plus, RotateCcw, Trash2, Truck, Undo2, Users, Zap } from 'lucide-react';
+import { api, BODY_L, bodyGroups, CARGO_L, cargoGroups, CUR, FLAG_L, fmtDates, fmtWhen, Listing, LOADING_L, money, num, opts, PAY_L, t, todayStr, Trip, useApp, useLoad } from '../core';
 import { Chips, CitySelect, Empty, Field, Loading, SearchSelect, Select, Tabs } from '../ui';
 import { ListingCard } from '../listing';
 
@@ -604,13 +604,8 @@ export function ListingForm() {
               </F>
             )}
             <F label={kind === 'cargo' ? t('Нужный тип кузова') : t('Тип кузова')} req={kind === 'truck'} opt={kind === 'cargo'} error={shown('bodyType')} errId="lf-bodyType-err">
-              <div className="select">
-                <select value={f.bodyType || ''} onChange={(e) => set({ bodyType: e.target.value || null })} aria-required={kind === 'truck' ? 'true' : undefined} {...inv('bodyType')}>
-                  <option value="">{kind === 'cargo' ? t('Любой') : t('Не выбран')}</option>
-                  {opts(meta.body, BODY_L).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                </select>
-                <ChevronDown size={16} />
-              </div>
+              {/* с поиском, как «Тип груза»; под выбранный груз подходящие кузова — первыми */}
+              <SearchSelect value={f.bodyType || ''} onChange={(v) => set({ bodyType: v || null })} placeholder={kind === 'cargo' ? t('Любой') : t('Не выбран')} groups={bodyGroups(meta.body, kind === 'cargo' ? f.cargoType : null)} />
             </F>
             <div className="grid2 lf-pair">
               <F label={kind === 'cargo' ? t('Вес, т') : t('Грузоподъёмность, т')} req error={shown('weight')} errId="lf-weight-err">

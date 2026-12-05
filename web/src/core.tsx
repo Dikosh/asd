@@ -406,6 +406,41 @@ export const cargoGroups = (keys: string[]) => {
   return grouped.filter((x) => x.options.length);
 };
 
+/** Какие кузова обычно берут под вид груза — в выборе кузова они стоят первыми. Копия bodyForCargo в приложении (dicts.dart). */
+export const BODY_FOR_CARGO: Record<string, string[]> = {
+  food: ['tent', 'ref', 'isotherm', 'van'], frozen: ['ref'], chilled: ['ref', 'isotherm'], fruit: ['ref', 'isotherm', 'tent'],
+  drinks: ['tent', 'isotherm', 'van'], alcohol: ['tent', 'isotherm', 'van'], sugar: ['tent', 'board', 'foodtank'], meat: ['ref'],
+  fish: ['ref'], dairy: ['ref', 'isotherm'], eggs: ['isotherm', 'ref'], confectionery: ['isotherm', 'ref', 'tent'],
+  canned: ['tent', 'isotherm'], salt: ['tent', 'tipper'], vegoil: ['foodtank', 'tent'], agro: ['grain', 'tipper', 'tent'],
+  feed: ['grain', 'tent', 'tipper'], fertilizer: ['tent', 'tipper', 'grain'], hay: ['board', 'tent', 'platform'], cotton: ['tent', 'mega', 'jumbo'],
+  livestock: ['cattle'], seeds: ['tent', 'grain'], oilseeds: ['grain', 'tipper', 'tent'], plants: ['ref', 'isotherm'],
+  building: ['board', 'tent', 'platform', 'crane'], cement: ['cement', 'tent'], brick: ['board', 'crane', 'platform'], bulk: ['tipper'],
+  timber: ['timber', 'board', 'platform'], glass: ['tent', 'board'], precast: ['board', 'platform', 'trawl', 'crane'], drywall: ['tent', 'board'],
+  insulation: ['tent', 'mega', 'jumbo'], roofing: ['board', 'tent'], tiles: ['tent', 'board'], windows: ['tent', 'board', 'van'],
+  boards: ['tent', 'board'], pallets: ['tent', 'board', 'mega'], metal: ['board', 'platform', 'tent', 'trawl'], rolled: ['board', 'platform', 'tent'],
+  pipes: ['board', 'platform', 'trawl'], scrap: ['tipper', 'open', 'board'], coal: ['tipper', 'open'], ore: ['tipper'],
+  nonferrous: ['tent', 'board', 'allmetal'], rebar: ['board', 'platform', 'tent'], wastepaper: ['tent', 'mega', 'open'], recycling: ['open', 'tipper', 'tent'],
+  consumer: ['tent', 'van', 'jumbo', 'mega'], appliances: ['tent', 'van', 'allmetal', 'mega'], furniture: ['tent', 'van', 'jumbo', 'mega'], textile: ['tent', 'van', 'jumbo', 'mega'],
+  household: ['tent', 'van'], medicine: ['ref', 'isotherm', 'van'], paper: ['tent', 'allmetal'], packaging: ['tent', 'mega', 'jumbo'],
+  plastic: ['tent', 'mega'], chemicals: ['tent', 'chemtank'], toys: ['tent', 'van'], sport: ['tent', 'van'],
+  books: ['tent', 'van'], dishes: ['tent', 'van'], marketplace: ['tent', 'van', 'mega'], equipment: ['tent', 'board', 'trawl', 'crane'],
+  machinery: ['trawl', 'platform'], cars: ['carrier', 'tow'], parts: ['tent', 'van'], cable: ['tent', 'board'],
+  trucks: ['trawl', 'platform'], motorcycles: ['van', 'tent'], boats: ['platform', 'trawl'], solar: ['tent', 'mega'],
+  groupage: ['tent', 'van'], container: ['container'], oversize: ['trawl', 'platform'], adr: ['tent', 'chemtank', 'tank'],
+  fuel: ['tank', 'chemtank'], moving: ['van', 'tent'], palletized: ['tent', 'van', 'isotherm'], bigbag: ['tent', 'board'],
+  valuables: ['allmetal', 'van'], humanitarian: ['tent', 'van'], parcels: ['van', 'tent'],
+};
+/** Типы кузова для выбора с поиском: под выбранный вид груза сначала подходящие, потом остальные; без груза — весь список. */
+export const bodyGroups = (keys: string[], cargo?: string | null) => {
+  const o = (ks: string[]) => opts(ks, BODY_L).map((x) => ({ ...x, search: BODY_L[x.value] || x.value }));
+  const rec = (cargo ? BODY_FOR_CARGO[cargo] || [] : []).filter((k) => keys.includes(k));
+  if (!rec.length) return [{ label: '', options: o(keys) }];
+  return [
+    { label: t('Подходит для груза «{c}»', { c: t(CARGO_L[cargo!] || cargo!) }), options: o(rec) },
+    { label: t('Другие типы кузова'), options: o(keys.filter((k) => !rec.includes(k))) },
+  ];
+};
+
 /** Название места на текущем языке интерфейса. */
 export const placeName = (c: City) => (lang === 'kz' ? c.kz : lang === 'en' ? c.en : lang === 'zh' ? c.zh : c.ru);
 

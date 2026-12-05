@@ -374,7 +374,7 @@ export function SearchSelect({ value, onChange, groups, placeholder }: { value: 
               {/* без поиска — заголовок раздела над первым его пунктом; при поиске раздел подписан рядом */}
               {!q && o.group && o.group !== list[i - 1]?.group && <span className="search-select-group">{o.group}</span>}
               <span className={o.value ? '' : 'muted'}>{o.label}</span>
-              {q && <span className="muted small"> · {o.group}</span>}
+              {q && o.group && <span className="muted small"> · {o.group}</span>}
             </li>
           ))}
         </ul>

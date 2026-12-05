@@ -504,6 +504,21 @@ div.line:not(.card) { padding: 10px 0; border-top: 1px solid var(--line); }
 .saved-chip .bell { padding: 6px 4px 6px 10px; color: var(--muted); display: inline-flex; align-items: center; }
 .saved-chip .bell.on { color: var(--red); }
 .saved-chip .bell + button { padding-left: 4px; }
+.saved-chip.on { border-color: var(--blue); background: var(--blue-l); }
+.saved-chip.recent button:first-child { display: inline-flex; align-items: center; gap: 5px; color: var(--ink2); max-width: 280px; }
+/* «Сообщать о новых…» по текущему поиску */
+.notify-card { display: flex; flex-direction: row; align-items: center; text-align: left; gap: 12px; padding: 10px 14px; margin-bottom: 12px; cursor: pointer; color: var(--ink2); }
+.notify-card.on { background: var(--red-l); border-color: rgba(229, 56, 59, .35); color: var(--red); }
+.notify-card .notify-text { flex: 1; display: flex; flex-direction: column; gap: 2px; color: var(--ink); }
+.notify-card input { appearance: none; width: 44px; height: 26px; border-radius: 999px; background: #cdd6e4; position: relative; cursor: pointer; transition: background .15s; margin: 0; flex: none; }
+.notify-card input::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2); transition: transform .15s; }
+.notify-card input:checked { background: var(--blue); }
+.notify-card input:checked::after { transform: translateX(18px); }
+.notify-card input:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+/* поиск на телефоне: откуда, куда и большая кнопка */
+.msearch { flex-direction: column; gap: 12px; width: 100%; padding: 14px; }
+.msearch-route { display: flex; align-items: center; gap: 6px; }
+.msearch-cities { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .gps-how { display: flex; gap: 10px; align-items: flex-start; background: var(--blue-l); color: var(--blue-d); padding: 10px 12px; border-radius: 10px; font-size: 13px; }
 .cab-more { flex-direction: column; border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; }
 /* заявка на перевозку: лист для печати */
