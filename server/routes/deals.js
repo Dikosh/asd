@@ -4,7 +4,7 @@ import { q, q1, run, insert, tx } from '../db.js';
 import { cityById, haversine, ROAD_FACTOR } from '../geo.js';
 import * as L from '../lib.js';
 import { notify, pushOnly } from '../notify.js';
-import { afterChoose, chooseBroker, isBroker, chooseTurnkey, dropTurnkey } from './brokers.js';
+import { afterChoose, chooseBroker, isBroker, chooseTurnkey, dropTurnkey, finishTurnkey, turnkeyJobOf } from './brokers.js';
 import { rateLimit } from './auth.js';
 import { fileOut, fileSchema, saveFile, sendFile } from '../files.js';
 import { forgetRecommendations } from './listings.js';
@@ -103,8 +103,6 @@ function tripOut(t, viewer, full = false, mode = 'party') {
     shareGps: !!t.share_gps,
     // рейс без GPS: 'asked' — перевозчик предложил, 'agreed' — заказчик согласился (этапы без проверки по карте)
     noGps: t.no_gps || null,
-    // «под ключ»: растаможку по этому рейсу делает сам перевозчик (оформление в broker_jobs, отметки — в разделе «Рейсы»)
-    turnkeyJob: q1(`SELECT id, status FROM broker_jobs WHERE trip_id = ? AND status != 'cancelled'`, t.id) ?? null,
     points,
     listingId: t.listing_id,
     cargoType: t.cargo_type,
@@ -140,6 +138,10 @@ function tripOut(t, viewer, full = false, mode = 'party') {
     const isDriver = viewer.company_role === 'driver';
     const done = deliveredAt(t.id);
     Object.assign(out, {
+      // «под ключ»: растаможку по этому рейсу делает сам перевозчик (оформление в broker_jobs, отметки — в разделе «Рейсы»)
+      turnkeyJob: isDriver ? null : turnkeyJobOf(t),
+      // можно ли предложить рейс без GPS: не перегон и не связка с рейсом другого заказчика (логист нашёл машину на площадке)
+      canNoGps: t.l_kind !== 'relocation' && !parentOf(t) && !activeSubTrip(t.id),
       myRole: t.carrier_company === viewer.company_id ? 'carrier' : 'customer',
       price: isDriver ? null : t.price,
       currency: t.currency,
@@ -264,7 +266,7 @@ function tripByDriverToken(req) {
 // ---------- действия водителя: одинаковы для сотрудника перевозчика и для водителя по ссылке ----------
 function setGps(t, share) {
   if (t.status !== 'active') throw bad('state', 'Рейс уже завершён', 409);
-  if (!share && t.stage !== 'planned') throw bad('gps_required', 'После выезда на погрузку отключить GPS нельзя — до конца рейса заказчик должен видеть машину', 409);
+  if (!share && t.stage !== 'planned' && t.no_gps !== 'agreed') throw bad('gps_required', 'После выезда на погрузку отключить GPS нельзя — до конца рейса заказчик должен видеть машину', 409);
   run('UPDATE trips SET share_gps = ? WHERE id = ?', share ? 1 : 0, t.id);
   L.push(tripUsers(t), 'trip', { tripId: t.id });
   const p = parentOf(t);
@@ -378,6 +380,8 @@ function setStage(t, stage) {
     if (left > 0) throw L.tbad('too_fast', 'Слишком быстро для такого расстояния — отметить доставку можно через {n} мин', { n: left }, 409);
   }
   applyStage(t, stage);
+  // неотвеченная просьба о рейсе без GPS теряет смысл, когда машина поехала с GPS
+  if (t.no_gps === 'asked' && L.STAGES.indexOf(stage) >= L.STAGES.indexOf('in_transit')) run('UPDATE trips SET no_gps = NULL WHERE id = ?', t.id);
   // этапы машины, найденной логистом на площадке, идут и в рейс заказчика (если там их не отметили раньше)
   const p = parentOf(t);
   if (p?.confirmed_at) for (let i = L.STAGES.indexOf(p.stage) + 1; i <= L.STAGES.indexOf(stage); i++) applyStage({ ...p, stage: L.STAGES[i - 1] }, L.STAGES[i]);
@@ -403,6 +407,7 @@ function closeListingIfDone(listingId, force = false) {
 function completeTrip(t) {
   tx(() => {
     run(`UPDATE trips SET status = 'completed', finished_at = ?, share_gps = 0 WHERE id = ?`, L.now(), t.id);
+    finishTurnkey(t);
     closeListingIfDone(t.listing_id);
     closeTruckSearch(t.id);
   });
@@ -471,7 +476,7 @@ export default function dealRoutes(app) {
     if (b.turnkey) {
       if (broker || l.kind !== 'cargo' || !L.j(l.flags, []).includes('customs'))
         throw bad('turnkey', 'Перевозку с растаможкой предлагают на груз, где заказчику нужен таможенный брокер', 400);
-      if (q1(`SELECT 1 FROM broker_jobs WHERE listing_id = ? AND status != 'cancelled'`, l.id)) throw bad('broker_chosen', 'Брокер по этому грузу уже выбран', 409);
+      if (q1(`SELECT 1 FROM broker_jobs WHERE listing_id = ? AND status != 'cancelled'`, l.id)) throw bad('broker_chosen', 'Растаможка по этому грузу уже выбрана — откликнитесь только на перевозку', 409);
     }
     if (b.vehicleId && !q1('SELECT 1 FROM vehicles WHERE id = ? AND company_id = ?', b.vehicleId, req.user.company_id)) throw bad('vehicle', 'Машина не найдена в вашем парке', 404);
     if (q1(`SELECT 1 FROM responses WHERE listing_id = ? AND company_id = ? AND status = 'sent'`, l.id, req.user.company_id)) throw bad('duplicate', 'Вы уже откликнулись', 409);
@@ -517,7 +522,7 @@ export default function dealRoutes(app) {
          JOIN companies c ON c.id = r.company_id JOIN companies lc ON lc.id = l.company_id
          WHERE ${where} ORDER BY r.id DESC LIMIT 200`,
         p,
-      );
+      ).map((r) => ({ ...r, turnkey: !!r.turnkey }));
     const same = L.sameSide(req.user);
     res.json({
       incoming: rows(`l.company_id = :c AND r.status != 'withdrawn'`, { c: req.user.company_id }).filter((r) => same(r.companyId)),
@@ -883,6 +888,8 @@ export default function dealRoutes(app) {
     if (want && cur) return;
     if (!want && !cur) return;
     if (want) {
+      // перегон идёт своим ходом на чужой машине: заказчик должен видеть её на карте
+      if (t.l_kind === 'relocation') throw bad('relocation', 'Перегон идёт только с GPS', 409);
       // рейс по цепочке «заказчик → логист → перевозчик»: третий участник своего согласия не давал
       if (parentOf(t) || activeSubTrip(t.id)) throw bad('linked', 'Этот рейс связан с рейсом другого заказчика — без GPS его не провести', 409);
       run(`UPDATE trips SET no_gps = 'asked' WHERE id = ?`, t.id);
@@ -944,7 +951,7 @@ export default function dealRoutes(app) {
     if (t.status !== 'active') throw bad('state', 'Рейс уже завершён', 409);
     if (L.STAGES.indexOf(t.stage) >= L.STAGES.indexOf('in_transit')) throw bad('state', 'Груз уже в пути — если рейс сорван, закройте его как сорванный', 409);
     run(`UPDATE trips SET status = 'cancelled', finished_at = ?, share_gps = 0 WHERE id = ?`, L.now(), t.id);
-    dropTurnkey(t.id);
+    dropTurnkey(t);
     closeTruckSearch(t.id);
     detachTruck(t);
     L.push(tripUsers(t), 'trip', { tripId: t.id });
@@ -965,7 +972,7 @@ export default function dealRoutes(app) {
       closeListingIfDone(t.listing_id, t.l_trucks <= 1);
       closeTruckSearch(t.id);
       detachTruck(t);
-      dropTurnkey(t.id);
+      dropTurnkey(t);
     });
     L.push(tripUsers(t), 'trip', { tripId: t.id });
     notify(staffOf(t.customer_company === req.user.company_id ? t.carrier_company : t.customer_company), {

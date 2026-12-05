@@ -114,8 +114,12 @@ const T = {
   'Включите «Делиться GPS», чтобы начать рейс': ['Рейсті бастау үшін «GPS-пен бөлісу» қосыңыз', 'Turn on “Share GPS” to start the trip', '开启“共享GPS”以开始行程'],
   'Отклик таможенного брокера: {route}': ['Кеден брокерінің өтінімі: {route}', 'Customs broker response: {route}', '报关行报价：{route}'],
   'Брокер «{name}» предлагает оформить таможню': ['«{name}» брокері кеденді рәсімдеуді ұсынады', 'Broker “{name}” offers to handle customs', '报关行“{name}”提出办理清关'],
-  "Отклик с растаможкой: {route}": ["Кедендік рәсімдеуі бар өтінім: {route}", "Response with customs clearance: {route}", "含清关的回复：{route}"],
-  "Перевозка и таможенное оформление одной компанией": ["Тасымал мен кедендік рәсімдеу бір компаниядан", "Transport and customs clearance by one company", "运输和清关由同一家公司完成"],
+  'Отклик с растаможкой: {route}': ['Кедендік рәсімдеуі бар өтінім: {route}', 'Response with customs clearance: {route}', '含清关的回复：{route}'],
+  'Перевозка и таможенное оформление одной компанией': ['Тасымал мен кедендік рәсімдеу бір компаниядан', 'Transport and customs clearance by one company', '运输和清关由同一家公司完成'],
+  'Растаможку по грузу возьмёт перевозчик: {route}': ['Жүкті кедендік рәсімдеуді тасымалдаушы алады: {route}', 'The carrier will handle customs for this cargo: {route}', '该货物的清关将由承运人负责：{route}'],
+  'Растаможку по грузу уже взяла другая компания: {route}': ['Жүкті кедендік рәсімдеуді басқа компания алды: {route}', 'Another company is already handling customs for this cargo: {route}', '该货物的清关已由另一家公司负责：{route}'],
+  'Можно откликнуться ещё раз — только на перевозку': ['Қайта өтінім беруге болады — тек тасымалға', 'You can respond again — for transport only', '您可以再次回复——仅限运输'],
+  'Перевозчик отметил оформление — проверьте и подтвердите': ['Тасымалдаушы рәсімдеуді белгіледі — тексеріп, растаңыз', 'The carrier marked the clearance — check and confirm', '承运人已标记清关——请核实并确认'],
 };
 export const TEMPLATES = Object.keys(T);
 

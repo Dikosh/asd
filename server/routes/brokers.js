@@ -49,16 +49,30 @@ export function chooseBroker(row, customer, broker) {
 /** Заказчик принял отклик «под ключ»: растаможку делает перевозчик рейса (внутри транзакции принятия). Возвращает id оформления. */
 export function chooseTurnkey(row, customer, carrier, tripId) {
   if (q1(`SELECT 1 FROM broker_jobs WHERE listing_id = ? AND status != 'cancelled'`, row.listing_id))
-    throw bad('broker_chosen', 'Брокер по этому грузу уже выбран — отклик с растаможкой принять нельзя. Отмените оформление с брокером или договоритесь в чате', 409);
+    throw bad('broker_chosen', 'Растаможка по этому грузу уже выбрана — отклик с растаможкой принять нельзя. Отмените это оформление или договоритесь в чате', 409);
   return insert(
     `INSERT INTO broker_jobs(listing_id, response_id, customer_company, customer_user, broker_company, broker_user, price, currency, trip_id) VALUES(?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
     row.listing_id, row.id, customer.company, customer.user, carrier.company, carrier.user, row.currency || 'KZT', tripId,
   );
 }
 
-/** Рейс «под ключ» отменён или сорван — растаможка по нему тоже отменяется (если ещё не подтверждена). */
-export function dropTurnkey(tripId) {
-  run(`UPDATE broker_jobs SET status = 'cancelled' WHERE trip_id = ? AND status IN ('active', 'done')`, tripId);
+/** Оформление «под ключ» для рейса: одно на отклик, общее для всех его рейсов (груз на несколько машин). */
+export const turnkeyJobOf = (t) =>
+  t.response_id ? q1(`SELECT id, status FROM broker_jobs WHERE response_id = ? AND trip_id IS NOT NULL AND status != 'cancelled'`, t.response_id) ?? null : null;
+const otherLiveTrip = (t) => q1(`SELECT 1 FROM trips WHERE response_id = ? AND status = 'active' AND id != ?`, t.response_id, t.id);
+const jobPush = (j) => j.trip_id && L.push([...staffOf(j.customer_company), ...staffOf(j.broker_company)], 'trip', { tripId: j.trip_id });
+
+/** Рейс «под ключ» отменён или сорван. Если по этому отклику не осталось идущих рейсов, неотмеченная растаможка отменяется.
+ *  Отмеченную «Таможня пройдена» не трогаем: её подтвердит заказчик, или она подтвердится сама. */
+export function dropTurnkey(t) {
+  if (!t.response_id || otherLiveTrip(t)) return;
+  run(`UPDATE broker_jobs SET status = 'cancelled' WHERE response_id = ? AND trip_id IS NOT NULL AND status = 'active'`, t.response_id);
+}
+
+/** Рейс «под ключ» завершён: растаможка — часть перевозки, она закрывается вместе с последним рейсом отклика. */
+export function finishTurnkey(t) {
+  if (!t.response_id || otherLiveTrip(t)) return;
+  run(`UPDATE broker_jobs SET status = 'completed', completed_at = ? WHERE response_id = ? AND trip_id IS NOT NULL AND status IN ('active', 'done')`, L.now(), t.response_id);
 }
 
 /** После выбора: брокеру — «Вас выбрали», остальным брокерам по этому грузу — отказ. */
@@ -72,16 +86,24 @@ export function afterChoose(jobId) {
   );
   for (const o of others) {
     run(`UPDATE responses SET status = 'declined' WHERE id = ?`, o.id);
-    notify(staffOf(o.company_id), { kind: 'response', title: 'Заказчик выбрал другого брокера: {route}', vars: routeOf(j.listing_id), link: `/listing/${j.listing_id}` });
+    notify(staffOf(o.company_id), { kind: 'response', title: j.trip_id ? 'Растаможку по грузу возьмёт перевозчик: {route}' : 'Заказчик выбрал другого брокера: {route}', vars: routeOf(j.listing_id), link: `/listing/${j.listing_id}` });
+  }
+  // другие отклики «перевозка + растаможка» принять уже нельзя: растаможку делает выбранная компания.
+  // Их отклоняем с понятной причиной — перевозчик может откликнуться ещё раз, без растаможки
+  for (const o of q(`SELECT id, company_id FROM responses WHERE listing_id = ? AND status = 'sent' AND turnkey = 1`, j.listing_id)) {
+    run(`UPDATE responses SET status = 'declined' WHERE id = ?`, o.id);
+    notify(staffOf(o.company_id), { kind: 'response', title: 'Растаможку по грузу уже взяла другая компания: {route}', vars: routeOf(j.listing_id), body: 'Можно откликнуться ещё раз — только на перевозку', link: `/listing/${j.listing_id}` });
   }
 }
 
 /** Отметка «Таможня пройдена» без ответа заказчика 3 дня — оформление считается подтверждённым. */
 export function autoCompleteBrokerJobs() {
   const before = new Date(Date.now() - BROKER_CONFIRM_MS).toISOString();
-  for (const j of q(`SELECT id, listing_id, broker_company FROM broker_jobs WHERE status = 'done' AND done_at < ?`, before)) {
+  for (const j of q(`SELECT id, listing_id, broker_company, customer_company, trip_id FROM broker_jobs WHERE status = 'done' AND done_at < ?`, before)) {
     run(`UPDATE broker_jobs SET status = 'completed', completed_at = ? WHERE id = ? AND status = 'done'`, L.now(), j.id);
-    notify(staffOf(j.broker_company), { kind: 'trip', title: 'Оформление подтверждено: {route}', vars: routeOf(j.listing_id), body: 'Оставьте отзыв о заказчике', link: '/cabinet/trips' });
+    // «под ключ» отзыв оставляют о рейсе, а не об оформлении
+    notify(staffOf(j.broker_company), { kind: 'trip', title: 'Оформление подтверждено: {route}', vars: routeOf(j.listing_id), body: j.trip_id ? '' : 'Оставьте отзыв о заказчике', link: '/cabinet/trips' });
+    jobPush(j);
   }
 }
 
@@ -129,16 +151,19 @@ export default function brokerRoutes(app) {
     if (j.broker_company !== req.user.company_id) throw bad('forbidden', 'Отмечает брокер', 403);
     if (j.status !== 'active') throw bad('state', 'Оформление уже отмечено или закрыто', 409);
     run(`UPDATE broker_jobs SET status = 'done', done_at = ? WHERE id = ?`, L.now(), j.id);
-    notify(staffOf(j.customer_company), { kind: 'trip', title: 'Таможня пройдена: {route}', vars: routeOf(j.listing_id), body: 'Брокер отметил оформление — проверьте и подтвердите', link: '/cabinet/trips' });
+    notify(staffOf(j.customer_company), { kind: 'trip', title: 'Таможня пройдена: {route}', vars: routeOf(j.listing_id), body: j.trip_id ? 'Перевозчик отметил оформление — проверьте и подтвердите' : 'Брокер отметил оформление — проверьте и подтвердите', link: '/cabinet/trips' });
+    jobPush(j);
     res.json({ ok: true });
   });
 
   app.post('/api/broker-jobs/:id/confirm', auth, staff, (req, res) => {
     const j = jobOf(req);
     if (j.customer_company !== req.user.company_id) throw bad('forbidden', 'Подтверждает заказчик', 403);
-    if (j.status !== 'done') throw bad('state', 'Брокер ещё не отметил, что таможня пройдена', 409);
+    if (j.status === 'cancelled') throw bad('state', 'Оформление отменено', 409);
+    if (j.status !== 'done') throw bad('state', j.trip_id ? 'Перевозчик ещё не отметил, что таможня пройдена' : 'Брокер ещё не отметил, что таможня пройдена', 409);
     run(`UPDATE broker_jobs SET status = 'completed', completed_at = ? WHERE id = ?`, L.now(), j.id);
-    notify(staffOf(j.broker_company), { kind: 'trip', title: 'Оформление подтверждено: {route}', vars: routeOf(j.listing_id), body: 'Оставьте отзыв о заказчике', link: '/cabinet/trips' });
+    notify(staffOf(j.broker_company), { kind: 'trip', title: 'Оформление подтверждено: {route}', vars: routeOf(j.listing_id), body: j.trip_id ? '' : 'Оставьте отзыв о заказчике', link: '/cabinet/trips' });
+    jobPush(j);
     res.json({ ok: true });
   });
 
@@ -152,6 +177,7 @@ export default function brokerRoutes(app) {
     });
     const other = j.broker_company === req.user.company_id ? j.customer_company : j.broker_company;
     notify(staffOf(other), { kind: 'trip', title: 'Таможенное оформление отменено: {route}', vars: routeOf(j.listing_id), link: '/cabinet/trips' });
+    jobPush(j);
     res.json({ ok: true });
   });
 

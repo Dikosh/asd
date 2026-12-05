@@ -193,6 +193,8 @@ CREATE TABLE IF NOT EXISTS broker_reviews(
 CREATE INDEX IF NOT EXISTS broker_reviews_target ON broker_reviews(target_company);`);
 // оформление «под ключ»: растаможку делает перевозчик рейса, цена входит в рейс; отзыв — общий, по рейсу
 addColumn('broker_jobs', 'trip_id', 'INTEGER');
+// оформление «под ключ» ищется по отклику: оно общее для всех рейсов этого отклика (груз на несколько машин)
+db.exec('CREATE INDEX IF NOT EXISTS broker_jobs_response ON broker_jobs(response_id)');
 // ТТН и путевой лист по рейсу: Ovi заполняет бланк из рейса, компания правит поля перед печатью.
 // У каждой стороны рейса своя копия правок: заказчик и перевозчик не переписывают бланк друг другу.
 db.exec(`CREATE TABLE IF NOT EXISTS trip_docs(

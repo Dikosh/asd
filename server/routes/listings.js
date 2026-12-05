@@ -57,6 +57,8 @@ export function requireTripForSearch(user, tripId) {
   if (!t || t.carrier_company !== user.company_id) throw bad('not_found', 'Рейс не найден', 404);
   if (t.status !== 'active') throw bad('state', 'Рейс уже завершён', 409);
   if (t.l_kind === 'relocation') throw bad('forbidden', 'Действие недоступно', 403);
+  // согласие заказчика на рейс без GPS давалось этому перевозчику, а не машине, найденной на площадке
+  if (t.no_gps) throw bad('no_gps', 'Рейс идёт без GPS по договорённости с заказчиком. Чтобы искать машину на площадке, сначала верните GPS: «Указать машину и водителя» → выключите «Ехать без GPS»', 409);
   if (L.STAGES.indexOf(t.stage) >= L.STAGES.indexOf('in_transit')) throw bad('state', 'Груз уже в пути — машину и водителя заменить нельзя', 409);
   if (q1(`SELECT 1 FROM listings WHERE parent_trip_id = ? AND status = 'active'`, t.id) || q1(`SELECT 1 FROM trips WHERE parent_trip_id = ? AND status = 'active'`, t.id))
     throw bad('duplicate', 'Машину на этот рейс уже ищут: объявление — в разделе «Мои объявления»', 409);
@@ -694,6 +696,8 @@ export default function listingRoutes(app) {
     } else {
       if (l.myResponse) out.chatId = q1('SELECT id FROM chats WHERE listing_id = ? AND peer_id = ?', l.id, req.user.id)?.id || null;
       // сколько откликов ещё можно отправить (отозванные тоже считаются — это защита от спама)
+      // растаможка по грузу уже выбрана — отклик «перевозка + растаможка» не предлагаем
+      out.customsChosen = !!q1(`SELECT 1 FROM broker_jobs WHERE listing_id = ? AND status != 'cancelled'`, l.id);
       out.responsesLeft = Math.max(0, 3 - q1('SELECT COUNT(*) AS n FROM responses WHERE listing_id = ? AND company_id = ?', l.id, req.user.company_id).n);
     }
     res.json(out);

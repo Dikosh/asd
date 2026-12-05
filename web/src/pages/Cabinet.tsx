@@ -394,6 +394,7 @@ function Trips() {
   const jobs = useLoad(() => api<BrokerJob[]>('/broker-jobs'));
   useEvent('trip', reload);
   useEvent('notify', jobs.reload);
+  useEvent('trip', jobs.reload); // оформление «под ключ» меняется вместе с рейсом
   const list = (data || []).filter((x) => (tab === 'active') === (x.status === 'active'));
   const open = (j: BrokerJob) => j.status === 'active' || j.status === 'done';
   // завершённое оформление без отзыва — ещё на виду, с формой отзыва
@@ -434,15 +435,15 @@ function BrokerJobCard({ j, reload }: { j: BrokerJob; reload: () => void }) {
     <div className="card stack-s">
       <div className="row between wrap">
         <Link to={`/listing/${j.listingId}`} className="lcard-title small">{t('Таможенное оформление')}: {cityName(j.points[0])} → {cityName(j.points[j.points.length - 1])}</Link>
-        <span className={`status ${j.status === 'completed' ? 'accepted' : j.status === 'cancelled' ? 'declined' : 'sent'}`}>{t(JOB_L[j.status])}</span>
+        <span className={`status ${j.status === 'completed' ? 'accepted' : j.status === 'cancelled' ? 'declined' : 'sent'}`}>{j.turnkey && j.status === 'active' ? t('Перевозчик оформляет') : t(JOB_L[j.status])}</span>
       </div>
       <span className="muted small">
         {broker ? t('Заказчик') : j.turnkey ? t('Перевозчик') : t('Таможенный брокер')}: <Link to={`/company/${j.other.companyId}`}>{j.other.name}</Link>
         {j.price ? ` · ${money(j.price, j.currency)}` : ''}
       </span>
       {j.turnkey && j.tripId && <span className="muted small">{t('Растаможка входит в рейс')} <Link to={`/trip/${j.tripId}`}>№{j.tripId}</Link> · {t('цена — в рейсе')}</span>}
-      {j.status === 'active' && <p className="muted small">{broker ? t('Оформите документы и отметьте, когда таможня пройдена.') : t('Брокер оформляет документы. Когда он отметит, что таможня пройдена, подтвердите здесь.')}</p>}
-      {j.status === 'done' && <p className="muted small">{broker ? t('Ждём подтверждения заказчика.') : t('Брокер отметил, что таможня пройдена. Проверьте и подтвердите.')}{j.autoCompleteAt && ` ${broker ? t('Без ответа заказчика подтвердится само {d}.', { d: fmtWhen(j.autoCompleteAt) }) : t('Если не ответите, подтвердится само {d}.', { d: fmtWhen(j.autoCompleteAt) })}`}</p>}
+      {j.status === 'active' && <p className="muted small">{broker ? t('Оформите документы и отметьте, когда таможня пройдена.') : j.turnkey ? t('Перевозчик оформляет документы. Когда он отметит, что таможня пройдена, подтвердите здесь.') : t('Брокер оформляет документы. Когда он отметит, что таможня пройдена, подтвердите здесь.')}</p>}
+      {j.status === 'done' && <p className="muted small">{broker ? t('Ждём подтверждения заказчика.') : j.turnkey ? t('Перевозчик отметил, что таможня пройдена. Проверьте и подтвердите.') : t('Брокер отметил, что таможня пройдена. Проверьте и подтвердите.')}{j.autoCompleteAt && ` ${broker ? t('Без ответа заказчика подтвердится само {d}.', { d: fmtWhen(j.autoCompleteAt) }) : t('Если не ответите, подтвердится само {d}.', { d: fmtWhen(j.autoCompleteAt) })}`}</p>}
       <div className="row wrap">
         {broker && j.status === 'active' && <button className="btn primary" onClick={() => confirm(t('Отметить, что таможня пройдена?')) && post('done', t('Отмечено'))}>{t('Таможня пройдена')}</button>}
         {!broker && j.status === 'done' && <button className="btn primary" onClick={() => post('confirm', t('Оформление подтверждено'))}>{t('Подтвердить оформление')}</button>}

@@ -8,6 +8,7 @@ import path from 'node:path';
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'jolda-test-turnkey-'));
 process.env.DEMO_MODE = '1';
 const { createApp } = await import('../server/index.js');
+const { run } = await import('../server/db.js');
 
 let server;
 let base;
@@ -66,7 +67,7 @@ test('под ключ: один отклик — рейс и растаможк�
   await logist.post(`/api/listings/${id}/responses`, { message: 'Довезём и растаможим', price: 300000, currency: 'KZT', turnkey: true });
 
   const inc = (await customer.get('/api/responses')).incoming.filter((r) => r.listingId === id);
-  const tk = inc.find((r) => r.turnkey === 1);
+  const tk = inc.find((r) => r.turnkey === true);
   assert.ok(tk, 'отклик «под ключ» виден заказчику с отметкой');
   assert.ok((await customer.get('/api/notifications')).some((x) => x.title === 'Отклик с растаможкой: {route}' || /растаможк/.test(x.title)));
 
@@ -106,9 +107,15 @@ test('под ключ: если брокер уже выбран — откли�
   await broker.post(`/api/listings/${a.id}/responses`, { message: 'Оформлю', currency: 'KZT' });
   const inc = (await customer.get('/api/responses')).incoming.filter((r) => r.listingId === a.id);
   await customer.post(`/api/responses/${inc.find((r) => r.companyKind === 'broker').id}/accept`);
-  const r = await customer.call('POST', `/api/responses/${inc.find((r) => r.turnkey === 1).id}/accept`);
-  assert.equal(r.status, 409);
-  assert.equal(r.data.error, 'broker_chosen');
+  // растаможку взял брокер — отклик «перевозка + растаможка» отклонён с понятной причиной, принять его уже нельзя
+  const tkId = inc.find((r) => r.turnkey === true).id;
+  assert.equal((await carrier.get('/api/responses')).outgoing.find((x) => x.id === tkId).status, 'declined');
+  assert.ok((await carrier.get('/api/notifications')).some((x) => x.title === 'Растаможку по грузу уже взяла другая компания: {route}'));
+  assert.equal((await customer.call('POST', `/api/responses/${tkId}/accept`)).status, 409);
+  // и новый отклик с растаможкой не принимается, а только на перевозку — да
+  const again = await carrier.call('POST', `/api/listings/${a.id}/responses`, { message: 'Снова', currency: 'KZT', turnkey: true });
+  assert.equal(again.data.error, 'broker_chosen');
+  await carrier.post(`/api/listings/${a.id}/responses`, { message: 'Только перевозка', currency: 'KZT' });
 
   // второй груз: принят «под ключ», рейс отменён до выезда — растаможка тоже отменена, а брокеры снова могут откликаться
   const b = await customer.post('/api/listings', cargo(['customs']));
@@ -118,4 +125,47 @@ test('под ключ: если брокер уже выбран — откли�
   await customer.post(`/api/trips/${acc.tripId}/cancel`);
   const job = (await carrier.get('/api/broker-jobs')).find((j) => j.id === acc.brokerJobId);
   assert.equal(job.status, 'cancelled');
+});
+
+test('под ключ на 2 машины: растаможка общая для обоих рейсов, закрывается с последним рейсом', async () => {
+  const customer = await signIn({ name: 'Заказчик', companyName: 'Екі Көлік', companyForm: 'ТОО', role: 'customer' });
+  const carrier = await signIn({ name: 'Перевозчик', companyName: 'Екі Жүк', companyForm: 'ИП', role: 'carrier' });
+  const l = await customer.post('/api/listings', { ...cargo(['customs']), trucks: 2 });
+  await carrier.post(`/api/listings/${l.id}/responses`, { message: 'Две машины с растаможкой', currency: 'KZT', trucks: 2, turnkey: true });
+  const tk = (await customer.get('/api/responses')).incoming.find((x) => x.listingId === l.id);
+  const acc = await customer.post(`/api/responses/${tk.id}/accept`);
+  const trips = (await carrier.get('/api/trips')).filter((x) => x.listingId === l.id).map((x) => x.id).sort((x, y) => x - y);
+  assert.equal(trips.length, 2);
+  for (const id of trips) assert.equal((await customer.get(`/api/trips/${id}`)).turnkeyJob.id, acc.brokerJobId);
+  const job = async () => (await carrier.get('/api/broker-jobs')).find((j) => j.id === acc.brokerJobId);
+
+  // первый рейс отменён — второй идёт, растаможка остаётся
+  await customer.post(`/api/trips/${trips[0]}/cancel`);
+  assert.equal((await job()).status, 'active');
+  assert.equal((await customer.get(`/api/trips/${trips[1]}`)).turnkeyJob.status, 'active');
+
+  // второй рейс доведён до конца (без GPS по согласию) — растаможка закрывается вместе с ним
+  const t = trips[1];
+  await carrier.post(`/api/trips/${t}/assign`, { brand: 'Volvo FH', plate: '123 ABC 02', driverName: 'Асхат Водитель', driverPhone: '+77070000001', noGps: true });
+  await customer.post(`/api/trips/${t}/no-gps`, { agree: true });
+  for (const stage of ['to_loading', 'loading', 'in_transit', 'unloading']) await carrier.post(`/api/trips/${t}/stage`, { stage });
+  run(`UPDATE trip_events SET at = ? WHERE trip_id = ? AND stage = 'in_transit'`, new Date(Date.now() - 6 * 3600_000).toISOString(), t);
+  await carrier.post(`/api/trips/${t}/stage`, { stage: 'delivered' });
+  await customer.post(`/api/trips/${t}/complete`);
+  assert.equal((await job()).status, 'completed');
+});
+
+test('под ключ: сорванный рейс не отменяет уже отмеченную растаможку', async () => {
+  const customer = await signIn({ name: 'Заказчик', companyName: 'Кеден Жүк', companyForm: 'ТОО', role: 'customer' });
+  const carrier = await signIn({ name: 'Перевозчик', companyName: 'Кеден Тасу', companyForm: 'ИП', role: 'carrier' });
+  const l = await customer.post('/api/listings', cargo(['customs']));
+  await carrier.post(`/api/listings/${l.id}/responses`, { message: 'С растаможкой', currency: 'KZT', turnkey: true });
+  const tk = (await customer.get('/api/responses')).incoming.find((x) => x.listingId === l.id);
+  const acc = await customer.post(`/api/responses/${tk.id}/accept`);
+  await carrier.post(`/api/broker-jobs/${acc.brokerJobId}/done`);
+  await customer.post(`/api/trips/${acc.tripId}/fail`, { reason: 'Машина не приехала на погрузку' });
+  const job = (await carrier.get('/api/broker-jobs')).find((j) => j.id === acc.brokerJobId);
+  assert.equal(job.status, 'done');
+  // обычный рейс — предложить его без GPS можно (сервер подсказывает это экрану)
+  assert.equal((await customer.get(`/api/trips/${acc.tripId}`)).canNoGps, true);
 });

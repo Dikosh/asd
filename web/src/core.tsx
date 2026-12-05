@@ -44,6 +44,8 @@ export interface Trip {
   noGps?: 'asked' | 'agreed' | null; points: string[]; listingId: number;
   /** растаможку взял перевозчик вместе с перевозкой (отклик «под ключ») */
   turnkeyJob?: { id: number; status: 'active' | 'done' | 'completed' } | null;
+  /** можно ли предложить рейс без GPS (не перегон и не связка с рейсом другого заказчика) */
+  canNoGps?: boolean;
   cargoType: string | null; bodyType: string | null; weight: number | null; volume: number | null; distanceKm: number; price?: number | null; currency: string;
   createdAt: string; finishedAt: string | null; carrier: { companyId: number; name: string; userName: string; phone?: string; form?: string; bin?: string | null };
   customer: { companyId: number; name: string; userName?: string; phone?: string; form?: string; bin?: string | null };

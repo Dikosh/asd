@@ -341,7 +341,8 @@ function AssignModal({ trip, onClose, onDone }: { trip: Trip; onClose: () => voi
   const [busy, setBusy] = useState(false);
   // рейс без GPS — только по согласию заказчика и не в цепочке с рейсом другого заказчика
   const [noGps, setNoGps] = useState(!!trip.noGps);
-  const canNoGps = trip.kind !== 'relocation' && !trip.forTripId;
+  // сервер знает про связку с рейсом другого заказчика; старый сервер без поля — проверяем сами, что можем
+  const canNoGps = trip.canNoGps ?? (trip.kind !== 'relocation' && !trip.forTripId);
   const pickVehicle = (id: string) => {
     setVehicle(id);
     const v = park.find((x) => String(x.id) === id);
@@ -367,7 +368,8 @@ function AssignModal({ trip, onClose, onDone }: { trip: Trip; onClose: () => voi
     const done = await act(() => api(`/trips/${trip.id}/assign`, 'POST', {
       vehicleId: vehicle ? Number(vehicle) : null, brand: brand.trim(), plate: plate.trim(), trailerPlate: trailer.trim(),
       driverUserId: driver.startsWith('u') ? Number(driver.slice(1)) : null, driverName: name.trim(), driverPhone: phone.trim(),
-      ...(canNoGps ? { noGps } : {}),
+      // отправляем, только если перевозчик изменил выбор: иначе замена госномера заново спросила бы заказчика
+      ...(canNoGps && noGps !== !!trip.noGps ? { noGps } : {}),
     }), trip.confirmed ? t('Машина и водитель обновлены') : t('Рейс подтверждён'));
     setBusy(false);
     if (done) onDone();
@@ -429,6 +431,7 @@ export default function TripPage() {
   const [fail, setFail] = useState<string | null>(null);
   const [onDevice, setOnDevice] = useState(sharesFromThisDevice(id));
   const [assign, setAssign] = useState(false);
+  const [answering, setAnswering] = useState(false); // ответ заказчика на рейс без GPS: второй клик не уходит
   const pos = useRef<{ lat: number; lon: number } | null>(null);
   pos.current = trip?.position || null;
 
@@ -616,13 +619,13 @@ export default function TripPage() {
             </div>
           )}
 
-          {active && !carrier && trip.noGps === 'asked' && (
+          {active && !carrier && trip.noGps === 'asked' && stageIdx < meta.stages.indexOf('in_transit') && (
             <div className="card stack-s highlight">
               <b>{t('Перевозчик предлагает рейс без GPS')}</b>
               <p className="muted small">{t('Машины не будет на карте, этапы перевозчик отметит без проверки по карте. Соглашайтесь, только если доверяете перевозчику.')}</p>
               <div className="row wrap">
-                <button className="btn primary" onClick={() => post('no-gps', { agree: true }, t('Вы согласились на рейс без GPS'))}>{t('Согласиться')}</button>
-                <button className="btn ghost" onClick={() => post('no-gps', { agree: false }, t('Перевозчик получит просьбу включить GPS'))}>{t('Нужен GPS')}</button>
+                <button className="btn primary" disabled={answering} onClick={async () => { setAnswering(true); await post('no-gps', { agree: true }, t('Вы согласились на рейс без GPS')); setAnswering(false); }}>{t('Согласиться')}</button>
+                <button className="btn ghost" disabled={answering} onClick={async () => { setAnswering(true); await post('no-gps', { agree: false }, t('Перевозчик получит просьбу включить GPS')); setAnswering(false); }}>{t('Нужен GPS')}</button>
               </div>
             </div>
           )}

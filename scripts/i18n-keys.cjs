@@ -12,6 +12,9 @@ for (const f of files) {
   // бланки документов рейса (TripForm.tsx): разделы, поля и подписи — const TTN: Section[] = [ … ]; const DOCS: Record<Kind, DocSpec> = { … }
   for (const m of s.matchAll(/:\s*(?:Section\[\]|Record<Kind, DocSpec>)\s*=\s*[[{]([\s\S]*?)\n[\]}];/g))
     for (const v of m[1].matchAll(/'((?:[^'\\]|\\.)*[А-Яа-яЁё](?:[^'\\]|\\.)*)'/g)) keys.add(v[1]);
+  // группы справочника: const CARGO_GROUPS: [string, string[]][] = [ ['Раздел', [...]], … ]
+  for (const m of s.matchAll(/:\s*\[string, string\[\]\]\[\]\s*=\s*\[([\s\S]*?)\n\];/g))
+    for (const v of m[1].matchAll(/\[\s*'((?:[^'\\]|\\.)*[А-Яа-яЁё](?:[^'\\]|\\.)*)'/g)) keys.add(v[1]);
   // списки пар «вопрос — ответ»: const FAQ: [string, string][] = [ ['…', '…'], … ]
   for (const m of s.matchAll(/:\s*\[string, string\]\[\]\s*=\s*\[([\s\S]*?)\n\];/g))
     for (const v of m[1].matchAll(/'((?:[^'\\]|\\.)*[А-Яа-яЁё](?:[^'\\]|\\.)*)'/g)) keys.add(v[1]);
