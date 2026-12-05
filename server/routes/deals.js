@@ -146,12 +146,13 @@ function tripOut(t, viewer, full = false, mode = 'party') {
       price: isDriver ? null : t.price,
       currency: t.currency,
       trackToken: t.track_token,
-      driverToken: t.carrier_company === viewer.company_id ? t.driver_token : undefined,
+      // ссылка водителя ведёт рейс без входа — она нужна тем, кто назначает водителя, а не самому водителю из команды
+      driverToken: t.carrier_company === viewer.company_id && !isDriver ? t.driver_token : undefined,
       reviewed: !!q1('SELECT 1 FROM reviews WHERE trip_id = ? AND author_company = ?', t.id, viewer.company_id),
       // отзыв — только по состоявшейся сделке: по рейсу, отменённому до выезда, оценивать нечего
       canReview: L.dealDone(t),
       autoCompleteAt: t.status === 'active' && t.stage === 'delivered' && done ? new Date(Date.parse(done) + AUTO_COMPLETE_HOURS * 3600_000).toISOString() : null,
-      dateFrom: t.l_date_from, dateTo: t.l_date_to, description: t.l_description, loading: L.j(t.l_loading, []), payTerms: L.j(t.l_pay_terms, []), brand: t.l_brand,
+      dateFrom: t.l_date_from, dateTo: t.l_date_to, description: t.l_description, loading: L.j(t.l_loading, []), payTerms: isDriver ? [] : L.j(t.l_pay_terms, []), brand: t.l_brand,
     });
     // пока идёт рейс, стороны должны дозвониться друг до друга; после него действует настройка «скрыть телефон»
     const ph = (phone, settings, company) => (t.status === 'active' ? phone : L.phoneFor(viewer, { phone, settings, company_id: company }));
@@ -771,8 +772,8 @@ export default function dealRoutes(app) {
   app.get('/api/track/:token', (req, res) => {
     const t = withTerms(q1(`${TRIP_SQL} WHERE t.track_token = ?`, String(req.params.token)));
     // ссылка действует, пока идёт рейс, и ещё двое суток после него
-    // сорванный рейс получателю не показываем: машина к нему не едет
-    if (!t || t.status === 'failed' || (t.finished_at && Date.now() - Date.parse(t.finished_at) > TRACK_LINK_HOURS * 3600_000)) throw bad('not_found', 'Ссылка недействительна', 404);
+    // сорванный и отменённый рейс получателю не показываем: машина к нему не едет
+    if (!t || t.status === 'failed' || t.status === 'cancelled' || (t.finished_at && Date.now() - Date.parse(t.finished_at) > TRACK_LINK_HOURS * 3600_000)) throw bad('not_found', 'Ссылка недействительна', 404);
     const out = tripOut(t, null, true, 'public');
     // что именно и сколько везёт машина, по ссылке не видно: утёкшая ссылка не должна быть наводкой
     Object.assign(out, { cargoType: null, weight: null, volume: null });

@@ -1,0 +1,125 @@
+// Находки проверки «ролями» 05.12.2026: каждая проверка — дыра или тупик, найденный агентами в роли пользователей.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'jolda-test-qa-roles-'));
+process.env.DEMO_MODE = '1';
+delete process.env.OSRM_URL;
+delete process.env.FCM_SERVICE_ACCOUNT;
+const { createApp } = await import('../server/index.js');
+const L = await import('../server/lib.js');
+const { q1, run } = await import('../server/db.js');
+
+let server;
+let base;
+before(async () => {
+  server = createApp().listen(0);
+  await new Promise((r) => server.once('listening', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(() => server.close());
+
+function client() {
+  let cookie = '';
+  const call = async (method, url, body) => {
+    const res = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const set = res.headers.get('set-cookie');
+    if (set) cookie = set.split(';')[0];
+    return { status: res.status, data: await res.json().catch(() => null) };
+  };
+  const ok = async (method, url, body) => {
+    const r = await call(method, url, body);
+    assert.ok(r.status < 300, `${method} ${url} → ${r.status} ${JSON.stringify(r.data)}`);
+    return r.data;
+  };
+  return { call, get: (u) => ok('GET', u), post: (u, b = {}) => ok('POST', u, b), put: (u, b = {}) => ok('PUT', u, b), patch: (u, b = {}) => ok('PATCH', u, b) };
+}
+let n = 0;
+async function signIn(reg, phone = `+7707555${String(++n).padStart(4, '0')}`) {
+  const c = client();
+  const { devCode } = await c.post('/api/auth/request-code', { phone });
+  const v = await c.post('/api/auth/verify', { phone, code: devCode });
+  c.me = v.registered ? v : await c.post('/api/auth/register', { regToken: v.regToken, accept: true, ...reg });
+  c.phone = phone;
+  return c;
+}
+const day = (k) => new Date(Date.now() + k * 86400_000).toISOString().slice(0, 10);
+const customerOf = (name = 'Груз Плюс') => signIn({ name: 'Заказчик Тестов', companyName: name, companyForm: 'ТОО', role: 'customer' });
+const carrierOf = (name = 'Жол Жүк') => signIn({ name: 'Перевозчик Тестов', companyName: name, companyForm: 'ИП', role: 'carrier' });
+async function tripBetween(customer, carrier, extra = {}) {
+  const { id } = await customer.post('/api/listings', { kind: 'cargo', points: ['almaty', 'taldykorgan'], bodyType: 'tent', cargoType: 'food', weight: 10, dateFrom: day(0), dateTo: day(2), rate: 200000, currency: 'KZT', ...extra });
+  const r = await carrier.post(`/api/listings/${id}/responses`, { message: 'Возьму', currency: 'KZT' });
+  const { tripId } = await customer.post(`/api/responses/${r.id}/accept`);
+  return { listingId: id, tripId };
+}
+async function teamDriver(owner) {
+  const phone = `+7707555${String(++n).padStart(4, '0')}`;
+  await owner.post('/api/team/invite', { phone, role: 'driver' });
+  return signIn({ name: 'Водитель Команды', joinInvite: true }, phone);
+}
+
+test('защита: похожие буквы другого алфавита не обходят запрет «Ovi», «модератор», «admin»', async () => {
+  for (const name of ['Оvі Модеpатор', 'Ovі Admіn', 'Оvі Сupport', 'Поддеpжка', 'Ѕupport Team', 'оfficial']) assert.equal(L.nameOk(name), false, name);
+  // обычные имена и названия по-прежнему проходят, китайские скобки и точка тоже
+  for (const name of ['Petrovich Trans', 'Novikov', 'Новиков', 'Кови Логистик', 'Нұрлан Әбдіғали', '天山物流（乌鲁木齐）', '阿里·木拉提', 'Mercedes Trans']) assert.ok(L.nameOk(name), name);
+});
+
+test('защита: водитель из команды не получает телефоны чужих компаний, ссылку водителя, условия оплаты и приглашения', async () => {
+  const customer = await customerOf('Чужой Заказчик');
+  const owner = await carrierOf('Свой Парк');
+  const driver = await teamDriver(owner);
+  const { tripId } = await tripBetween(customer, owner);
+  await owner.post(`/api/trips/${tripId}/assign`, { brand: 'Volvo FH', plate: '123 ABC 02', driverUserId: driver.me.user.id });
+
+  // карточка чужой компании открывается, но без телефонов сотрудников; своя — с телефонами
+  const foreign = await driver.get(`/api/companies/${customer.me.company.id}`);
+  assert.ok(foreign.contacts.length > 0 && foreign.contacts.every((c) => c.phone === null), JSON.stringify(foreign.contacts));
+  assert.ok((await owner.get(`/api/companies/${customer.me.company.id}`)).contacts.some((c) => c.phone), 'владелец перевозчика — партнёр по рейсу, ему телефоны видны');
+  assert.ok((await driver.get(`/api/companies/${owner.me.company.id}`)).contacts.some((c) => c.phone));
+
+  const t = await driver.get(`/api/trips/${tripId}`);
+  assert.equal(t.driverToken, undefined, 'ссылка водителя ведёт рейс без входа — водителю из команды она не отдаётся');
+  assert.equal(t.price, null);
+  assert.deepEqual(t.payTerms, []);
+  assert.ok((await owner.get(`/api/trips/${tripId}`)).driverToken, 'владельцу ссылка нужна, чтобы отправить водителю без приложения');
+
+  await owner.post('/api/balance/topup', { amount: 20000 });
+  await owner.post('/api/plan/buy');
+  await owner.post('/api/team/invite', { phone: '+77075559999', name: 'Новый Менеджер' });
+  assert.deepEqual((await driver.get('/api/team')).invites, []);
+  assert.equal((await owner.get('/api/team')).invites.length, 1);
+  assert.equal((await driver.get('/api/me')).company.balance, 0);
+});
+
+test('защита: отменённый рейс по ссылке получателя не открывается', async () => {
+  const customer = await customerOf('Отмена Груз');
+  const carrier = await carrierOf('Отмена Транс');
+  const { tripId } = await tripBetween(customer, carrier);
+  const { trackToken } = await customer.get(`/api/trips/${tripId}`);
+  assert.equal((await client().call('GET', `/api/track/${trackToken}`)).status, 200);
+  await customer.post(`/api/trips/${tripId}/cancel`, { reason: 'Передумали везти' });
+  assert.equal((await customer.get(`/api/trips/${tripId}`)).status, 'cancelled');
+  assert.equal((await client().call('GET', `/api/track/${trackToken}`)).status, 404);
+});
+
+test('защита: гостю не отдаются счётчики площадки и пороги защиты от сбора базы', async () => {
+  const guest = await client().get('/api/meta');
+  assert.deepEqual(Object.keys(guest.stats), ['shippers']);
+  assert.deepEqual(Object.keys(guest.limits).sort(), ['activeFree', 'activePro', 'boostsPro']);
+  const c = await customerOf('Счётчики');
+  assert.ok('cargo' in (await c.get('/api/meta')).stats);
+});
+
+test('защита: карточка услуги не берёт номер, скрытый в настройках', async () => {
+  const broker = await signIn({ name: 'Брокер Скрытый', companyName: 'Таможня Плюс', companyForm: 'ТОО', role: 'broker' });
+  await broker.patch('/api/me', { settings: { showPhone: false } });
+  const card = { category: 'broker', title: 'Растаможка в Хоргосе', cities: ['almaty'], description: 'Оформим за день' };
+  const r = await broker.call('POST', '/api/services', card);
+  assert.equal(r.status, 400, JSON.stringify(r.data));
+  assert.match(r.data.error.message || r.data.message || JSON.stringify(r.data), /телефон/i);
+  await broker.post('/api/services', { ...card, phone: '+77015550000' });
+  assert.equal((await broker.get('/api/services/mine')).items[0].phone, '+77015550000');
+});

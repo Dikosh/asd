@@ -43,8 +43,10 @@ export default function companyRoutes(app) {
     // контакты сотрудников — в пределах суточного счёта (server/contacts.js); своя компания и партнёры по сделкам — всегда
     const mine = c.id === req.user.company_id;
     if (!mine && !req.user.is_admin) L.rateLimit('card:' + req.user.id, 90, 60_000, 'Слишком много запросов, подождите минуту');
-    const contact = mine || !!q1('SELECT 1 FROM trips WHERE (customer_company = :a AND carrier_company = :b) OR (customer_company = :b AND carrier_company = :a) LIMIT 1', { a: req.user.company_id, b: c.id })
-      || contactAllowed(req.user, `c:${c.id}`);
+    // водителю из команды контакты чужих компаний не нужны: со сторонами рейса он говорит по телефонам из самого рейса
+    const driver = req.user.company_role === 'driver';
+    const contact = mine || !driver && !!q1('SELECT 1 FROM trips WHERE (customer_company = :a AND carrier_company = :b) OR (customer_company = :b AND carrier_company = :a) LIMIT 1', { a: req.user.company_id, b: c.id })
+      || !driver && contactAllowed(req.user, `c:${c.id}`);
     res.json({
       ...L.companyOut(c),
       contactLimit: !contact,

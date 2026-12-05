@@ -2231,4 +2231,5 @@ export const EN: Record<string, string> = {
   "Гуманитарный груз": "Humanitarian aid",
   "Посылки и почта": "Parcels and mail",
   "Начните печатать": "Start typing",
+  "Укажите телефон для карточки — его увидят заказчики в каталоге": "Enter a phone number for the card — customers will see it in the catalog",
 };

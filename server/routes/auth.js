@@ -89,14 +89,15 @@ const inviteFor = (phone) =>
   );
 
 export default function authRoutes(app) {
-  app.get('/api/meta', (_req, res) => {
+  app.get('/api/meta', (req, res) => {
     const active = (kind) =>
       q1(`SELECT COUNT(*) AS n FROM listings l JOIN companies c ON c.id = l.company_id WHERE l.kind = ? AND l.status = 'active' AND l.date_to >= ? AND c.banned = 0 AND NOT ${L.HIDDEN_CO('c.id')}`, kind, L.today()).n;
     res.json({
       demo: L.DEMO,
       flags: L.FLAGS,
       plan: L.PLAN,
-      limits: L.LIMITS,
+      // пороги защиты от сбора базы (контакты в сутки, объявлений в час) наружу не отдаём — только то, что видно в тарифе
+      limits: { activeFree: L.LIMITS.activeFree, activePro: L.LIMITS.activePro, boostsPro: L.LIMITS.boostsPro },
       places: CITIES.length,
       roles: L.ROLES,
       body: L.BODY,
@@ -114,7 +115,8 @@ export default function authRoutes(app) {
       // какими путями можно получить код входа: SMS (в демо код показывается на экране), бот в Telegram (его имя) и WhatsApp
       login: { sms: L.DEMO || !!process.env.SMS_WEBHOOK_URL, telegram: tgBot(), whatsapp: waOn() },
       support: { phone: process.env.SUPPORT_PHONE || '', telegram: process.env.TELEGRAM_URL || '', hours: process.env.SUPPORT_HOURS || '' },
-      stats: {
+      // счётчики площадки — только вошедшим (гостю и на главной их не показываем); пункт меню «Заказчики» нужен всем
+      stats: !req.user ? { shippers: q1('SELECT COUNT(*) AS n FROM shippers WHERE visible = 1').n } : {
         cargo: active('cargo'),
         truck: active('truck'),
         relocation: active('relocation'),

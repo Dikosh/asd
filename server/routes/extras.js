@@ -94,7 +94,7 @@ export default function extraRoutes(app) {
       // у водителей команды — оценка по отзывам заказчиков
       }).map((m) => ({ ...m, me: !!m.me, driver: m.companyRole === 'driver' ? L.driverRating(m.phone) : undefined })),
       // есть ли у приглашённого аккаунт, список не сообщает: иначе приглашениями можно проверять чужую клиентскую базу
-      invites: q('SELECT id, phone, name, role, created_at AS createdAt FROM invites WHERE company_id = ? ORDER BY id DESC', req.user.company_id),
+      invites: req.user.company_role === 'driver' ? [] : q('SELECT id, phone, name, role, created_at AS createdAt FROM invites WHERE company_id = ? ORDER BY id DESC', req.user.company_id),
       // приглашение в другую компанию, адресованное мне
       myInvite: q1('SELECT i.id, i.role, c.name AS companyName, c.form AS companyForm FROM invites i JOIN companies c ON c.id = i.company_id WHERE i.phone = ?', req.user.phone) || null,
     });

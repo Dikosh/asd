@@ -68,7 +68,10 @@ export default function serviceRoutes(app) {
     L.requireActiveCompany(req.user);
     const b = parse(serviceSchema, req.body);
     if (q1('SELECT COUNT(*) AS n FROM services WHERE company_id = ? AND removed = 0', req.user.company_id).n >= 5) throw bad('limit', 'Не больше 5 карточек услуг у одной компании', 429);
-    const phone = b.phone ? L.normPhone(b.phone) : q1('SELECT phone FROM users WHERE id = ?', req.user.id).phone;
+    // номер карточки видят все в каталоге; свой номер подставляем, только если человек не скрыл его в настройках
+    const me = q1('SELECT phone, settings FROM users WHERE id = ?', req.user.id);
+    const phone = b.phone ? L.normPhone(b.phone) : L.j(me.settings, {}).showPhone !== false ? me.phone : '';
+    if (!phone) throw L.bad('validation', 'Укажите телефон для карточки — его увидят заказчики в каталоге', 400);
     const id = insert('INSERT INTO services(company_id, user_id, category, title, cities, all_country, description, phone) VALUES(?, ?, ?, ?, ?, ?, ?, ?)',
       req.user.company_id, req.user.id, b.category, b.title, JSON.stringify([...new Set(b.cities)]), b.allCountry ? 1 : 0, b.description, phone);
     res.json({ id });

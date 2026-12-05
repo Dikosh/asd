@@ -75,13 +75,15 @@ test('защита: без входа API закрыт, демо-данные н
   assert.equal((await anon.call('GET', '/api/listings?kind=cargo')).status, 401);
   assert.equal(await anon.get('/api/me'), null);
   const meta = await anon.get('/api/meta');
-  assert.ok(meta.places > 70 && meta.stats.cargo > 20);
+  // счётчики площадки гостю не отдаются (проверка ролями 05.12.2026) — только число карточек заказчиков для меню
+  assert.ok(meta.places > 70 && !('cargo' in meta.stats) && 'shippers' in meta.stats);
   const places = await anon.get('/api/places');
   assert.equal(places.length, meta.places);
   assert.equal(places.find((p) => p[0] === 'astana')[1], 'Астана');
   const demo = client();
   const me = await demo.post('/api/auth/demo', { role: 'carrier' });
   assert.equal(me.user.role, 'carrier');
+  assert.ok((await demo.get('/api/meta')).stats.cargo > 20);
   assert.equal(me.company.binValid, true);
   const rec = await demo.get('/api/recommendations');
   assert.equal(rec[0].kind, 'cargo');
