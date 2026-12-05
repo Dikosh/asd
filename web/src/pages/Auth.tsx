@@ -165,14 +165,9 @@ export default function AuthPage() {
           <LangSwitch />
         </div>
         <h1>{t('Грузы и транспорт находят друг друга')}</h1>
-        <p className="lead">{t('Биржа грузоперевозок Казахстана и СНГ: размещайте объявления, откликайтесь, договаривайтесь в чате и ведите рейс с GPS.')}</p>
+        <p className="lead">{t('Биржа грузоперевозок: Казахстан и международные перевозки. Размещайте объявления, откликайтесь, договаривайтесь в чате и ведите рейс с GPS.')}</p>
       </section>
       <section className="auth-more">
-        <div className="auth-stats">
-          <div><b>{num(meta.stats.cargo)}</b><span>{t('грузов сейчас')}</span></div>
-          <div><b>{num(meta.stats.truck)}</b><span>{t('машин свободно')}</span></div>
-          <div><b>{num(meta.stats.companies)}</b><span>{t('компаний')}</span></div>
-        </div>
         <ul className="features">
           {features.map((f) => (
             <li key={f.title}>

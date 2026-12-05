@@ -634,6 +634,11 @@ export function meOut(user) {
         `SELECT COUNT(*) AS n FROM responses r JOIN listings l ON l.id = r.listing_id WHERE l.company_id = ? AND r.status = 'sent'`,
         user.company_id,
       ).n,
+      // активные объявления компании — плитка «Мои объявления» на главной
+      listings: user.company_role === 'driver' ? 0 : q1(
+        `SELECT COUNT(*) AS n FROM listings WHERE company_id = ? AND status = 'active'`,
+        user.company_id,
+      ).n,
       // водителю из команды — только рейсы, на которые его назначили
       trips: user.company_role === 'driver'
         ? q1(`SELECT COUNT(*) AS n FROM trips WHERE status = 'active' AND driver_user = ?`, user.id).n

@@ -68,7 +68,7 @@ export function Team() {
           <p className="muted small">{t('Номер — тот, с которым человек входит на платформу. Если он уже зарегистрирован, приглашение придёт ему в уведомления.')}</p>
           <Field label={t('Имя (необязательно)')}><input value={invite.name} onChange={(e) => setInvite({ ...invite, name: e.target.value })} /></Field>
           <Field label={t('Кто это')} hint={invite.role === 'driver' ? t('Водитель видит только рейсы компании: включает GPS и отмечает этапы. Цены, чаты, баланс и объявления ему недоступны.') : t('Сотрудник размещает объявления, откликается, ведёт чаты и рейсы от имени компании. Баланс, тариф, документы и команда — только у владельца.')}>
-            <Select value={invite.role} onChange={(v) => setInvite({ ...invite, role: v })} options={[{ value: 'manager', label: t('Сотрудник: логист, менеджер, диспетчер') }, { value: 'driver', label: t('Водитель') }]} />
+            <Select value={invite.role} onChange={(v) => setInvite({ ...invite, role: v })} options={[{ value: 'manager', label: t('Сотрудник: логист, менеджер') }, { value: 'driver', label: t('Водитель') }]} />
           </Field>
           <div className="row end">
             <button className="btn ghost" onClick={() => setInvite(null)}>{t('Отмена')}</button>

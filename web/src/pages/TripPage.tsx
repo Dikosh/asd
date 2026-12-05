@@ -5,7 +5,7 @@ import {
   ArrowLeft, Camera, Check, Clock, Copy, FileText, MapPin, MessageSquare, Navigation, Paperclip, Phone, Play, RefreshCw, Search, Share2, Smartphone, Square, TriangleAlert, Truck, User, WifiOff,
 } from 'lucide-react';
 import { api, BODY_L, CARGO_L, deviceKind, FILE_KIND_L, fmtDates, fmtStamp, fmtWhen, LOADING_L, money, num, opts, prepareUpload, stageLabel, t, Trip, useApp, useEvent, useLoad, waLink } from '../core';
-import { Empty, Field, Loading, Logo, MapMarker, MapRoute, MapView, Modal, Select, Stars } from '../ui';
+import { Empty, Field, Loading, Logo, MapMarker, MapRoute, MapView, Modal, Select, StarPick, Stars } from '../ui';
 import { ContactButtons, RouteTitle } from '../listing';
 import { ReviewForm, ReviewsModal, ScoreChip } from '../reviews';
 
@@ -510,7 +510,7 @@ export default function TripPage() {
           {active && carrier && !trip.confirmed && !search?.tripActive && (
             <div className="card stack-s assign-card">
               <b><Truck size={16} /> {t('Подтвердите рейс')}</b>
-              <p className="muted small">{isDriver ? t('Перевозчик ещё не подтвердил рейс. Обратитесь к диспетчеру.') : t('Укажите машину и водителя. Пока рейс не подтверждён, заказчик ждёт, а этапы отмечать нельзя.')}</p>
+              <p className="muted small">{isDriver ? t('Перевозчик ещё не подтвердил рейс. Обратитесь в свою компанию.') : t('Укажите машину и водителя. Пока рейс не подтверждён, заказчик ждёт, а этапы отмечать нельзя.')}</p>
               {!isDriver && <button className="btn primary block big" onClick={() => setAssign(true)}><Check size={18} /> {t('Указать машину и водителя')}</button>}
               {/* своих машин нет — машину ищут на площадке, найденная сама попадёт в рейс */}
               {!isDriver && search?.canStart && (
@@ -608,13 +608,11 @@ export default function TripPage() {
           {!active && !trip.reviewed && !isDriver && trip.canReview !== false && (
             <div className="card stack-s highlight">
               <b>{t('Оцените работу компании «{name}»', { name: other.name })}</b>
-              <p className="muted small">
-                {trip.status === 'completed' ? t('Оставьте отзыв в течение трёх дней — потом без него нельзя будет размещать объявления и откликаться.') : t('Рейс не состоялся — расскажите, что произошло. Это поможет другим участникам.')}
-                {' '}{t('Партнёр увидит ваш отзыв после того, как оставит свой, или через 7 дней.')}
-              </p>
-              <div className="center"><Stars value={rating} onChange={setRating} size={32} /></div>
-              <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder={t('Что понравилось или не понравилось?')} maxLength={1000} />
+              {trip.status !== 'completed' && <p className="muted small">{t('Рейс не состоялся — расскажите, что произошло. Это поможет другим участникам.')}</p>}
+              <StarPick value={rating} onChange={setRating} />
+              <textarea rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder={t('Комментарий — по желанию')} maxLength={1000} />
               <button className="btn primary block" disabled={!rating} onClick={() => post('review', { rating, text }, t('Спасибо за отзыв!'))}>{t('Отправить отзыв')}</button>
+              <p className="muted small">{t('Партнёр увидит ваш отзыв после того, как оставит свой, или через 7 дней.')}</p>
             </div>
           )}
           {!active && trip.canRateDriver && !trip.driverReviewed && trip.driver?.name && (
@@ -745,7 +743,7 @@ export function DrivePage() {
     <div className="public drive">
       <header className="row between"><Logo />{trip && <span className="muted small">{t('Рейс для водителя')}</span>}</header>
       {loading ? <Loading /> : !trip ? (
-        <div className="card"><Empty title={t('Ссылка недействительна')} text={t('Попросите диспетчера прислать новую ссылку.')} /></div>
+        <div className="card"><Empty title={t('Ссылка недействительна')} text={t('Попросите перевозчика прислать новую ссылку.')} /></div>
       ) : (
         <div className="stack">
           <div className="card">
@@ -762,7 +760,7 @@ export function DrivePage() {
           </div>
 
           {trip.status === 'active' && !trip.confirmed ? (
-            <div className="card"><Empty title={t('Рейс ещё не подтверждён')} text={t('Диспетчер перевозчика должен указать машину и водителя. Обновите страницу чуть позже.')} /></div>
+            <div className="card"><Empty title={t('Рейс ещё не подтверждён')} text={t('Перевозчик должен указать машину и водителя. Обновите страницу чуть позже.')} /></div>
           ) : trip.status === 'active' ? (
             <div className="card stack-s">
               {!trip.shareGps ? (

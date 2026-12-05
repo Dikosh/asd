@@ -335,6 +335,16 @@ export function Stars({ value, onChange, size = 18 }: { value: number; onChange?
   );
 }
 
+/** Выбор оценки для отзыва: крупные звёзды и слово под ними — сразу видно, что значит выбранная оценка. */
+export function StarPick({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  return (
+    <div className="star-pick">
+      <Stars value={value} onChange={onChange} size={34} />
+      <span className={value ? '' : 'muted'}>{[t('Нажмите на звезду'), t('Плохо'), t('Так себе'), t('Нормально'), t('Хорошо'), t('Отлично')][value] ?? ''}</span>
+    </div>
+  );
+}
+
 /** Окно с обязательным текстом: причина отказа, блокировки, ответ на обращение. */
 export function ReasonModal({ title, hint, label, min = 5, confirm, danger, onSubmit, onClose }: {
   title: string; hint?: string; label: string; min?: number; confirm: string; danger?: boolean; onSubmit: (text: string) => void | Promise<unknown>; onClose: () => void;

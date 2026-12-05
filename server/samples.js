@@ -13,7 +13,7 @@ export const SAMPLE_MARK = 'ПРИМЕР — образец, не настоящ
 // [номер-метка, имя, компания, форма, роль, город, о компании]; номер-метка — не телефон: войти под ним нельзя
 const PEOPLE = [
   ['sample-1', 'Пример: менеджер', 'Пример — заказчик', 'ТОО', 'customer', 'almaty', 'Так выглядит карточка заказчика: кто он, какие грузы возит, проверен ли модератором.'],
-  ['sample-2', 'Пример: диспетчер', 'Пример — перевозчик', 'ИП', 'carrier', 'astana', 'Так выглядит карточка перевозчика: парк, направления, отзывы после рейсов.'],
+  ['sample-2', 'Пример: владелец', 'Пример — перевозчик', 'ИП', 'carrier', 'astana', 'Так выглядит карточка перевозчика: парк, направления, отзывы после рейсов.'],
   ['sample-3', 'Пример: логист', 'Пример — логист', 'ТОО', 'logist', 'karaganda', 'Так выглядит карточка логиста или экспедитора.'],
   ['sample-4', 'Пример: брокер', 'Пример — таможенный брокер', 'ТОО', 'broker', 'almaty', 'Так выглядит карточка таможенного брокера.'],
   ['sample-5', 'Пример: водитель', 'Пример — водитель', 'ИП', 'driver', 'shymkent', 'Так выглядит карточка водителя.'],
@@ -35,7 +35,7 @@ const LISTINGS = [
 const JOBS = [
   ['sample-2', 'vacancy', 'Водитель категории CE на межгород', 'astana', 'Тягач с тентованным полуприцепом', 'CE', 3, 'от 500 000 ₸', 'Рейсы по Казахстану, оплата за рейс.'],
   ['sample-3', 'vacancy', 'Логист по междугородним перевозкам', 'karaganda', '', '', 1, 'от 350 000 ₸', 'Поиск машин и грузов, сопровождение рейсов.'],
-  ['sample-5', 'resume', 'Водитель CE, рефрижератор', 'shymkent', 'Рефрижератор', 'CE', 8, 'от 600 000 ₸', 'Опыт по СНГ, есть ЕСУТД.'],
+  ['sample-5', 'resume', 'Водитель CE, рефрижератор', 'shymkent', 'Рефрижератор', 'CE', 8, 'от 600 000 ₸', 'Опыт международных рейсов, есть ЕСУТД.'],
   ['sample-5', 'resume', 'Водитель категории C, фургон', 'shymkent', 'Фургон', 'C', 4, 'по договорённости', 'Город и область.'],
 ];
 // [чей, вид услуги, название, города, вся страна, описание]
@@ -51,7 +51,10 @@ const desc = (text) => `${SAMPLE_MARK}\n${text}`;
 /** Пользователь образца с его компанией: создаётся один раз. */
 function person([phone, name, company, form, role, city, about]) {
   const u = q1('SELECT u.* FROM users u JOIN companies c ON c.id = u.company_id WHERE u.phone = ? AND c.is_sample = 1', phone);
-  if (u) return u;
+  if (u) {
+    if (u.name !== name) run('UPDATE users SET name = ? WHERE id = ?', name, u.id); // имя образца поменяли в списке
+    return u;
+  }
   if (q1('SELECT 1 FROM users WHERE phone = ?', phone)) return null; // метка занята чем-то другим — не трогаем
   const companyId = insert('INSERT INTO companies(name, form, kind, about, city_id, is_sample) VALUES(?, ?, ?, ?, ?, 1)', company, form, role, about, city);
   const id = insert(`INSERT INTO users(name, phone, email, role, company_id, settings) VALUES(?, ?, '', ?, ?, '{"showPhone":false}')`, name, phone, role, companyId);

@@ -1,21 +1,33 @@
 // Главная: информация о платформе, активный рейс и рекомендации по роли.
 import { Link } from 'react-router-dom';
-import { ArrowRight, BadgeCheck, Briefcase, Building2, Calculator, LifeBuoy, Package, Plus, ShieldAlert, TrendingUp, Truck, CarFront, Megaphone } from 'lucide-react';
+import { ArrowRight, Bell, Briefcase, Inbox, MessageSquare, Route as RouteIcon, Building2, Calculator, LifeBuoy, Package, Plus, ShieldAlert, TrendingUp, Truck, CarFront, Megaphone } from 'lucide-react';
 import { api, companyTitle, Listing, num, ROLE_L, t, Trip, useApp, useEvent, useLoad } from '../core';
 import { Empty, Loading } from '../ui';
 import { ListingCard } from '../listing';
 import { TripSummary } from './TripPage';
 
 export default function HomePage() {
-  const { me, meta } = useApp();
+  const { me } = useApp();
   const trips = useLoad(() => api<Trip[]>('/trips'));
   const teamDriver = me!.user.companyRole === 'driver';
-  // водителю из команды рекомендации грузов не нужны: откликаются владелец и диспетчеры
+  // водителю из команды рекомендации грузов не нужны: откликаются владелец и сотрудники
   const rec = useLoad(() => (teamDriver ? Promise.resolve([]) : api<{ kind: 'cargo' | 'truck'; items: (Listing & { matchFor?: number })[] }[]>('/recommendations')), [teamDriver]);
   useEvent('trip position', () => { trips.reload(); });
   const active = trips.data?.find((x) => x.status === 'active');
   const role = me!.user.role;
   const c = me!.company;
+  const n = me!.counters;
+  const tiles = teamDriver
+    ? [
+        { to: '/cabinet/trips', n: n.trips, icon: <RouteIcon size={18} />, label: t('Рейсы в работе') },
+        { to: '/notifications', n: n.notifications, icon: <Bell size={18} />, label: t('Уведомления') },
+      ]
+    : [
+        { to: '/cabinet/responses', n: n.responses, icon: <Inbox size={18} />, label: t('Новые отклики') },
+        { to: '/cabinet/messages', n: n.unread, icon: <MessageSquare size={18} />, label: t('Новые сообщения') },
+        { to: '/cabinet/trips', n: n.trips, icon: <RouteIcon size={18} />, label: t('Рейсы в работе') },
+        { to: `/my/${role === 'carrier' || role === 'driver' ? 'truck' : 'cargo'}`, n: n.listings ?? 0, icon: <Package size={18} />, label: t('Мои объявления') },
+      ];
 
   return (
     <div className="stack">
@@ -23,7 +35,7 @@ export default function HomePage() {
         <div>
           <div className="muted-on-blue">{t(ROLE_L[role])} · {companyTitle(c)}</div>
           <h1>{t('Здравствуйте, {name}!', { name: me!.user.name.split(' ')[0] })}</h1>
-          <p>{t('Ovi — биржа грузов и транспорта: заказчики, перевозчики, логисты и экспедиторы находят друг друга, договариваются в чате, а рейс виден на карте.')}</p>
+          <p>{t('Ovi — биржа грузов и транспорта. Все участники перевозок здесь: заказчики, перевозчики, логисты, экспедиторы и таможенные брокеры. Договаривайтесь в чате, а рейс видно на карте.')}</p>
           <div className="row wrap">
             {role === 'driver' && teamDriver ? (
               <>
@@ -54,11 +66,13 @@ export default function HomePage() {
             )}
           </div>
         </div>
+        {/* личные дела вместо общих цифр площадки: что ждёт ответа и что в работе, нажатие ведёт туда */}
         <div className="hero-stats">
-          <div><Package size={18} /><b>{num(meta.stats.cargo)}</b><span>{t('грузов сейчас')}</span></div>
-          <div><Truck size={18} /><b>{num(meta.stats.truck)}</b><span>{t('машин свободно')}</span></div>
-          <div><BadgeCheck size={18} /><b>{num(meta.stats.companies)}</b><span>{t('компаний')}</span></div>
-          <div><ArrowRight size={18} /><b>{num(meta.stats.trips)}</b><span>{t('рейсов завершено')}</span></div>
+          {tiles.map((x) => (
+            <Link key={x.to} to={x.to} className={x.n > 0 ? 'on' : ''}>
+              {x.icon}<b>{num(x.n)}</b><span>{x.label}</span>
+            </Link>
+          ))}
         </div>
       </section>
 
@@ -82,7 +96,7 @@ export default function HomePage() {
           <TripSummary trip={active} />
         ) : (
           <div className="card">
-            <Empty icon={<Truck size={26} />} title={t('Активных рейсов нет')} text={teamDriver ? t('Рейс появится здесь, когда диспетчер назначит вас водителем.') : t('Рейс появится, когда отклик будет принят.')}>
+            <Empty icon={<Truck size={26} />} title={t('Активных рейсов нет')} text={teamDriver ? t('Рейс появится здесь, когда компания назначит вас водителем.') : t('Рейс появится, когда отклик будет принят.')}>
               <Link to="/cabinet/trips" className="btn soft">{t('Открыть рейсы')}</Link>
             </Empty>
           </div>

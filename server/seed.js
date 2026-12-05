@@ -79,7 +79,7 @@ export function seed() {
     COMPANIES.forEach(([name, form, kind, city, person, phone, verified], i) => {
       const cid = insert('INSERT INTO companies(name, form, kind, bin, city_id, verified, balance, about) VALUES(?, ?, ?, ?, ?, ?, ?, ?)',
         name, form, kind, makeBin(i + 1), city, verified, i >= 1 && i <= 5 ? 5000 : 0,
-        kind === 'broker' ? 'Таможенное оформление, декларирование, сертификация, СВХ.' : kind === 'carrier' ? 'Собственный парк, работаем по Казахстану и СНГ.' : '');
+        kind === 'broker' ? 'Таможенное оформление, декларирование, сертификация, СВХ.' : kind === 'carrier' ? 'Собственный парк, работаем по Казахстану и международным направлениям.' : '');
       comp[name] = cid;
       user[name] = insert('INSERT INTO users(name, phone, email, role, company_id, is_admin, is_demo, accepted_terms) VALUES(?, ?, ?, ?, ?, ?, 1, ?)',
         person, phone, `demo${i}@jolda.local`, kind, cid, i === 0 ? 1 : 0, ago(500));
@@ -174,7 +174,7 @@ export function seed() {
     history('СтройМаркет KZ', 'Быстрый Груз 24', ['shymkent', 'almaty'], 2, 5, 520);
     history('Каспий Металл', 'Быстрый Груз 24', ['aktau', 'atyrau'], 1, 4, 760);
     run(`INSERT INTO blacklist(company_id, author_user, author_company, reason, review) VALUES
-      (?, ?, ?, 'Срыв сроков и отказ от связи', 'Груз шёл на трое суток дольше, диспетчер не отвечал. Работать не советуем.'),
+      (?, ?, ?, 'Срыв сроков и отказ от связи', 'Груз шёл на трое суток дольше, перевозчик не отвечал. Работать не советуем.'),
       (?, ?, ?, 'Невозврат предоплаты', 'Взяли предоплату 30%, машину на погрузку не подали.')`,
       comp['Быстрый Груз 24'], user['Алатау Агро'], comp['Алатау Агро'], comp['Быстрый Груз 24'], user['Каспий Металл'], comp['Каспий Металл']);
 
@@ -239,7 +239,7 @@ export function seed() {
     run(`INSERT INTO news(title, body, title_kz, body_kz, title_en, body_en, created_at) VALUES
       ('Подписки на грузы и push-уведомления', 'Сохраните поиск и включите колокольчик — платформа сама сообщит о новом подходящем грузе или машине, даже если она закрыта.', 'Жүктерге жазылу және push-хабарламалар', 'Іздеуді сақтап, қоңырауды қосыңыз — платформа жабық тұрса да, жаңа сәйкес жүк немесе көлік туралы өзі хабарлайды.', 'Load alerts and push notifications', 'Save a search and switch on the bell — the platform will tell you about a new matching load or truck even when it is closed.', ?),
       ('Калькуляторы: расстояние, стоимость рейса, нагрузка на оси', 'В разделе «Инструменты» появились три калькулятора и курсы Национального банка.', 'Калькуляторлар: қашықтық, рейс құны, осьтік жүктеме', '«Құралдар» бөлімінде үш калькулятор және Ұлттық банк бағамдары пайда болды.', 'Calculators: distance, trip cost, axle load', 'The Tools section now has three calculators and National Bank exchange rates.', ?),
-      ('Команда: несколько сотрудников в одной компании', 'Владелец компании может пригласить логистов и водителей по номеру телефона — у каждого будет свой вход.', 'Команда: бір компанияда бірнеше қызметкер', 'Компания иесі логистер мен жүргізушілерді телефон нөмірі арқылы шақыра алады — әрқайсысының өз кіруі болады.', 'Teams: several people in one company', 'A company owner can invite dispatchers and drivers by phone number — each gets their own sign-in.', ?)`,
+      ('Команда: несколько сотрудников в одной компании', 'Владелец компании может пригласить логистов и водителей по номеру телефона — у каждого будет свой вход.', 'Команда: бір компанияда бірнеше қызметкер', 'Компания иесі логистер мен жүргізушілерді телефон нөмірі арқылы шақыра алады — әрқайсысының өз кіруі болады.', 'Teams: several people in one company', 'A company owner can invite logistics coordinators and drivers by phone number — each gets their own sign-in.', ?)`,
       ago(20), ago(140), ago(300));
     run(`INSERT INTO marks(user_id, listing_id, marked, note) VALUES(?, ?, 1, 'Уточнить про термописец и время выгрузки')`, user[B], open1);
 

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Star } from 'lucide-react';
 import { api, fmtDate, t, useLoad } from './core';
-import { Empty, Loading, Modal, Stars } from './ui';
+import { Empty, Loading, Modal, StarPick, Stars } from './ui';
 
 export type Score = { rating: number | null; reviews: number } | null | undefined;
 export interface ReviewItem { rating: number; text: string; createdAt: string; author: string; authorId?: number; counted?: boolean }
@@ -58,8 +58,8 @@ export function ReviewForm({ title, hint, onSend }: { title: string; hint?: stri
     <div className="card stack-s highlight">
       <b>{title}</b>
       {hint && <p className="muted small">{hint}</p>}
-      <div className="center"><Stars value={rating} onChange={setRating} size={32} /></div>
-      <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder={t('Что понравилось или не понравилось?')} maxLength={1000} />
+      <StarPick value={rating} onChange={setRating} />
+      <textarea rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder={t('Комментарий — по желанию')} maxLength={1000} />
       <button className="btn primary block" disabled={!rating || busy} onClick={async () => { setBusy(true); await onSend(rating, text); setBusy(false); }}>{t('Отправить отзыв')}</button>
     </div>
   );

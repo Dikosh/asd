@@ -5,7 +5,7 @@ import { Bell, Bookmark, Briefcase, Building, Building2, Calculator, CarFront, M
 import './styles.css';
 import { api, AppCtx, City, claimDrafts, clearDrafts, connectEvents, Ctx, getLang, Lang, loadLang, Me, Meta, placeName, storeLang, t, Trip, useApp, useEvent } from './core';
 import { registerWorker } from './push';
-import { Loading, Logo, LangSwitch, Modal, Stars } from './ui';
+import { Loading, Logo, LangSwitch, Modal, StarPick } from './ui';
 import AuthPage from './pages/Auth';
 import HomePage from './pages/Home';
 import MyListings, { ListingForm } from './pages/MyListings';
@@ -39,13 +39,10 @@ function ReviewGate() {
   if (!p || loc.pathname.startsWith(`/trip/${p.tripId}`) || loc.pathname.startsWith('/d/') || loc.pathname.startsWith('/t/')) return null;
   const canDefer = Date.now() - Date.parse(p.finishedAt) < REVIEW_GRACE_MS;
   return (
-    <Modal title={t('Оцените завершённый рейс')} onClose={canDefer ? () => setLater((x) => [...x, p.tripId]) : undefined}>
-      <p>
-        {t('Рейс с компанией «{name}» завершён. Отзыв обязателен — из отзывов складывается рейтинг компаний.', { name: p.companyName })}
-        {canDefer && ` ${t('Можно отложить: без отзыва работа заблокируется через три дня после рейса.')}`}
-      </p>
-      <div className="center"><Stars value={rating} onChange={setRating} size={34} /></div>
-      <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder={t('Что понравилось или не понравилось?')} maxLength={1000} />
+    <Modal title={t('Как прошёл рейс?')} onClose={canDefer ? () => setLater((x) => [...x, p.tripId]) : undefined}>
+      <p><b>{t('Оцените компанию «{name}»', { name: p.companyName })}</b></p>
+      <StarPick value={rating} onChange={setRating} />
+      <textarea rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder={t('Комментарий — по желанию')} maxLength={1000} />
       <button
         className="btn primary block"
         disabled={!rating}
@@ -60,6 +57,7 @@ function ReviewGate() {
         {t('Отправить отзыв')}
       </button>
       {canDefer && <button className="btn ghost block" onClick={() => setLater((x) => [...x, p.tripId])}>{t('Позже')}</button>}
+      <p className="muted small center">{canDefer ? t('Можно отложить: без отзыва работа заблокируется через три дня после рейса.') : t('Без отзыва нельзя размещать объявления и откликаться.')}</p>
     </Modal>
   );
 }
