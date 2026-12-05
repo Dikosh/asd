@@ -628,6 +628,7 @@ export function listingOut(r, viewer, opts = {}) {
     loadTime: r.load_time,
     vehicleKind: r.vehicle_kind || null,
     licenses: j(r.licenses, []),
+    aiFilled: !!r.ai_filled,
     company: companyOut(r, 'c_'),
     // владелец может скрыть телефон в настройках — тогда связь только через отклик и чат
     // hasPhone — телефон есть и не скрыт: списки показывают это без самого номера

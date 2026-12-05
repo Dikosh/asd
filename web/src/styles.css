@@ -1089,3 +1089,15 @@ input[aria-invalid='true']:focus, select[aria-invalid='true']:focus, textarea[ar
 .quick-chip.more { border-color: transparent; background: none; color: var(--blue); }
 .quick-note { margin: 0; }
 @media (max-width: 900px) { .quick-chip { min-height: 40px; } }
+/* помощник ИИ: «заполнить из текста или фото» в форме и «поиск фразой» (ai.tsx) */
+.ai-open { align-self: flex-start; }
+.ai-fill { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--blue-l); }
+.ai-fill .field-label { display: inline-flex; align-items: center; gap: 6px; }
+.ai-note { display: flex; align-items: flex-start; gap: 10px; }
+.ai-note > svg { flex: none; margin-top: 2px; }
+.ai-note .stack-s { flex: 1; gap: 4px; }
+.ai-search { flex-direction: row; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; }
+.ai-search .ai-icon { flex: none; color: var(--blue); }
+.ai-search input { border: none; min-height: 40px; padding: 8px 4px; }
+.ai-search .btn { flex: none; }
+@media (max-width: 900px) { .ai-search input::placeholder { font-size: 13px; } }

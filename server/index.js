@@ -15,6 +15,7 @@ import relocationRoutes from './routes/relocation.js';
 import serviceRoutes from './routes/services.js';
 import brokerRoutes, { autoCompleteBrokerJobs } from './routes/brokers.js';
 import shipperRoutes from './routes/shippers.js';
+import aiRoutes from './ai.js';
 import surveyRoutes from './survey.js';
 import { loadRates } from './rates.js';
 import { checkHealth, reportFailure } from './health.js';
@@ -35,7 +36,7 @@ const DRIVER_READ = [
 ];
 
 // адреса загрузки файлов: только здесь тело запроса может быть большим (до 8 МБ)
-const UPLOAD_PATHS = /^\/api\/(documents|chats\/\d+\/files|trips\/\d+\/files|drive\/[^/]+\/files|admin\/shippers(\/\d+)?)$/;
+const UPLOAD_PATHS = /^\/api\/(documents|chats\/\d+\/files|trips\/\d+\/files|drive\/[^/]+\/files|admin\/shippers(\/\d+)?|ai\/listing)$/;
 
 export function createApp() {
   const app = express();
@@ -106,6 +107,7 @@ export function createApp() {
   brokerRoutes(app);
   shipperRoutes(app);
   surveyRoutes(app);
+  aiRoutes(app);
 
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'not_found', 'Нет такого метода')));
 

@@ -13,6 +13,7 @@ import { REVIEW, cancelReviewTrips, ensureReview, reviewCode } from '../review.j
 import { sendSms } from '../sms.js';
 import { tgBot, tgLink, tgSendCode } from '../telegram.js';
 import { WA_WAIT, newPick, newStart, waLang, waOn, waUrl } from '../whatsapp.js';
+import { aiOn } from '../ai.js';
 
 const PLACES_JSON = Buffer.from(JSON.stringify(CITIES.map((c) => [c.id, c.ru, c.kz, c.en, c.country, c.lat, c.lon, c.region, c.zh === c.en ? '' : c.zh])));
 const PLACES_GZ = zlib.gzipSync(PLACES_JSON);
@@ -96,6 +97,7 @@ export default function authRoutes(app) {
       demo: L.DEMO,
       flags: L.FLAGS,
       plan: L.PLAN,
+      ai: aiOn(), // помощник «заполнить из текста» и «поиск фразой»: без ключа кнопок нет
       // пороги защиты от сбора базы (контакты в сутки, объявлений в час) наружу не отдаём — только то, что видно в тарифе
       limits: { activeFree: L.LIMITS.activeFree, activePro: L.LIMITS.activePro, boostsPro: L.LIMITS.boostsPro },
       places: CITIES.length,
@@ -386,7 +388,7 @@ export default function authRoutes(app) {
   const meSchema = z.object({
     name: L.safeName(z.string().trim().min(2).max(100)).optional(),
     email: z.string().trim().email().max(120).optional(),
-    settings: z.object({ showPhone: z.boolean(), news: z.boolean(), nearCargo: z.boolean(), lang: z.enum(['ru', 'kz', 'en', 'zh']) }).partial().strict().optional(),
+    settings: z.object({ showPhone: z.boolean(), news: z.boolean(), nearCargo: z.boolean(), lang: z.enum(['ru', 'kz', 'en', 'zh']), aiConsent: z.literal(false) }).partial().strict().optional(),
   });
   app.patch('/api/me', L.auth, (req, res) => {
     const b = parse(meSchema, req.body);
@@ -394,7 +396,9 @@ export default function authRoutes(app) {
     if (b.email) run('UPDATE users SET email = ? WHERE id = ?', b.email, req.user.id);
     if (b.settings) {
       const cur = L.j(req.user.settings, {});
-      const next = { showPhone: cur.showPhone, news: cur.news, nearCargo: cur.nearCargo, lang: cur.lang, ...b.settings };
+      // согласие на помощника ставит только сам помощник (ai.js) при первом разборе; здесь его можно лишь отозвать
+      const next = { showPhone: cur.showPhone, news: cur.news, nearCargo: cur.nearCargo, lang: cur.lang, aiConsent: cur.aiConsent, ...b.settings };
+      if (next.aiConsent === false) delete next.aiConsent;
       run('UPDATE users SET settings = ? WHERE id = ?', JSON.stringify(next), req.user.id);
     }
     res.json(L.meOut(q1('SELECT * FROM users WHERE id = ?', req.user.id)));

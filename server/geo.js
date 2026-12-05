@@ -103,6 +103,42 @@ export const CITIES = (fs.existsSync(placesFile)
 ).map((c) => ({ ...c, zh: ZH[c.id] || c.en }));
 export const cityById = new Map(CITIES.map((c) => [c.id, c]));
 
+// Поиск места по названию, как его пишут люди: на любом из языков, по старому названию, с «ё» или без.
+// Нужен разбору текста ИИ: модель называет город словами, а номер места в справочнике подбирает сервер.
+const normName = (s) => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/[«»"'`().,]/g, ' ').replace(/[\s-]+/g, ' ').trim();
+// старые и разговорные названия, которых нет в справочнике
+const OLD_NAMES = {
+  чимкент: 'shymkent', 'алма ата': 'almaty', алмата: 'almaty', 'нур султан': 'astana', целиноград: 'astana', акмола: 'astana',
+  кустанай: 'kostanay', семипалатинск: 'semey', джамбул: 'taraz', жамбыл: 'taraz', гурьев: 'atyrau', актюбинск: 'aktobe',
+  'кзыл орда': 'kyzylorda', шевченко: 'aktau', 'талды курган': 'taldykorgan', капчагай: 'konaev', 'кзылорда': 'kyzylorda',
+  петропавл: 'petropavl', орал: 'oral', өскемен: 'oskemen', оскемен: 'oskemen', 'усть каменогорск': 'oskemen',
+};
+const byName = new Map();
+for (const c of CITIES) {
+  for (const n of [c.ru, c.kz, c.en, c.zh]) {
+    const k = normName(n);
+    if (!k) continue;
+    if (!byName.has(k)) byName.set(k, []);
+    if (!byName.get(k).includes(c)) byName.get(k).push(c);
+  }
+}
+/**
+ * Место по названию и (необязательно) области или стране. Одноимённых посёлков много (Аксу — 19), поэтому при
+ * нескольких совпадениях берётся то, что в названной области, иначе самое крупное. Не нашли — null.
+ */
+export function findPlace(name, region = '') {
+  const k = normName(name);
+  if (!k) return null;
+  const alias = OLD_NAMES[k];
+  if (alias && cityById.has(alias)) return cityById.get(alias);
+  const list = byName.get(k) || byName.get(k.replace(/^(г|город|пос|поселок|село|с)\s+/, '')) || [];
+  if (!list.length) return null;
+  const r = normName(region);
+  const inRegion = r ? list.filter((c) => normName(c.region).includes(r) || normName(c.region).split(' ')[0] === r.split(' ')[0] || normName(c.country) === r) : [];
+  const pool = inRegion.length ? inRegion : list;
+  return pool.reduce((a, b) => ((b.pop || 0) > (a.pop || 0) ? b : a));
+}
+
 const rad = (d) => (d * Math.PI) / 180;
 
 /** Расстояние по прямой между двумя точками {lat, lon}, км. */

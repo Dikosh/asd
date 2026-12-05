@@ -7,6 +7,7 @@ import { ArrowLeftRight, ArrowUpDown, BadgeCheck, Bell, BellOff, BellRing, Check
 import { api, BODY_L, CARGO_L, cargoGroups, COUNTRY_L, FLAG_L, fmtDates, Listing, LOADING_L, money, num, opts, PAY_L, t, useApp, useLoad } from '../core';
 import { Chips, CitySelect, Empty, Field, Loading, MapView, Modal, SearchSelect, Select, Tabs } from '../ui';
 import { ListingCard, RouteTitle } from '../listing';
+import { AiSearch, AiSearchBox } from '../ai';
 
 type Filter = Record<string, string>;
 type View = 'list' | 'map';
@@ -385,6 +386,20 @@ export default function SearchPage() {
     }
   };
 
+  // фраза от помощника ИИ → новый фильтр; другая вкладка («ищу машину» вместо «ищу груз») — переходом по адресу
+  const aiSearch = (r: AiSearch) => {
+    const nf = clean(r.filter);
+    if (EXTRA.some((k) => nf[k])) setMore(true);
+    if (r.kind !== kind) {
+      const s = new URLSearchParams(nf).toString();
+      nav(`/search/${r.kind}${s ? `?${s}` : ''}`);
+      return;
+    }
+    setF(nf);
+    setDebounced(nf);
+    setPanel(false);
+  };
+
   const filters = (
     <>
       <div className="fpanel-head">
@@ -530,6 +545,8 @@ export default function SearchPage() {
           </div>
         </div>
       </div>
+
+      {meta.ai && <AiSearchBox onResult={aiSearch} />}
 
       {/* на телефоне главное — откуда, куда и большая кнопка поиска; на компьютере то же в панели фильтра слева */}
       {collapsed ? (

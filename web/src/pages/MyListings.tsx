@@ -5,6 +5,7 @@ import { Archive, ArrowLeft, ArrowRight, Check, Copy, History, Package, Pencil, 
 import { api, BODY_L, bodyGroups, CARGO_L, cargoGroups, CUR, FLAG_L, fmtDates, fmtWhen, Listing, LOADING_L, money, num, opts, PAY_L, t, todayStr, Trip, useApp, useLoad } from '../core';
 import { Chips, CitySelect, Empty, Field, Loading, SearchSelect, Select, Tabs } from '../ui';
 import { ListingCard, MenuButton, MenuItem, RouteTitle } from '../listing';
+import { AiFill, AiListing, AiNote } from '../ai';
 
 type Kind = 'cargo' | 'truck';
 
@@ -280,6 +281,8 @@ export function ListingForm() {
   const [touched, setTouched] = useState<Partial<Record<FieldKey, boolean>>>({});
   const [serverErr, setServerErr] = useState<{ step: number; text: string; duplicate?: boolean } | null>(null);
   const [extraOpen, setExtraOpen] = useState<boolean | null>(null);
+  const [aiRes, setAiRes] = useState<AiListing | null>(null); // итог разбора помощником: что проверить
+  const [aiUsed, setAiUsed] = useState(false); // поля заполнял помощник — у объявления будет пометка
   const formRef = useRef<HTMLFormElement>(null);
   const gone = useRef(false); // форму покидают — черновик больше не пишем
   const vehicles = useLoad(() => (kind === 'truck' ? api<any[]>('/vehicles') : Promise.resolve([])), [kind]);
@@ -301,6 +304,34 @@ export function ListingForm() {
   const set = (patch: Partial<Form>) => {
     setF((x) => ({ ...x, ...patch }));
     setServerErr(null);
+  };
+  /** Поля от помощника ИИ — в форму; пустое не трогаем, человек проверит всё по шагам. */
+  const applyAi = (r: AiListing) => {
+    const x = r.fields;
+    const p: Partial<Form> = {};
+    if (x.from || x.to) p.points = [x.from, ...x.via, x.to].filter((v, i, a) => i === 0 || i === a.length - 1 || (v && v !== a[i - 1]));
+    if (x.dateFrom) Object.assign(p, { dateFrom: x.dateFrom, dateTo: x.dateTo || x.dateFrom });
+    if (x.bodyType) p.bodyType = x.bodyType;
+    if (x.cargoType && kind === 'cargo') p.cargoType = x.cargoType;
+    if (x.weight) p.weight = String(x.weight);
+    if (x.volume) p.volume = String(x.volume);
+    if (x.trucks && kind === 'cargo') p.trucks = String(x.trucks);
+    if (x.rate) Object.assign(p, { withRate: true, rate: String(x.rate) });
+    if (x.currency) p.currency = x.currency;
+    if (x.payTerms.length) p.payTerms = x.payTerms;
+    if (x.loading.length) p.loading = x.loading;
+    if (x.adrClass) p.adrClass = String(x.adrClass);
+    if (x.brand && kind === 'truck') p.brand = x.brand;
+    if (kind === 'cargo') {
+      if (x.loadAddress) p.loadAddress = x.loadAddress;
+      if (x.unloadAddress) p.unloadAddress = x.unloadAddress;
+      if (x.loadTime) p.loadTime = x.loadTime;
+    }
+    if (x.note) p.description = f.description.trim() ? `${f.description.trim()}\n${x.note}` : x.note;
+    set(p);
+    setAiRes(r);
+    setAiUsed(true);
+    setTried({});
   };
   const draftKey = `jolda.draft.${kind}${editId ? `.edit${editId}` : tripId ? `.trip${tripId}` : copyId ? `.copy${copyId}` : ''}`;
   const listUrl = tripId ? `/trip/${tripId}` : `/my/${kind}`;
@@ -434,6 +465,8 @@ export function ListingForm() {
     if (!base || !confirm(t('Очистить форму? Всё, что вы ввели, будет удалено.'))) return;
     setF(base);
     setRestored(false);
+    setAiRes(null);
+    setAiUsed(false);
     setTried({});
     setTouched({});
     setServerErr(null);
@@ -475,6 +508,7 @@ export function ListingForm() {
       trucks: kind === 'cargo' ? Number(toNum(f.trucks)) || 1 : 1,
       loadAddress: kind === 'cargo' ? f.loadAddress.trim() : '', unloadAddress: kind === 'cargo' ? f.unloadAddress.trim() : '', loadTime: kind === 'cargo' ? f.loadTime.trim() : '',
       ...(tripId ? { parentTripId: tripId, trucks: 1 } : {}),
+      ...(aiUsed && !editId ? { aiFilled: true } : {}),
     };
     if (!(await rateLooksOk(body))) {
       setBusy(false);
@@ -553,9 +587,12 @@ export function ListingForm() {
         </div>
       )}
 
+      {aiRes && <AiNote r={aiRes} onClose={() => setAiRes(null)} />}
+
       <form className="card form" ref={formRef} onSubmit={submit} noValidate>
         {step === 0 && (
           <>
+            {meta.ai && fresh && <AiFill kind={kind} onFill={applyAi} />}
             <p className="muted">
               {kind === 'cargo'
                 ? t('Откуда и куда везти груз. «Добавить пункт» — город, где водителю нужно оставить часть груза.')

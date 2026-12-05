@@ -18,6 +18,7 @@ export interface Listing {
   adrClass: number | null; flags: string[]; views: number; partner: boolean; blocked: boolean; countries: string[];
   responsesCount: number; hadTrip?: boolean; myResponse: { id: number; status: string } | null; match?: { score: number; detourKm: number }; detourKm?: number;
   trucks: number; booked: number; full: boolean; loadAddress: string; unloadAddress: string; loadTime: string; vehicleKind: string | null; licenses: string[];
+  aiFilled?: boolean; // заполнено помощником ИИ, автор проверил
 }
 /** Рейс по объявлению — в карточке объявления (у груза на несколько машин их несколько). */
 export interface ListingTrip {
@@ -36,6 +37,7 @@ export interface Meta {
   demo: boolean; cities: City[]; roles: string[]; body: string[]; cargo: string[]; loading: string[]; pay: string[]; currencies: string[];
   stages: string[]; docKinds: string[]; boostPrice: number; flags: string[]; places: number; relocVehicles: string[]; licenses: string[];
   login?: { sms: boolean; telegram: string; whatsapp?: boolean }; support: { phone: string; telegram: string; hours: string }; tiles: { url: string; attribution: string }; limits: { activeFree: number; activePro: number; boostsPro: number };
+  ai?: boolean; // помощник ИИ подключён (server/ai.js)
   plan: { price: number; days: number; free: { seats: number; alerts: number }; pro: { seats: number; alerts: number } }; stats: { cargo: number; truck: number; relocation: number; companies: number; trips: number; shippers: number };
 }
 export interface Trip {

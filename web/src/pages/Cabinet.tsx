@@ -773,6 +773,15 @@ function SettingsTab() {
         <h3>{t('Согласия')}</h3>
         <label className="switch">{toggle('showPhone', true)}<span>{t('Показывать мой телефон в объявлениях')}</span></label>
         <label className="switch">{toggle('news', false)}<span>{t('Получать новости платформы')}</span></label>
+        {s.aiConsent && (
+          <>
+            <label className="switch">
+              <input type="checkbox" checked onChange={() => act(async () => setMe(await api<Me>('/me', 'PATCH', { settings: { aiConsent: false } })))} />
+              <span>{t('Помощник ИИ: разбор текста заявок и поиска')}</span>
+            </label>
+            <p className="muted small">{t('Отключите, чтобы отозвать согласие. Помощник снова спросит его перед следующим разбором.')}</p>
+          </>
+        )}
       </div>
       <div className="row wrap">
         <button className="btn ghost danger" onClick={() => act(async () => { await api('/auth/logout', 'POST', {}); setMe(null); })}><LogOut size={16} /> {t('Выйти из аккаунта')}</button>

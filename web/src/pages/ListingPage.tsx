@@ -183,6 +183,7 @@ export default function ListingPage() {
             )}
             {l.payTerms.length > 0 && <div className="kv"><span>{t('Условия оплаты')}</span><b>{l.payTerms.map((p) => t(PAY_L[p])).join(', ')}</b></div>}
             {l.description && <p className="desc full">{l.description}</p>}
+            {l.aiFilled && <p className="muted small">{t('Заполнено с помощью ИИ, проверено автором')}</p>}
             {l.mark.note && <p className="note"><StickyNote size={14} /> {l.mark.note}</p>}
             {l.market && perKm && (
               <div className={`market ${perKm < l.market.low ? 'low' : perKm > l.market.high ? 'high' : ''}`}>

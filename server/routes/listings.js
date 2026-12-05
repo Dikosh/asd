@@ -44,6 +44,8 @@ const listingSchema = z
     licenses: z.array(z.enum(L.LICENSES)).max(8).default([]),
     // логист без своих машин ищет машину на рейс, который уже взял у заказчика
     parentTripId: z.number().int().positive().nullable().optional(),
+    // поля заполнил ИИ-помощник (server/ai.js): в карточке пометка «заполнено с помощью ИИ, проверено автором»
+    aiFilled: z.boolean().default(false),
   })
   .refine((b) => b.dateTo >= b.dateFrom, 'Дата окончания раньше даты начала')
   .refine((b) => b.dateTo <= new Date(Date.now() + 180 * 86400_000).toISOString().slice(0, 10), 'Период размещения — не дальше полугода')
@@ -580,9 +582,9 @@ export default function listingRoutes(app) {
     const id = insert(
       `INSERT INTO listings(kind, user_id, company_id, points, from_id, to_id, brand, body_type, cargo_type, weight, volume, loading,
          date_from, date_to, pay_terms, rate, currency, description, distance_km, adr_class, flags, trucks, load_address, unload_address, load_time,
-         vehicle_kind, licenses, parent_trip_id)
-       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      b.kind, req.user.id, req.user.company_id, ...values, b.parentTripId ?? null,
+         vehicle_kind, licenses, parent_trip_id, ai_filled)
+       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      b.kind, req.user.id, req.user.company_id, ...values, b.parentTripId ?? null, b.aiFilled ? 1 : 0,
     );
     res.json({ id });
     if (L.isReviewCompany(c)) return; // объявление проверяющего настоящим людям не рассылается
