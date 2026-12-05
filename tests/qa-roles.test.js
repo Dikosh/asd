@@ -250,3 +250,63 @@ test('объявления: дубль называет прежнее объя�
   const one = await customer.call('POST', '/api/listings', { ...cargo, points: ['almaty'] });
   assert.match(JSON.stringify(one.data), /пункт/);
 });
+
+test('рейс: кузов назначенной машины, госномер в парке, водителя на рейсе не удалить из команды', async () => {
+  const customer = await customerOf('Цемент Груз');
+  const owner = await carrierOf('Тент Парк');
+  const driver = await teamDriver(owner);
+  const { tripId } = await tripBetween(customer, owner, { bodyType: 'cement' });
+  assert.equal((await owner.call('POST', '/api/vehicles', { brand: 'MAN', plate: '1' })).status, 400, 'короткий номер — сразу, а не при подтверждении рейса');
+  const v = await owner.post('/api/vehicles', { brand: 'MAN TGX', plate: '555 abc 02', bodyType: 'tent' });
+  assert.equal((await owner.call('POST', '/api/vehicles', { brand: 'MAN', plate: '555 ABC 02' })).status, 409, 'тот же номер в парке дважды');
+  const noPhone = await owner.call('POST', `/api/trips/${tripId}/assign`, { vehicleId: v.id, driverName: 'Ержан Без Телефона' });
+  assert.match(noPhone.data.message, /телефон водителя/);
+  await owner.post(`/api/trips/${tripId}/assign`, { vehicleId: v.id, driverUserId: driver.me.user.id });
+  assert.equal((await customer.get(`/api/trips/${tripId}`)).vehicle.bodyType, 'tent', 'в карточке — кузов машины, а не груза');
+  const del = await owner.call('DELETE', `/api/team/members/${driver.me.user.id}`);
+  assert.equal(del.status, 409);
+  assert.equal(del.data.vars.n, tripId);
+});
+
+test('логист: заказчик не видит его объявление «ищу машину», отмена и завершение доходят до рейса с машиной', async () => {
+  const customer = await customerOf('Груз Логиста');
+  const logist = await signIn({ name: 'Логист Тестов', companyName: 'Логистик Плюс', companyForm: 'ТОО', role: 'logist' });
+  const carrier = await carrierOf('Найденный Парк');
+  const cargo = { kind: 'cargo', points: ['almaty', 'taldykorgan'], bodyType: 'tent', cargoType: 'food', weight: 10, dateFrom: day(0), dateTo: day(2), rate: 450000, currency: 'KZT', flags: ['customs'] };
+  const mk = async (extra = {}) => {
+    const { tripId } = await tripBetween(customer, logist, { ...cargo, ...extra });
+    const { id: sid } = await logist.post('/api/listings', { ...cargo, ...extra, rate: 300000, parentTripId: tripId });
+    return { tripId, sid };
+  };
+  const a = await mk();
+  // заказчик не видит ставку логиста: ни в поиске, ни по ссылке, ни откликом
+  assert.equal((await customer.call('GET', `/api/listings/${a.sid}`)).status, 404);
+  assert.equal((await customer.call('POST', `/api/listings/${a.sid}/responses`, { message: 'Сам повезу' })).status, 404);
+  const found = await customer.get('/api/listings?kind=cargo');
+  assert.ok(!(found.items || found).some((l) => l.id === a.sid));
+  assert.ok(!(await client().get('/api/public/listings')).some((l) => l.id === a.sid), 'и гостю — без входа');
+  // растаможку по грузу второй раз не ищем
+  assert.deepEqual((await logist.get(`/api/listings/${a.sid}`)).flags, []);
+  assert.equal((await carrier.call('POST', `/api/listings/${a.sid}/responses`, { message: 'Под ключ', turnkey: true })).status, 400);
+
+  const r = await carrier.post(`/api/listings/${a.sid}/responses`, { message: 'Свободен' });
+  const { tripId: subId } = await logist.post(`/api/responses/${r.id}/accept`);
+  await carrier.post(`/api/trips/${subId}/assign`, { brand: 'Volvo FH', plate: '777 AAA 02', driverName: 'Серик Водитель', driverPhone: '+77071112244' });
+  // этапы рейса заказчика логист вручную не ставит — они приходят от машины
+  await logist.call('POST', `/api/trips/${a.tripId}/gps`, { share: true });
+  assert.equal((await logist.call('POST', `/api/trips/${a.tripId}/stage`, { stage: 'to_loading' })).data.error, 'linked');
+  // заказчик отменил — рейс машины отменяется тоже, перевозчик знает почему
+  await customer.post(`/api/trips/${a.tripId}/cancel`);
+  assert.equal((await carrier.get(`/api/trips/${subId}`)).status, 'cancelled');
+  assert.ok((await carrier.get('/api/notifications')).some((x) => x.body === 'Заказчик отменил перевозку, под которую вас нашли'));
+
+  // завершение: заказчик подтвердил доставку — рейс машины завершён, поиск закрыт
+  const b = await mk({ dateTo: day(3) });
+  const r2 = await carrier.post(`/api/listings/${b.sid}/responses`, { message: 'Свободен' });
+  const { tripId: sub2 } = await logist.post(`/api/responses/${r2.id}/accept`);
+  await carrier.post(`/api/trips/${sub2}/assign`, { brand: 'Volvo FH', plate: '777 AAA 02', driverName: 'Серик Водитель', driverPhone: '+77071112244' });
+  for (const id of [sub2, b.tripId]) run(`UPDATE trips SET stage = 'delivered' WHERE id = ?`, id);
+  await customer.post(`/api/trips/${b.tripId}/complete`);
+  assert.equal((await carrier.get(`/api/trips/${sub2}`)).status, 'completed');
+  assert.equal((await logist.get(`/api/listings/${b.sid}`)).status, 'closed');
+});

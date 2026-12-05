@@ -461,12 +461,17 @@ export const sideOf = (viewer) => (isReviewCompany(viewer.company_id) ? 1 : 0);
  * Объявления для гостя (экран входа, ссылка из мессенджера, предпросмотр ссылки): только то, что и так видно в поиске,
  * без контактов, адресов, описания и названия компании. С номером — одно объявление, если оно сейчас открыто.
  */
+/** Объявление логиста «ищу машину на рейс» несёт его ставку перевозчику: заказчику этого рейса его не показываем —
+ *  иначе он видит наценку рядом со своей ценой. Выражение даёт компанию заказчика (или NULL). */
+export const HIDE_FROM = (a) => `(SELECT pt.customer_company FROM trips pt WHERE pt.id = ${a}.parent_trip_id)`;
+/** Скрыто ли объявление от этой компании (см. HIDE_FROM). */
+export const hiddenFrom = (listingId, companyId) => !!q1(`SELECT 1 FROM listings l WHERE l.id = ? AND ${HIDE_FROM('l')} = ?`, listingId, companyId);
 export function publicListings(id = null) {
   return q(
     `SELECT l.id, l.kind, l.points, l.body_type, l.cargo_type, l.weight, l.volume, l.date_from, l.date_to, l.rate, l.currency, l.distance_km
      FROM listings l JOIN companies c ON c.id = l.company_id
      WHERE ${id === null ? '' : 'l.id = :id AND '}l.status = 'active' AND l.date_to >= :today AND c.banned = 0
-       AND ${BOOKED('l')} < l.trucks AND NOT ${HIDDEN_CO('c.id')}
+       AND ${BOOKED('l')} < l.trucks AND NOT ${HIDDEN_CO('c.id')} AND l.parent_trip_id IS NULL
      ORDER BY l.id DESC LIMIT 12`,
     // одно объявление ищется по номеру, а не перебором всех активных
     id === null ? { today: today() } : { today: today(), id: Number.isInteger(id) ? id : -1 },
@@ -494,7 +499,8 @@ function activePool() {
     const t0 = performance.now();
     const rows = q(
       `SELECT l.id, l.kind, l.points, l.body_type, l.cargo_type, l.weight, l.volume, l.loading, l.date_from, l.date_to, l.pay_terms, l.adr_class, l.flags,
-         l.rate, l.currency, l.distance_km, l.created_at, l.boosted_until, l.company_id, l.trucks, l.vehicle_kind, l.licenses, ${BOOKED('l')} AS booked, ${REVIEW_CO('l.company_id')} AS review, c.is_sample AS sample
+         l.rate, l.currency, l.distance_km, l.created_at, l.boosted_until, l.company_id, l.trucks, l.vehicle_kind, l.licenses, ${BOOKED('l')} AS booked, ${REVIEW_CO('l.company_id')} AS review, c.is_sample AS sample,
+         ${HIDE_FROM('l')} AS hide_from
        FROM listings l JOIN companies c ON c.id = l.company_id
        WHERE l.status = 'active' AND c.banned = 0 AND l.date_to >= ? ORDER BY l.id DESC`,
       today(),
@@ -507,7 +513,7 @@ function activePool() {
           id: r.id, kind: r.kind, points, bodyType: r.body_type, cargoType: r.cargo_type, weight: r.weight, volume: r.volume, loading: j(r.loading, []),
           dateFrom: r.date_from, dateTo: r.date_to, payTerms: j(r.pay_terms, []), adrClass: r.adr_class, flags: j(r.flags, []), rate: r.rate, currency: r.currency,
           distanceKm: r.distance_km, createdAt: r.created_at, boostedUntil: r.boosted_until, companyId: r.company_id,
-          vehicleKind: r.vehicle_kind, licenses: j(r.licenses, []), review: !!r.review, sample: !!r.sample,
+          vehicleKind: r.vehicle_kind, licenses: j(r.licenses, []), review: !!r.review, sample: !!r.sample, hideFrom: r.hide_from,
           international: new Set(points.map((id) => cityById.get(id)?.country)).size > 1,
         };
       }),
@@ -527,7 +533,8 @@ export function lightListings(viewer, kind, { exceptCompany = null, samples = tr
   const reviewer = isReviewCompany(viewer.company_id);
   const out = [];
   for (const r of activePool()) {
-    if (r.kind !== kind || r.review !== reviewer || r.dateTo < t || hidden.has(r.id) || blocked.has(r.companyId) || r.companyId === exceptCompany || (!samples && r.sample)) continue;
+    if (r.kind !== kind || r.review !== reviewer || r.dateTo < t || hidden.has(r.id) || blocked.has(r.companyId) || r.companyId === exceptCompany || (!samples && r.sample)
+      || r.hideFrom === viewer.company_id) continue;
     out.push({ ...r, boosted: !!r.boostedUntil && r.boostedUntil > at, partner: partners.has(r.companyId), company: companies.get(r.companyId) || companyById(r.companyId) });
   }
   return out;

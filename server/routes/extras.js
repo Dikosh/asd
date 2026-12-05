@@ -179,6 +179,9 @@ export default function extraRoutes(app) {
     const m = q1('SELECT * FROM users WHERE id = ? AND company_id = ?', id(req), req.user.company_id);
     if (!m) throw bad('not_found', 'Сотрудник не найден', 404);
     if (m.id === req.user.id) throw bad('self', 'Нельзя удалить самого себя');
+    // водитель на идущем рейсе: события рейса и GPS остались бы за человеком, который уже не в компании
+    const busy = q1(`SELECT id FROM trips WHERE driver_user = ? AND status = 'active' LIMIT 1`, m.id);
+    if (busy) throw L.tbad('in_trip', 'Сотрудник назначен водителем на рейс №{n}. Сначала замените водителя в рейсе', { n: busy.id }, 409);
     tx(() => {
       const companyId = insert(`INSERT INTO companies(name, form, kind) VALUES(?, 'ИП', ?)`, m.name, m.role);
       // объявления остаются у компании: контактом по ним становится владелец

@@ -122,7 +122,8 @@ function tripOut(t, viewer, full = false, mode = 'party') {
     etaHours,
     // перевозчик подтвердил рейс: назначил машину и водителя
     confirmed: !!t.confirmed_at,
-    vehicle: { brand: t.vehicle_brand || '', plate: t.plate || '', trailerPlate: t.trailer_plate || '', bodyType: t.body_type },
+    // кузов — назначенной машины; у объявления о машине он и есть кузов машины. Кузов из груза — это пожелание заказчика
+    vehicle: { brand: t.vehicle_brand || '', plate: t.plate || '', trailerPlate: t.trailer_plate || '', bodyType: t.vehicle_body || (t.l_kind === 'truck' ? t.body_type : null) },
   };
   // получателю по ссылке госномер нужен, чтобы узнать машину; имя и телефон водителя — только участникам и самому водителю
   if (mode !== 'public') {
@@ -218,7 +219,7 @@ function detachTruck(sub) {
   if (!p || L.STAGES.indexOf(p.stage) >= L.STAGES.indexOf('in_transit')) return;
   run(`UPDATE trips SET vehicle_brand = '', plate = '', trailer_plate = '', driver_user = NULL, driver_name = '', driver_phone = '', confirmed_at = NULL WHERE id = ?`, p.id);
   L.push(tripUsers(p), 'trip', { tripId: p.id });
-  notify(staffOf(p.customer_company), { kind: 'trip', title: 'Машина снята с рейса: {route}', vars: routeOf(p.listing_id), body: 'Перевозчик укажет другую машину', link: `/trip/${p.id}` });
+  notify(staffOf(p.customer_company), { kind: 'trip', title: 'Машина снята с рейса: {route}', vars: routeOf(p.listing_id), body: 'Исполнитель рейса укажет другую машину', link: `/trip/${p.id}` });
 }
 const activeSubTrip = (tripId) => q1(`SELECT id FROM trips WHERE parent_trip_id = ? AND status = 'active'`, tripId);
 /** Рейс заказчика закрыт — искать под него машину больше не нужно. */
@@ -350,6 +351,8 @@ function setStage(t, stage) {
   if (L.STAGES.indexOf(stage) <= L.STAGES.indexOf(t.stage)) throw bad('state', 'Этап уже пройден', 409);
   if (L.STAGES.indexOf(stage) !== L.STAGES.indexOf(t.stage) + 1) throw bad('state', 'Этапы отмечаются по порядку', 409);
   if (!t.confirmed_at) throw bad('not_confirmed', 'Перевозчик ещё не подтвердил рейс: укажите машину и водителя', 409);
+  // машину нашли на площадке: этапы приходят из рейса с её водителем — вручную заказчик увидел бы этап, которого не было
+  if (activeSubTrip(t.id)) throw bad('linked', 'Этапы этого рейса отмечает перевозчик, найденный по вашему объявлению, — они появятся сами', 409);
   // делиться GPS в пути обязательно, если стороны не договорились о рейсе без GPS
   const noGps = t.no_gps === 'agreed';
   if (!t.share_gps && !noGps) throw bad('gps_required', 'Включите «Делиться GPS», чтобы начать рейс', 409);
@@ -363,8 +366,8 @@ function setStage(t, stage) {
     const far = dest ? Math.round(haversine(last, dest)) : 0;
     // выгрузка может начаться в любом пункте после погрузки (частичная выгрузка по пути), доставка — только в конечном
     const nearStop = Math.round(Math.min(...points.slice(1).map((p) => cityById.get(p)).filter(Boolean).map((c) => haversine(last, c)), far || Infinity));
-    if (stage === 'unloading' && nearStop > 80) throw L.tbad('gps_far', 'До ближайшего пункта выгрузки ещё {n} км. Отметить выгрузку можно, когда машина будет ближе 80 км к нему', { n: nearStop }, 409);
-    if (stage === 'delivered' && far > 80) throw L.tbad('gps_far', 'До пункта выгрузки ещё {n} км. Отметить доставку можно, когда машина будет ближе 80 км к нему', { n: far }, 409);
+    if (stage === 'unloading' && nearStop > 80) throw L.tbad('gps_far', 'До ближайшего пункта выгрузки ещё {n} км по прямой. Отметить выгрузку можно, когда машина будет ближе 80 км к нему', { n: nearStop }, 409);
+    if (stage === 'delivered' && far > 80) throw L.tbad('gps_far', 'До пункта выгрузки ещё {n} км по прямой. Отметить доставку можно, когда машина будет ближе 80 км к нему', { n: far }, 409);
     // рейс не может закончиться быстрее, чем машина способна проехать маршрут: так его не «нарисовать» за минуту
     if (stage === 'delivered' && !(L.DEMO && q1('SELECT sim FROM trips WHERE id = ?', t.id).sim)) {
       const started = q1(`SELECT at FROM trip_events WHERE trip_id = ? AND stage = 'in_transit'`, t.id)?.at;
@@ -406,13 +409,21 @@ function closeListingIfDone(listingId, force = false) {
   run(`UPDATE responses SET status = 'declined' WHERE listing_id = ? AND status = 'sent'`, listingId);
 }
 function completeTrip(t) {
+  // заказчик подтвердил доставку — машина, найденная логистом, тоже довезла: её рейс завершается вместе с этим
+  const sub = withTerms(q1(`${TRIP_SQL} WHERE t.parent_trip_id = ? AND t.status = 'active' AND t.stage = 'delivered'`, t.id));
   tx(() => {
-    run(`UPDATE trips SET status = 'completed', finished_at = ?, share_gps = 0 WHERE id = ?`, L.now(), t.id);
-    finishTurnkey(t);
-    closeListingIfDone(t.listing_id);
-    closeTruckSearch(t.id);
+    for (const x of sub ? [sub, t] : [t]) {
+      run(`UPDATE trips SET status = 'completed', finished_at = ?, share_gps = 0 WHERE id = ?`, L.now(), x.id);
+      finishTurnkey(x);
+      closeListingIfDone(x.listing_id);
+      closeTruckSearch(x.id);
+    }
   });
   L.push(tripUsers(t), 'trip', { tripId: t.id });
+  if (sub) {
+    L.push(tripUsers(sub), 'trip', { tripId: sub.id });
+    notify([...staffOf(sub.carrier_company), ...staffOf(sub.customer_company)], { kind: 'trip', title: 'Доставка подтверждена: {route}', vars: routeOf(sub.listing_id), body: 'Оставьте отзыв о партнёре', link: `/trip/${sub.id}` });
+  }
 }
 /** Рейсы, где доставка отмечена, а заказчик не ответил за 72 часа, завершаются сами. */
 export function autoCompleteTrips() {
@@ -450,7 +461,7 @@ export default function dealRoutes(app) {
     L.requireNoPendingReviews(req.user);
     const b = parse(respSchema, req.body);
     const l = q1('SELECT * FROM listings WHERE id = ?', Number(req.params.id));
-    if (!l || l.status !== 'active' || !L.seesCompany(req.user, l.company_id)) throw bad('not_found', 'Объявление недоступно', 404);
+    if (!l || l.status !== 'active' || !L.seesCompany(req.user, l.company_id) || L.hiddenFrom(l.id, req.user.company_id)) throw bad('not_found', 'Объявление недоступно', 404);
     if (l.company_id === req.user.company_id) throw bad('own', 'Нельзя откликнуться на объявление своей компании');
     L.noSample(l.company_id);
     // компания, которую владелец объявления скрыл, откликнуться не может (ответ тот же, что для закрытого объявления)
@@ -582,7 +593,7 @@ export default function dealRoutes(app) {
         run(`UPDATE responses SET status = 'accepted' WHERE id = ?`, row.id);
         const terms = JSON.stringify(q1(TERMS_SQL, row.listing_id));
         // машина, предложенная в отклике, подставляется в рейс; водителя перевозчик назначает при подтверждении
-        const v = row.vehicle_id ? q1('SELECT brand, plate FROM vehicles WHERE id = ? AND company_id = ?', row.vehicle_id, row.company_id) : null;
+        const v = row.vehicle_id ? q1('SELECT brand, plate, body_type FROM vehicles WHERE id = ? AND company_id = ?', row.vehicle_id, row.company_id) : null;
         // на груз из нескольких машин — отдельный рейс на каждую машину: у каждой свой водитель, GPS и этапы
         const n = Math.min(row.trucks || 1, free);
         // перегон: машина — заказчика (марка из заявки), за рулём сам откликнувшийся перегонщик — рейс сразу подтверждён.
@@ -597,6 +608,7 @@ export default function dealRoutes(app) {
             n === 1 && v ? v.brand : '', n === 1 && v ? v.plate : '',
           );
           run(`INSERT INTO trip_events(trip_id, stage) VALUES(?, 'planned')`, id);
+          if (n === 1 && v?.body_type) run('UPDATE trips SET vehicle_body = ? WHERE id = ?', v.body_type, id);
           if (row.parent_trip_id) run('UPDATE trips SET parent_trip_id = ? WHERE id = ?', row.parent_trip_id, id);
           if (reloc) {
             run('UPDATE trips SET vehicle_brand = ? WHERE id = ?', reloc.brand, id);
@@ -859,10 +871,12 @@ export default function dealRoutes(app) {
     if (activeSubTrip(t.id)) throw bad('linked', 'Машину и водителя на этот рейс указывает перевозчик, найденный по вашему объявлению. Чтобы поменять их, отмените рейс с ним', 409);
     if (b.noGps && !t.no_gps && parentOf(t)) throw bad('linked', 'Этот рейс связан с рейсом другого заказчика — без GPS его не провести', 409);
     let { brand, plate } = b;
+    let bodyType = null;
     if (b.vehicleId) {
-      const v = q1('SELECT brand, plate FROM vehicles WHERE id = ? AND company_id = ?', b.vehicleId, req.user.company_id);
+      const v = q1('SELECT brand, plate, body_type FROM vehicles WHERE id = ? AND company_id = ?', b.vehicleId, req.user.company_id);
       if (!v) throw bad('vehicle', 'Машина не найдена в вашем парке', 404);
       ({ brand, plate } = v);
+      bodyType = v.body_type;
     }
     let { driverName, driverPhone } = b;
     let driverUser = null;
@@ -879,8 +893,10 @@ export default function dealRoutes(app) {
     if (!brand) throw bad('validation', 'Марка: укажите марку машины', 400);
     // имя попадает в уведомление заказчику — те же правила, что для имён на площадке
     if (driverName.length < 2 || (!driverUser && !L.nameOk(driverName))) throw bad('validation', 'Водитель: укажите имя водителя', 400);
+    // водитель из «Сотрудников» без телефона: понятный текст вместо общего «некорректный номер»
+    if (!driverPhone.replace(/\D/g, '')) throw bad('validation', 'Водитель: укажите телефон водителя', 400);
     driverPhone = L.normPhone(driverPhone);
-    const v = { brand, plate, trailerPlate: b.trailerPlate.toUpperCase(), driverUser, driverName, driverPhone };
+    const v = { brand, plate, bodyType, trailerPlate: b.trailerPlate.toUpperCase(), driverUser, driverName, driverPhone };
     confirmTrip(t, v);
     if (driverUser && driverUser !== t.driver_user) notify(driverUser, { kind: 'trip', title: 'Вас назначили на рейс: {route}', vars: routeOf(t.listing_id), link: `/trip/${t.id}` });
     // машина найдена логистом на площадке — она же едет в рейсе его заказчика. Водитель чужой компании в рейс заказчика
@@ -929,8 +945,8 @@ export default function dealRoutes(app) {
   /** Машина и водитель записаны в рейс: заказчику — уведомление, экранам рейса — событие. */
   function confirmTrip(t, v) {
     const first = !t.confirmed_at;
-    run(`UPDATE trips SET vehicle_brand = ?, plate = ?, trailer_plate = ?, driver_user = ?, driver_name = ?, driver_phone = ?, confirmed_at = COALESCE(confirmed_at, ?) WHERE id = ?`,
-      v.brand, v.plate, v.trailerPlate, v.driverUser, v.driverName, v.driverPhone, L.now(), t.id);
+    run(`UPDATE trips SET vehicle_brand = ?, plate = ?, vehicle_body = ?, trailer_plate = ?, driver_user = ?, driver_name = ?, driver_phone = ?, confirmed_at = COALESCE(confirmed_at, ?) WHERE id = ?`,
+      v.brand, v.plate, v.bodyType ?? null, v.trailerPlate, v.driverUser, v.driverName, v.driverPhone, L.now(), t.id);
     // и новому водителю, и тому, кого сняли с рейса: у обоих список рейсов должен обновиться
     L.push(tripUsers({ ...t, driver_user: v.driverUser }).concat(t.driver_user ? [t.driver_user] : []), 'trip', { tripId: t.id });
     notify(staffOf(t.customer_company), {
@@ -964,6 +980,14 @@ export default function dealRoutes(app) {
     closeTruckSearch(t.id);
     detachTruck(t);
     L.push(tripUsers(t), 'trip', { tripId: t.id });
+    // заказчик отменил перевозку — машине, которую логист нашёл под неё, ехать некуда: её рейс отменяется тоже
+    const sub = withTerms(q1(`${TRIP_SQL} WHERE t.parent_trip_id = ? AND t.status = 'active'`, t.id));
+    if (sub && L.STAGES.indexOf(sub.stage) < L.STAGES.indexOf('in_transit')) {
+      run(`UPDATE trips SET status = 'cancelled', finished_at = ?, share_gps = 0 WHERE id = ?`, L.now(), sub.id);
+      dropTurnkey(sub);
+      L.push(tripUsers(sub), 'trip', { tripId: sub.id });
+      notify(staffOf(sub.carrier_company), { kind: 'trip', title: 'Рейс отменён: {route}', vars: routeOf(sub.listing_id), body: 'Заказчик отменил перевозку, под которую вас нашли', link: `/trip/${sub.id}` });
+    }
     notify(staffOf(t.customer_company === req.user.company_id ? t.carrier_company : t.customer_company), { kind: 'trip', title: 'Рейс отменён: {route}', vars: routeOf(t.listing_id), link: `/trip/${t.id}` });
     res.json({ ok: true });
   });

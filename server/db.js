@@ -264,6 +264,8 @@ addColumn('listings', 'parent_trip_id', 'INTEGER');
 addColumn('trips', 'parent_trip_id', 'INTEGER');
 // рейс без GPS по согласию сторон: перевозчик предлагает (asked), заказчик соглашается (agreed); пусто — GPS обязателен
 addColumn('trips', 'no_gps', 'TEXT');
+// кузов назначенной машины из парка: в карточке рейса показывается он, а не кузов, который просил заказчик
+addColumn('trips', 'vehicle_body', 'TEXT');
 db.exec(`CREATE INDEX IF NOT EXISTS listings_parent_trip ON listings(parent_trip_id) WHERE parent_trip_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS trips_parent_trip ON trips(parent_trip_id) WHERE parent_trip_id IS NOT NULL;`);
 db.exec(`

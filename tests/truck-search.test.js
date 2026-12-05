@@ -110,7 +110,7 @@ test('логист берёт груз без машины, находит во�
   seen = await customer.get(`/api/trips/${tripId}`);
   assert.equal(seen.confirmed, false);
   assert.equal(seen.vehicle.plate, '');
-  assert.ok((await customer.get('/api/notifications')).some((x) => x.title === 'Машина снята с рейса: {route}' && x.body === 'Перевозчик укажет другую машину'));
+  assert.ok((await customer.get('/api/notifications')).some((x) => x.title === 'Машина снята с рейса: {route}' && x.body === 'Исполнитель рейса укажет другую машину'));
   main = await logist.get(`/api/trips/${tripId}`);
   assert.equal(main.truckSearch.listingId, sid);
   // своей машиной логист теперь может подтвердить рейс сам

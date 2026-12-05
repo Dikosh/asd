@@ -257,7 +257,8 @@ export default function companyRoutes(app) {
   // ---------- машины ----------
   const vehicleSchema = z.object({
     brand: z.string().trim().min(1).max(60),
-    plate: z.string().trim().max(20).default(''),
+    // те же правила, что при подтверждении рейса: иначе о коротком номере человек узнает только в самом конце
+    plate: z.string().trim().max(20).transform((v) => v.toUpperCase().replace(/\s+/g, ' ')).refine((v) => !v || v.length >= 4, 'Госномер: не короче 4 знаков').default(''),
     bodyType: z.enum(L.BODY).nullable().optional(),
     weight: optNum(500),
     volume: optNum(1000),
@@ -269,11 +270,13 @@ export default function companyRoutes(app) {
     L.requireActiveCompany(req.user);
     const b = parse(vehicleSchema, req.body);
     if (q1('SELECT COUNT(*) AS n FROM vehicles WHERE company_id = ?', req.user.company_id).n >= 300) throw L.tbad('limit', 'В списке может быть не больше {n} машин', { n: 300 }, 429);
+    if (b.plate && q1('SELECT 1 FROM vehicles WHERE company_id = ? AND plate = ?', req.user.company_id, b.plate)) throw bad('exists', 'Машина с таким госномером уже есть в парке', 409);
     res.json({ id: insert('INSERT INTO vehicles(company_id, brand, plate, body_type, weight, volume, loading) VALUES(?, ?, ?, ?, ?, ?, ?)',
       req.user.company_id, b.brand, b.plate, b.bodyType ?? null, b.weight ?? null, b.volume ?? null, JSON.stringify(b.loading)) });
   });
   app.put('/api/vehicles/:id', auth, (req, res) => {
     const b = parse(vehicleSchema, req.body);
+    if (b.plate && q1('SELECT 1 FROM vehicles WHERE company_id = ? AND plate = ? AND id != ?', req.user.company_id, b.plate, id(req))) throw bad('exists', 'Машина с таким госномером уже есть в парке', 409);
     run('UPDATE vehicles SET brand = ?, plate = ?, body_type = ?, weight = ?, volume = ?, loading = ? WHERE id = ? AND company_id = ?',
       b.brand, b.plate, b.bodyType ?? null, b.weight ?? null, b.volume ?? null, JSON.stringify(b.loading), id(req), req.user.company_id);
     res.json({ ok: true });

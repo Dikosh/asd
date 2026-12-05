@@ -547,7 +547,8 @@ export default function listingRoutes(app) {
     L.requireNoPendingReviews(req.user);
     const b = parse(listingSchema, req.body);
     // под один рейс — одна машина и объявление о грузе
-    if (b.parentTripId) Object.assign(b, { kind: 'cargo', trucks: 1 });
+    // растаможку по грузу уже выбрал заказчик (или логист взял её «под ключ»): вторую по объявлению на машину не ищем
+    if (b.parentTripId) Object.assign(b, { kind: 'cargo', trucks: 1, flags: (b.flags || []).filter((f) => f !== 'customs') });
     if (b.dateTo < L.today()) throw bad('validation', 'Период размещения уже прошёл');
     const c = req.user.company_id;
     // маршрут считается до проверок: между проверкой пределов и записью не должно быть ожидания, иначе одновременные
@@ -678,7 +679,7 @@ export default function listingRoutes(app) {
   app.get('/api/listings/:id', auth, (req, res) => {
     const id = Number(req.params.id);
     const own0 = q1('SELECT company_id, status FROM listings WHERE id = ?', id);
-    if (!own0 || !L.seesCompany(req.user, own0.company_id)) throw bad('not_found', 'Объявление не найдено', 404);
+    if (!own0 || !L.seesCompany(req.user, own0.company_id) || L.hiddenFrom(id, req.user.company_id)) throw bad('not_found', 'Объявление не найдено', 404);
     // Контакты автора и точные адреса (server/contacts.js): своё объявление и то, по которому у компании есть отклик
     // или рейс, открывается всегда; закрытое чужое — без контактов; остальные — в пределах суточного счёта.
     let contact = true;
