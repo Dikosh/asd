@@ -71,25 +71,28 @@ const FIELD_RU = {
   rate: 'Ставка', price: 'Цена', description: 'Описание', text: 'Текст', message: 'Сообщение', title: 'Заголовок', body: 'Текст', brand: 'Марка', plate: 'Госномер',
   points: 'Маршрут', dateFrom: 'Дата начала', dateTo: 'Дата окончания', reason: 'Причина', review: 'Отзыв', note: 'Комментарий', salary: 'Оплата', position: 'Должность',
   reply: 'Ответ', vehicle: 'Машина', experience: 'Стаж', rating: 'Оценка', cityId: 'Город', role: 'Роль', kind: 'Тип',
+  companyForm: 'Форма компании', trucks: 'Число машин', currency: 'Валюта', licenses: 'Права',
 };
 const RULE_RU = {
   required: 'обязательное поле', min_len: 'не короче {n} симв.', max_len: 'не длиннее {n} симв.', min: 'не меньше {n}', max: 'не больше {n}',
-  email: 'проверьте адрес почты', invalid: 'недопустимое значение',
+  email: 'проверьте адрес почты', invalid: 'недопустимое значение', gt: 'больше {n}',
 };
 function issueOut(i) {
   const field = String(i.path[0] ?? '');
   let rule = 'invalid';
   let n;
   // у правила задан свой текст по-русски (например, «Укажите пункт погрузки и пункт выгрузки») — он точнее общего
-  if (i.code !== 'invalid_type' && /[а-яё]/i.test(i.message)) return { field, message: i.message };
+  // (стандартные тексты zod про перечень значений сюда не попадают — в них русские только сами значения: «'ИП' | 'ТОО'»)
+  if (!['invalid_type', 'invalid_enum_value', 'invalid_literal', 'invalid_union'].includes(i.code) && /[а-яё]/i.test(i.message)) return { field, message: i.message };
   if (i.code === 'invalid_type' && (i.received === 'undefined' || i.received === 'null')) rule = 'required';
-  else if (i.code === 'too_small') [rule, n] = [i.type === 'string' || i.type === 'array' ? (Number(i.minimum) <= 1 ? 'required' : 'min_len') : 'min', Number(i.minimum)];
+  else if (i.code === 'too_small') [rule, n] = [i.type === 'string' || i.type === 'array' ? (Number(i.minimum) <= 1 ? 'required' : 'min_len') : i.inclusive === false ? 'gt' : 'min', Number(i.minimum)];
   else if (i.code === 'too_big') [rule, n] = [i.type === 'string' || i.type === 'array' ? 'max_len' : 'max', Number(i.maximum)];
   else if (i.code === 'invalid_string' && i.validation === 'email') rule = 'email';
   else if (i.code === 'custom') return { field, message: i.message }; // свой текст — уже по-русски
   else if (field === 'accept') return { field, message: 'Нужно принять правила платформы' };
   const text = RULE_RU[rule].replace('{n}', n);
-  return { field, rule, n, message: FIELD_RU[field] ? `${FIELD_RU[field]}: ${text}` : `${field || 'Запрос'}: ${text}` };
+  // поле без русского названия — служебное имя («companyForm») человеку не показываем
+  return { field, rule, n, message: FIELD_RU[field] ? `${FIELD_RU[field]}: ${text}` : 'Проверьте введённые данные' };
 }
 /** Есть ли в запросе непомерно длинный список: проверка схемой обходит каждый элемент, и тысячи элементов надолго занимают сервер. */
 const hugeList = (v, depth = 0) => depth < 6 && v !== null && typeof v === 'object'
@@ -161,9 +164,14 @@ export function ip(req) {
 }
 // Типовые приёмы мошенников в переписке: номер банковской карты, просьба сообщить код из SMS, перевод «на карту».
 // Сообщение не блокируется (ошибиться легко), но получатель видит под ним предупреждение.
-const SCAM = [/(?<!\d)(?:\d[ -]?){15}\d(?!\d)/, /код\S*\s+(?:из|от|с|по|в)\s+(?:смс|sms)|(?:смс|sms)[\s-]*код|код\S*\s+подтвержд|продиктуйте\s+код|назовите\s+код/i,
-  /(?:перев(?:од|ед|ест)\S*|предоплат\S*|аванс\S*|оплат\S*|скин\S*)[^.!?\n]{0,40}\sна\s+карт/i, /kaspi\s*(?:gold|голд)|каспи\s*(?:голд|gold)/i];
-export const scamHint = (text) => SCAM.some((re) => re.test(String(text || '')));
+const SCAM = [/код\S*\s+(?:из|от|с|по|в)\s+(?:смс|sms)|(?:смс|sms)[\s-]*код|код\S*\s+подтвержд|продиктуйте\s+код|назовите\s+код/i,
+  // «код, который пришёл в смс, продиктуйте», «скиньте код из сообщения»
+  /(?:код|смс|sms)[^.!?\n]{0,40}(?:продикт|назови|назовите|скажите|сообщите|скиньте|отправьте мне)|(?:продикт|назовите|скажите|сообщите|скиньте)\S*[^.!?\n]{0,40}(?:код|смс|sms)/i,
+  /(?:перев(?:од|ед|ест)\S*|предоплат\S*|аванс\S*|оплат\S*|скин\S*)[^.!?\n]{0,40}\sна\s+(?:карт|kaspi|каспи)/i, /kaspi\s*(?:gold|голд)|каспи\s*(?:голд|gold)/i];
+// Номер карты — 16 цифр, начало 2–6 и сходится контрольная цифра (алгоритм Луна): номер заказа или сумма с нулями не похожи
+const luhn = (d) => [...d].reverse().reduce((s, ch, i) => { let x = +ch; if (i % 2) { x *= 2; if (x > 9) x -= 9; } return s + x; }, 0) % 10 === 0;
+const cardLike = (text) => [...text.matchAll(/(?<!\d)(?:\d[ -]?){15}\d(?!\d)/g)].some((m) => { const d = m[0].replace(/\D/g, ''); return /^[2-6]/.test(d) && !/^(\d)\1+$/.test(d.slice(1)) && luhn(d); });
+export const scamHint = (text) => { const s = String(text || ''); return cardLike(s) || SCAM.some((re) => re.test(s)); };
 export const now = () => new Date().toISOString();
 export const token = (n = 24) => crypto.randomBytes(n).toString('base64url');
 export const j = (s, d) => {
@@ -183,7 +191,7 @@ export function normPhone(raw) {
   // код страны введён дважды: «+7» в списке и «+7 701…» или «8 701…» в поле
   else if (digits.length === 12 && (digits.startsWith('77') || digits.startsWith('78'))) digits = '7' + digits.slice(2);
   // у номеров Казахстана и России (+7) ровно 11 цифр
-  if (digits[0] === '7' ? digits.length !== 11 : digits.length < 10 || digits.length > 15) throw bad('phone', 'Некорректный номер телефона');
+  if (digits[0] === '7' ? digits.length !== 11 : digits.length < 10 || digits.length > 15) throw bad('phone', 'Некорректный номер телефона. Пример: +7 701 123 45 67');
   return '+' + digits;
 }
 
@@ -354,7 +362,8 @@ setInterval(() => {
 /**
  * Индикатор репутации. Зелёный — отзывы минимум от трёх разных компаний со средней от 4 и без записей в чёрном списке;
  * красный — средняя ниже 3 по отзывам минимум двух компаний либо две записи в чёрном списке.
- * Один отзыв или одна жалоба цвет не меняют — иначе репутацию можно сделать или сломать за минуту.
+ * Один отзыв или одна запись чёрного списка не делают компанию красной — иначе репутацию можно сломать за минуту;
+ * а зелёной компания с записью в чёрном списке не бывает (пока запись есть — серый).
  */
 export function indicator(rating, reviews, bl, reviewers = reviews) {
   if (bl >= 2 || (reviewers >= 2 && rating < 3)) return 'red';
@@ -383,7 +392,20 @@ export function companyOut(r, prefix = '') {
       // «зелёной» может быть только компания, которую проверил модератор
       return i === 'green' && g('verified') !== 'verified' ? 'gray' : i;
     })(),
+    why: indicatorWhy(r, prefix),
   };
+}
+/** Почему индикатор не зелёный: экраны называют причину словами, а не одним цветом. */
+export function indicatorWhy(r, prefix = '') {
+  const g = (k) => r[prefix + k];
+  if (g('banned')) return 'banned';
+  const bl = g('bl') || 0, n = g('reviewers') ?? g('reviews') ?? 0, rating = g('rating');
+  if (bl >= 2) return 'blacklist';
+  if (n >= 2 && rating < 3) return 'low';
+  if (bl >= 1) return 'blacklist';
+  if (n < 3) return 'few';
+  if (rating < 4) return 'mixed';
+  return g('verified') === 'verified' ? null : 'unverified';
 }
 export const COMPANY_COLS = (a, p) =>
   ['name', 'form', 'kind', 'verified', 'rating', 'reviews', 'reviewers', 'trips', 'bl', 'pro', 'banned', 'is_sample'].map((k) => `${a}.${k} AS ${p}${k}`).join(', ');
@@ -650,8 +672,9 @@ export function meOut(user) {
       notifications: q1('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND is_read = 0', user.id).n,
       unread: user.company_role === 'driver' ? 0 : q1(
         `SELECT COUNT(*) AS n FROM messages m JOIN chats c ON c.id = m.chat_id JOIN users s ON s.id = m.sender_id
-         WHERE m.is_read = 0 AND s.company_id != :c AND (c.owner_company = :c OR c.peer_company = :c)`,
-        { c: user.company_id },
+         WHERE m.is_read = 0 AND s.company_id != :c AND (c.owner_company = :c OR c.peer_company = :c)
+           AND ${SAME_SIDE('s.company_id')}`, // переписка с тестовыми аккаунтами скрыта в списке чатов — и в счётчике её нет
+        { c: user.company_id, rv: sideOf(user) },
       ).n,
       responses: user.company_role === 'driver' ? 0 : q1(
         `SELECT COUNT(*) AS n FROM responses r JOIN listings l ON l.id = r.listing_id WHERE l.company_id = ? AND r.status = 'sent'`,

@@ -318,8 +318,13 @@ export function SearchSelect({ value, onChange, groups, placeholder }: { value: 
           e.target.select();
         }}
         onBlur={() => {
-          // набрали текст и ушли из поля — берём первый подходящий пункт; ничего не подошло — остаётся прежний выбор
-          if (typing && q && list[0]) onChange(list[0].value);
+          // набрали текст и ушли из поля — берём пункт, только если он однозначен: название совпало целиком или
+          // начало слова подходит ровно к одному пункту. «ун» внутри «грунт» не выбирает «Песок, щебень, грунт» молча
+          const sure = list.find((o) => fold(o.label) === q) || (() => {
+            const byWord = list.filter((o) => fold(`${o.label} ${o.search || ''}`).split(' ').some((w) => w.startsWith(q)));
+            return byWord.length === 1 ? byWord[0] : undefined;
+          })();
+          if (typing && q && sure) onChange(sure.value);
           else if (typing && !q) onChange('');
           setTyping(false);
           setText('');
@@ -460,7 +465,19 @@ export function ReasonModal({ title, hint, label, min = 5, confirm, danger, onSu
   );
 }
 
-const IND_TEXT = { green: 'Хорошая репутация', red: 'Много плохих отзывов', gray: 'Пока мало отзывов' };
+/** Заголовок и пояснение индикатора репутации — по причине цвета, которую присылает сервер (`why`). */
+const IND_WHY: Record<string, [string, string]> = {
+  banned: ['Заблокирована модератором', 'Компания нарушила правила площадки. Сделки с ней лучше не начинать.'],
+  blacklist: ['Есть записи в чёрном списке', 'Партнёры по рейсам внесли компанию в чёрный список — прочитайте записи и ответы ниже. Пока запись есть, индикатор не бывает зелёным.'],
+  low: ['Много плохих отзывов', 'Низкие оценки от партнёров по рейсам. Будьте осторожны с предоплатой.'],
+  mixed: ['Оценки средние', 'Средняя оценка ниже 4. Зелёный индикатор — при оценке от 4.'],
+  unverified: ['Компания не проверена', 'Отзывы хорошие, но зелёный индикатор получает только компания, которую проверил модератор.'],
+  few: ['Пока мало отзывов', 'Зелёный индикатор получает проверенная компания с оценкой от 4 минимум от трёх разных проверенных партнёров и без записей в чёрном списке. Пока этого нет — индикатор серый.'],
+};
+export function indicatorInfo(c: Company): [string, string] {
+  if (c.indicator === 'green') return ['Хорошая репутация', 'Отзывы положительные, жалоб нет.'];
+  return IND_WHY[c.why || ''] || (c.indicator === 'red' ? IND_WHY.low : IND_WHY.few);
+}
 /** Компания с индикатором репутации: зелёный — хорошая, красный — много плохих отзывов. */
 /** Пометка образца: так выглядит объявление, но это не настоящая заявка. */
 export function SampleChip() {
@@ -470,7 +487,7 @@ export function SampleChip() {
 export function CompanyBadge({ c, link = true }: { c: Company; link?: boolean }) {
   const body = (
     <>
-      <span className={`dot ${c.indicator}`} title={t(IND_TEXT[c.indicator])} />
+      <span className={`dot ${c.indicator}`} title={t(indicatorInfo(c)[0])} />
       <span className="cb-name">
         {companyTitle(c)}
       </span>
@@ -486,7 +503,7 @@ export function CompanyBadge({ c, link = true }: { c: Company; link?: boolean })
     </>
   );
   return link ? (
-    <Link to={`/company/${c.id}`} className="company-badge" title={t(IND_TEXT[c.indicator])}>
+    <Link to={`/company/${c.id}`} className="company-badge" title={t(indicatorInfo(c)[0])}>
       {body}
     </Link>
   ) : (
@@ -598,3 +615,12 @@ export function LangSwitch() {
     </div>
   );
 }
+
+const URL_RE = /((?:https?:\/\/|www\.)[^\s<>"]+[^\s<>".,!?;:)»])/gi;
+/** Текст сообщения, где адреса сайтов — ссылки (открываются в новой вкладке). Разметка из текста не исполняется. */
+export function Linkify({ text }: { text: string }) {
+  return <>{text.split(URL_RE).map((part, i) => (i % 2
+    ? <a key={i} href={/^www\./i.test(part) ? `https://${part}` : part} target="_blank" rel="noopener noreferrer nofollow">{part}</a>
+    : part))}</>;
+}
+

@@ -5,7 +5,7 @@ import { q, q1, run, insert, tx } from '../db.js';
 import { cityById, roadKm } from '../geo.js';
 import { route } from '../routing.js';
 import { isPushEndpoint, notify, pushPublicKey } from '../notify.js';
-import { banDeparted, forgetDeparted } from '../departed.js';
+import { banDeparted, forgetDeparted, rememberDeparted } from '../departed.js';
 import { fcmAccount } from '../fcm.js';
 import { declineOrphanResponses, marketRate, priceSamples } from './listings.js';
 import { loadRates } from '../rates.js';
@@ -23,7 +23,10 @@ export default function extraRoutes(app) {
     );
   });
   app.post('/api/notifications/read', auth, (req, res) => {
-    const one = Number(req.body?.id);
+    // без id — «прочитать все»; id есть, но не номер — ошибка, а не «прочитать все»
+    const raw = req.body?.id;
+    const one = raw === undefined || raw === null ? 0 : Number(raw);
+    if (raw !== undefined && raw !== null && !(Number.isInteger(one) && one > 0)) throw bad('validation', 'Неверный номер уведомления');
     if (one) run('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?', one, req.user.id);
     else run('UPDATE notifications SET is_read = 1 WHERE user_id = ?', req.user.id);
     res.json({ ok: true });
@@ -127,13 +130,18 @@ export default function extraRoutes(app) {
         // в компании никого не остаётся: её объявления уходят в архив, отклики без ответа отклоняются
         run(`UPDATE responses SET status = 'declined' WHERE status = 'sent' AND listing_id IN (SELECT id FROM listings WHERE company_id = ? AND status = 'active')`, mine);
         run(`UPDATE listings SET status = 'archived', closed_at = ? WHERE company_id = ? AND status = 'active'`, L.now(), mine);
+        // пустая компания не держит БИН: иначе новая регистрация с этим БИН получила бы «БИН занят».
+        // Плохая история остаётся отпечатком, как при удалении аккаунта (server/departed.js)
+        rememberDeparted(mine, req.user.phone);
+        run('UPDATE companies SET bin = NULL WHERE id = ?', mine);
       } else {
         // объявления остаются у компании: контактом по ним становится владелец
         const boss = q1(`SELECT id FROM users WHERE company_id = ? AND company_role = 'owner' ORDER BY id LIMIT 1`, mine);
         if (boss) run('UPDATE listings SET user_id = ? WHERE user_id = ? AND company_id = ?', boss.id, req.user.id, mine);
       }
-      run('UPDATE users SET company_id = ?, company_role = ?, role = CASE WHEN ? = \'driver\' THEN \'driver\' ELSE role END WHERE id = ?',
-        inv.company_id, inv.role === 'driver' ? 'driver' : 'manager', inv.role, req.user.id);
+      // роль — как у нового человека по тому же приглашению (auth.js, регистрация): водитель либо вид компании
+      run('UPDATE users SET company_id = ?, company_role = ?, role = CASE WHEN ? = \'driver\' THEN \'driver\' ELSE (SELECT kind FROM companies WHERE id = ?) END WHERE id = ?',
+        inv.company_id, inv.role === 'driver' ? 'driver' : 'manager', inv.role, inv.company_id, req.user.id);
       run('DELETE FROM invites WHERE id = ?', inv.id);
     });
     res.json({ ok: true });
@@ -183,7 +191,8 @@ export default function extraRoutes(app) {
     const busy = q1(`SELECT id FROM trips WHERE driver_user = ? AND status = 'active' LIMIT 1`, m.id);
     if (busy) throw L.tbad('in_trip', 'Сотрудник назначен водителем на рейс №{n}. Сначала замените водителя в рейсе', { n: busy.id }, 409);
     tx(() => {
-      const companyId = insert(`INSERT INTO companies(name, form, kind) VALUES(?, 'ИП', ?)`, m.name, m.role);
+      // без формы ИП: человек её не указывал, а «ИП <имя>» выглядит как настоящая компания
+      const companyId = insert(`INSERT INTO companies(name, form, kind) VALUES(?, '', ?)`, m.name, m.role);
       // объявления остаются у компании: контактом по ним становится владелец
       run('UPDATE listings SET user_id = ? WHERE user_id = ? AND company_id = ?', req.user.id, m.id, req.user.company_id);
       run(`UPDATE users SET company_id = ?, company_role = 'owner' WHERE id = ?`, companyId, m.id);

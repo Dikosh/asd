@@ -34,6 +34,9 @@ const DRIVER_READ = [
   /^\/shippers\/\d+\/logo$/, /^\/feedback\/mine$/, /^\/(push|tools|drive|track|public|auth)\//,
 ];
 
+// адреса загрузки файлов: только здесь тело запроса может быть большим (до 8 МБ)
+const UPLOAD_PATHS = /^\/api\/(documents|chats\/\d+\/files|trips\/\d+\/files|drive\/[^/]+\/files|admin\/shippers(\/\d+)?)$/;
+
 export function createApp() {
   const app = express();
   // Заголовкам X-Forwarded-* верим, только если сервер действительно стоит за прокси (TRUST_PROXY=1).
@@ -78,7 +81,7 @@ export function createApp() {
   });
   // большое тело запроса нужно только для загрузки файла: вошедшему — до 8 МБ, по ссылке водителя — тоже (право даёт ссылка),
   // и таких загрузок с одного адреса или аккаунта — не больше 20 в минуту
-  app.use(/^\/api\/(documents|chats\/\d+\/files|trips\/\d+\/files|drive\/[^/]+\/files|admin\/shippers(\/\d+)?)$/, (req, _res, next) => {
+  app.use(UPLOAD_PATHS, (req, _res, next) => {
     if (!req.user && !req.originalUrl.startsWith('/api/drive/')) return next(new HttpError(401, 'unauthorized', 'Требуется вход'));
     rateLimit(req.user ? `up:${req.user.id}` : `up:${ip(req)}`, 20, 60_000, 'Слишком много запросов, подождите минуту');
     next();
@@ -139,7 +142,8 @@ export function createApp() {
   app.use((err, _req, res, _next) => {
     if (res.headersSent) return res.destroy();
     if (err instanceof HttpError) return res.status(err.status).json({ error: err.code, message: err.message, ...err.extra });
-    if (err.type === 'entity.too.large') return res.status(413).json({ error: 'too_large', message: 'Слишком большой запрос' });
+    // большое тело на адресах загрузки — это файл больше допустимого: так и говорим
+    if (err.type === 'entity.too.large') return res.status(413).json(UPLOAD_PATHS.test(_req.originalUrl.split('?')[0]) ? { error: 'file_size', message: 'Файл больше 5 МБ' } : { error: 'too_large', message: 'Слишком большой запрос' });
     if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'bad_json', message: 'Запрос повреждён — попробуйте ещё раз' });
     // прочие ошибки разбора запроса (кодировка, обрыв, неверный адрес) — это ошибка клиента, а не сервера
     if (err.status >= 400 && err.status < 500 && !err.code?.startsWith?.('SQLITE')) return res.status(400).json({ error: 'bad_request', message: 'Запрос повреждён — попробуйте ещё раз' });

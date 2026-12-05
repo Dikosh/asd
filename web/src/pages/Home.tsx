@@ -59,7 +59,8 @@ export default function HomePage() {
         </div>
       </section>
 
-      {c.verified !== 'verified' && (
+      {/* водителю без ИП/ТОО и водителю из команды проверять нечего — компания им не нужна */}
+      {c.verified !== 'verified' && !teamDriver && !(me!.user.role === 'driver' && !c.form) && (
         <Link to="/cabinet/profile" className="banner warn">
           <ShieldAlert size={20} />
           <div>

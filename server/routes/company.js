@@ -68,7 +68,7 @@ export default function companyRoutes(app) {
         `SELECT r.rating, r.text, r.created_at AS createdAt, a.name AS author, a.id AS authorId, a.verified = 'verified' AS counted, t.status AS tripStatus
          FROM visible_reviews r JOIN companies a ON a.id = r.author_company JOIN trips t ON t.id = r.trip_id WHERE r.target_company = ? ORDER BY r.id DESC LIMIT 50`,
         c.id,
-      ),
+      ).map((r) => ({ ...r, counted: !!r.counted })),
       // отзывы по каталогу услуг (после подтверждённой «совместной работы»): в звёздный рейтинг компании не входят — он по рейсам
       serviceReviews: q(
         `SELECT v.rating, v.text, v.created_at AS createdAt, a.name AS author, a.id AS authorId, a.verified = 'verified' AS counted, s.category
@@ -109,15 +109,20 @@ export default function companyRoutes(app) {
     if (!q1('SELECT 1 FROM companies WHERE id = ?', b.companyId) || !L.seesCompany(req.user, b.companyId)) throw bad('not_found', 'Компания не найдена', 404);
     if (!dealBetween(req.user.company_id, b.companyId))
       throw bad('no_deal', 'В чёрный список можно внести только компанию, с которой у вас был рейс. Если это мошенники — нажмите «Пожаловаться модератору»', 403);
-    // правка своей записи компанию повторно не уведомляет
-    const again = !!q1('SELECT 1 FROM blacklist WHERE company_id = ? AND author_company = ?', b.companyId, req.user.company_id);
+    // правка своей записи без изменений компанию не уведомляет; изменённая запись снимает прежний ответ (он был на другой текст)
+    // и компания может ответить заново
+    const prev = q1('SELECT reason, review, reply FROM blacklist WHERE company_id = ? AND author_company = ?', b.companyId, req.user.company_id);
+    const changed = prev && (prev.reason !== b.reason || prev.review !== b.review);
     run(
       `INSERT INTO blacklist(company_id, author_user, author_company, reason, review) VALUES(?, ?, ?, ?, ?)
-       ON CONFLICT(company_id, author_company) DO UPDATE SET reason = excluded.reason, review = excluded.review`,
-      b.companyId, req.user.id, req.user.company_id, b.reason, b.review,
+       ON CONFLICT(company_id, author_company) DO UPDATE SET reason = excluded.reason, review = excluded.review, reply = CASE WHEN ? THEN '' ELSE reply END`,
+      b.companyId, req.user.id, req.user.company_id, b.reason, b.review, changed ? 1 : 0,
     );
     L.resetCompanyCache();
-    if (!again) notify(q('SELECT id FROM users WHERE company_id = ?', b.companyId).map((u) => u.id), {
+    if (changed) notify(q('SELECT id FROM users WHERE company_id = ?', b.companyId).map((u) => u.id), {
+      kind: 'system', title: 'Запись о вашей компании в чёрном списке изменена', body: prev.reply ? 'Прежний ответ снят — можно ответить на новый текст' : 'Вы можете ответить на неё на странице своей компании', link: `/company/${b.companyId}`,
+    });
+    if (!prev) notify(q('SELECT id FROM users WHERE company_id = ?', b.companyId).map((u) => u.id), {
       kind: 'system', title: 'О вашей компании появилась запись в чёрном списке', body: 'Вы можете ответить на неё на странице своей компании', link: `/company/${b.companyId}`,
     });
     res.json({ ok: true });
@@ -125,8 +130,10 @@ export default function companyRoutes(app) {
   // Компания вправе один раз ответить на запись о себе.
   app.post('/api/blacklist/:id/reply', auth, owner, (req, res) => {
     const { reply } = parse(z.object({ reply: z.string().trim().min(3).max(1000) }), req.body);
-    const changed = run('UPDATE blacklist SET reply = ? WHERE id = ? AND company_id = ?', reply, id(req), req.user.company_id).changes;
-    if (!changed) throw bad('not_found', 'Запись не найдена', 404);
+    const row = q1('SELECT reply FROM blacklist WHERE id = ? AND company_id = ?', id(req), req.user.company_id);
+    if (!row) throw bad('not_found', 'Запись не найдена', 404);
+    if (row.reply) throw bad('state', 'Ответ уже опубликован', 409);
+    run(`UPDATE blacklist SET reply = ? WHERE id = ? AND company_id = ? AND reply = ''`, reply, id(req), req.user.company_id);
     res.json({ ok: true });
   });
   app.delete('/api/blacklist/:id', auth, (req, res) => {

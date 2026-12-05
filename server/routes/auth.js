@@ -249,7 +249,8 @@ export default function authRoutes(app) {
     const otp = ticket ? q1('SELECT * FROM login_codes WHERE ticket = ? AND phone = ? AND reg_token IS NULL', ticket, phone) : null;
     // код из Telegram действует только после того, как бот отправил его в чат: пока человек не поделился номером,
     // кода никто не видел, и принять его — значит дать постороннему угадывать вслепую
-    if (!otp || otp.expires < Date.now() || otp.tg_start || otp.channel === 'wa') throw bad('code_expired', 'Код устарел, запросите новый');
+    if (otp && otp.expires >= Date.now() && otp.tg_start) throw bad('code_expired', 'Сначала откройте бота в Telegram и нажмите «Поделиться номером» — код придёт туда');
+    if (!otp || otp.expires < Date.now() || otp.channel === 'wa') throw bad('code_expired', 'Код устарел, запросите новый');
     // неверные вводы считаются на сам код: перебор упирается в число кодов на номер, а чужой вход не страдает
     if (otp.attempts >= CODE_TRIES) throw bad('rate_limit', 'Слишком много неверных кодов. Запросите новый код', 429);
     const given = String(req.body?.code || '').trim();
@@ -432,7 +433,8 @@ export default function authRoutes(app) {
         run('DELETE FROM vehicles WHERE company_id = ?', mine);
         run('DELETE FROM invites WHERE company_id = ?', mine);
         // запись водителя без компании названа его именем — оно стирается вместе с остальным
-        run(`UPDATE companies SET bin = NULL, about = '', name = CASE WHEN form = '' THEN 'Аккаунт удалён' ELSE name END WHERE id = ?`, mine);
+        // тариф Pro снимается (платить за него больше некому); отметка проверки остаётся — на ней держится вес старых отзывов
+        run(`UPDATE companies SET bin = NULL, about = '', plan = 'free', plan_until = NULL, name = CASE WHEN form = '' THEN 'Аккаунт удалён' ELSE name END WHERE id = ?`, mine);
       } else {
         // компания работает дальше: объявления, вакансии, услуги и текущие сделки человека переходят владельцу
         const boss = (others.find((o) => o.company_role === 'owner') || others[0]).id;
@@ -450,7 +452,8 @@ export default function authRoutes(app) {
         run(`UPDATE trips SET customer_user = ? WHERE customer_user = ? AND status = 'active'`, boss, u.id);
         run(`UPDATE trips SET carrier_user = ? WHERE carrier_user = ? AND status = 'active'`, boss, u.id);
         // сотрудник уходит из команды в свою пустую компанию — как при удалении из команды
-        const own = insert(`INSERT INTO companies(name, form, kind) VALUES('—', 'ИП', ?)`, u.role);
+        // без формы ИП: человек её не указывал, а «ИП —» выглядит как настоящая компания
+        const own = insert(`INSERT INTO companies(name, form, kind) VALUES('Аккаунт удалён', '', ?)`, u.role);
         run(`UPDATE users SET company_id = ?, company_role = 'owner' WHERE id = ?`, own, u.id);
       }
       // записи, оставшиеся в прежних компаниях человека: его объявления о работе закрываются, номер стирается везде
@@ -460,6 +463,9 @@ export default function authRoutes(app) {
       // в завершённых рейсах человек остаётся водителем, но без имени и номера
       run(`UPDATE trips SET driver_name = '', driver_phone = '' WHERE driver_user = ?`, u.id);
       run(`UPDATE trips SET driver_phone = '' WHERE driver_phone = ? AND status != 'active'`, u.phone);
+      // отзывы о водителе привязаны к номеру: без этого номер и имя остались бы открытым текстом,
+      // а новый владелец номера получил бы чужие отзывы
+      run(`UPDATE driver_reviews SET driver_phone = ?, driver_name = '' WHERE driver_phone = ?`, `deleted-${u.id}`, u.phone);
       for (const t of ['notifications', 'searches', 'marks', 'listing_views', 'feedback']) run(`DELETE FROM ${t} WHERE user_id = ?`, u.id);
       run('DELETE FROM invites WHERE phone = ? OR user_id = ?', u.phone, u.id);
       for (const t of ['login_codes', 'known_devices', 'tg_links']) run(`DELETE FROM ${t} WHERE phone = ?`, u.phone);
@@ -477,7 +483,7 @@ export default function authRoutes(app) {
   const companySchema = z.object({
     about: z.string().max(1000).optional(),
     cityId: z.string().refine((c) => cityById.has(c), 'Неизвестный город').nullable().optional(),
-    bin: z.string().trim().max(12).optional(),
+    bin: z.string().max(30).transform((s) => s.replace(/[\s-]/g, '')).optional(), // «1234 5678 9012» и «1234-5678-9012» — тоже БИН
   });
   app.patch('/api/company', L.auth, L.owner, (req, res) => {
     const b = parse(companySchema, req.body);

@@ -5,7 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 export interface City { id: string; ru: string; kz: string; en: string; zh: string; country: string; lat: number; lon: number; region: string }
 export interface Company {
   id: number; name: string; form: string; kind: string; verified: string; rating: number | null;
-  reviews: number; trips: number; blacklisted: number; pro?: boolean; banned?: boolean; indicator: 'green' | 'red' | 'gray';
+  reviews: number; trips: number; blacklisted: number; pro?: boolean; banned?: boolean; indicator: 'green' | 'red' | 'gray'; why?: string | null;
   /** образец с пометкой «Пример»: за ним нет человека, откликнуться нельзя */
   sample?: boolean;
 }
@@ -82,10 +82,11 @@ export const FIELD_L: Record<string, string> = {
   rate: 'Ставка', price: 'Цена', description: 'Описание', text: 'Текст', message: 'Сообщение', title: 'Заголовок', body: 'Текст', brand: 'Марка', plate: 'Госномер',
   points: 'Маршрут', dateFrom: 'Дата начала', dateTo: 'Дата окончания', reason: 'Причина', review: 'Отзыв', note: 'Комментарий', salary: 'Оплата', position: 'Должность',
   reply: 'Ответ', vehicle: 'Машина', experience: 'Стаж', rating: 'Оценка', cityId: 'Город', role: 'Роль', kind: 'Тип',
+  companyForm: 'Форма компании', trucks: 'Число машин', currency: 'Валюта', licenses: 'Права',
 };
 export const RULE_L: Record<string, string> = {
   required: 'обязательное поле', min_len: 'не короче {n} симв.', max_len: 'не длиннее {n} симв.', min: 'не меньше {n}', max: 'не больше {n}',
-  email: 'проверьте адрес почты', invalid: 'недопустимое значение',
+  email: 'проверьте адрес почты', invalid: 'недопустимое значение', gt: 'больше {n}',
 };
 export async function api<T = any>(url: string, method = 'GET', body?: unknown): Promise<T> {
   let res: Response;

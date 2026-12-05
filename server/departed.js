@@ -36,6 +36,8 @@ export function rememberDeparted(companyId, phone) {
   const trouble = c.banned
     || q1('SELECT 1 FROM blacklist WHERE company_id = ? LIMIT 1', companyId)
     || q1('SELECT 1 FROM reviews WHERE target_company = ? AND rating <= 2 LIMIT 1', companyId)
+    || q1('SELECT 1 FROM service_reviews WHERE target_company = ? AND rating <= 2 LIMIT 1', companyId)
+    || q1('SELECT 1 FROM broker_reviews WHERE target_company = ? AND rating <= 2 LIMIT 1', companyId)
     || q1(`SELECT 1 FROM complaints WHERE company_id = ? AND status = 'open' LIMIT 1`, companyId);
   if (!trouble) return;
   for (const m of [mark('phone', phone), c.bin && mark('bin', c.bin)].filter(Boolean))

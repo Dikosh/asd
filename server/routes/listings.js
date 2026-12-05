@@ -102,6 +102,8 @@ export function passes(l, f) {
   const kzt = toKzt(l.rate, l.currency);
   if (n(f.rateMin) !== undefined && !(kzt >= n(f.rateMin))) return false;
   if (n(f.rateMax) !== undefined && !(l.rate && kzt <= n(f.rateMax))) return false;
+  // «с» позже «по» — подходящих дат нет (так бывает только по ссылке или в старом сохранённом поиске)
+  if (DATE.test(f.dateFrom || '') && DATE.test(f.dateTo || '') && f.dateFrom > f.dateTo) return false;
   if (DATE.test(f.dateFrom || '') && l.dateTo < f.dateFrom) return false;
   if (DATE.test(f.dateTo || '') && l.dateFrom > f.dateTo) return false;
   const loading = String(f.loading || '').split(',').filter((x) => L.LOADING.includes(x));
@@ -130,6 +132,8 @@ export function passes(l, f) {
   const from = cityById.get(f.from);
   const to = cityById.get(f.to);
   const via = cityById.get(f.via); // промежуточный пункт: «еду из A через B в C»
+  // города нет в справочнике (старая ссылка, опечатка в адресе) — не «все объявления», а ничего
+  if ((has(f.from) && !from) || (has(f.to) && !to) || (has(f.via) && !via)) return false;
   // по умолчанию ищем город с окрестностями: груз из Каскелена должен находиться по запросу «Алматы».
   // У разгрузки свой радиус (rTo); без него — тот же, что у погрузки
   const radius = Math.min(n(f.radius) ?? 50, 500);
@@ -249,19 +253,20 @@ const weightBand = (w) => (w == null ? null : w <= 5 ? 0 : 1);
 export function marketRate(kind, { exceptId = 0, bodyType = null, km = null, weight = null, fromId = null, toId = null } = {}) {
   const all = priceSamples(kind, { exceptId });
   const steps = [
-    fromId && toId && bodyType && ['direction', (r) => r.from_id === fromId && r.to_id === toId && r.body_type === bodyType],
+    fromId && toId && bodyType && ['direction', (r) => r.from_id === fromId && r.to_id === toId && r.body_type === bodyType, true],
     fromId && toId && ['direction', (r) => r.from_id === fromId && r.to_id === toId],
-    km != null && ['similar', (r) => kmBand(r.km) === kmBand(km) && (weight == null || weightBand(r.weight) === weightBand(weight)) && (!bodyType || r.body_type === bodyType)],
+    km != null && ['similar', (r) => kmBand(r.km) === kmBand(km) && (weight == null || weightBand(r.weight) === weightBand(weight)) && (!bodyType || r.body_type === bodyType), true],
     km != null && ['similar', (r) => kmBand(r.km) === kmBand(km) && (weight == null || weightBand(r.weight) === weightBand(weight))],
     km != null && ['similar', (r) => kmBand(r.km) === kmBand(km)],
-    km == null && ['similar', (r) => !bodyType || r.body_type === bodyType],
+    km == null && ['similar', (r) => !bodyType || r.body_type === bodyType, true],
   ].filter(Boolean);
-  for (const [basis, fit] of steps) {
+  // anyBody — по нужному кузову данных мало, ставка посчитана по всем кузовам: экраны об этом говорят
+  for (const [basis, fit, bodyOk] of steps) {
     const rows = all.filter(fit);
     if (rows.length < 5 || new Set(rows.map((r) => r.company_id)).size < 3) continue;
     const perKm = rows.map((r) => r.rate / r.km).sort((x, y) => x - y);
     const at = (p) => Math.round(perKm[Math.floor((perKm.length - 1) * p)]);
-    return { low: at(0.25), median: at(0.5), high: at(0.75), sample: perKm.length, basis };
+    return { low: at(0.25), median: at(0.5), high: at(0.75), sample: perKm.length, basis, anyBody: !!bodyType && !bodyOk };
   }
   return null;
 }

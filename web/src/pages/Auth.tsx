@@ -10,6 +10,11 @@ const CODES = [
   { value: '+993', label: '🇹🇲 +993' }, { value: '+86', label: '🇨🇳 +86' }, { value: '+375', label: '🇧🇾 +375' }, { value: '+994', label: '🇦🇿 +994' },
   { value: '+995', label: '🇬🇪 +995' }, { value: '+90', label: '🇹🇷 +90' },
 ];
+// сколько цифр номера после кода страны и пример — кнопка и подсказка по стране, а не казахстанские для всех
+const PHONE_LEN: Record<string, [number, string]> = {
+  '+7': [10, '701 123 45 67'], '+998': [9, '90 123 45 67'], '+996': [9, '700 123 456'], '+992': [9, '90 123 4567'], '+993': [8, '65 12 34 56'],
+  '+86': [11, '131 2345 6789'], '+375': [9, '29 123 45 67'], '+994': [9, '50 123 45 67'], '+995': [9, '555 12 34 56'], '+90': [10, '532 123 45 67'],
+};
 interface Invite { name: string; companyName: string; companyForm: string; role: string }
 interface PublicListing { id: number; kind: 'cargo' | 'truck' | 'relocation'; points: string[]; bodyType: string | null; cargoType: string | null; weight: number | null; dateFrom: string; dateTo: string; rate: number | null; currency: string; distanceKm: number }
 
@@ -53,7 +58,8 @@ export default function AuthPage() {
     return prefix === '+7' && d.length === 11 && (d[0] === '7' || d[0] === '8') ? d.slice(1) : d;
   })();
   const phone = prefix + local;
-  const phoneOk = prefix === '+7' ? local.length === 10 : local.length >= 7;
+  const [phoneLen, phoneEx] = PHONE_LEN[prefix] || [10, '701 123 45 67'];
+  const phoneOk = local.length === phoneLen;
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
     await act(fn);
@@ -147,7 +153,15 @@ export default function AuthPage() {
     };
   }, [step, waUrl]);
   const register = () =>
-    run(async () => setMe(await api<Me>('/auth/register', 'POST', joining ? { regToken, name: reg.name, email: reg.email, joinInvite: true, accept } : { regToken, ...reg, ...(isDriver ? { companyName: reg.name.trim(), companyForm: '' } : {}), accept })));
+    run(async () => {
+      try {
+        setMe(await api<Me>('/auth/register', 'POST', joining ? { regToken, name: reg.name, email: reg.email, joinInvite: true, accept } : { regToken, ...reg, ...(isDriver ? { companyName: reg.name.trim(), companyForm: '' } : {}), accept }));
+      } catch (e) {
+        // подтверждение номера устарело (долго заполняли) — назад к номеру; введённые имя и компания остаются
+        if (e instanceof ApiError && e.code === 'code_expired') setStep('phone');
+        throw e;
+      }
+    });
   const demo = (role: string) => run(async () => setMe(await api<Me>('/auth/demo', 'POST', { role })));
 
   const features = [
@@ -219,7 +233,7 @@ export default function AuthPage() {
               <Field label={t('Номер телефона')}>
                 <div className="phone-row">
                   <Select value={prefix} onChange={setPrefix} options={CODES} />
-                  <input ref={phoneInput} type="tel" inputMode="tel" autoFocus placeholder="701 123 45 67" value={number} onChange={(e) => setNumber(e.target.value)} autoComplete="tel-national" />
+                  <input ref={phoneInput} type="tel" inputMode="tel" autoFocus placeholder={phoneEx} value={number} onChange={(e) => setNumber(e.target.value)} autoComplete="tel-national" />
                 </div>
               </Field>
               {smsButton && <button className="btn primary block" disabled={busy || !phoneOk}>{t('Получить код')}</button>}
@@ -233,7 +247,7 @@ export default function AuthPage() {
                   <MessageCircle size={16} /> {t('Войти через WhatsApp')}
                 </button>
               )}
-              {!phoneOk && number.replace(/\D/g, '').length > 0 && <p className="muted small">{t('Введите номер полностью: 10 цифр, например 701 123 45 67')}</p>}
+              {!phoneOk && number.replace(/\D/g, '').length > 0 && <p className="muted small">{t('Введите номер полностью: {n} цифр, например {ex}', { n: phoneLen, ex: phoneEx })}</p>}
             </>
           )}
           {step === 'code' && (
@@ -336,6 +350,7 @@ export default function AuthPage() {
               </label>
               <button className="btn primary block" disabled={busy || regMissing.length > 0}>{joining ? t('Присоединиться') : t('Зарегистрироваться')}</button>
               {regMissing.length > 0 && <p className="muted small">{t('Осталось заполнить')}: {regMissing.join(', ')}</p>}
+              <button type="button" className="btn ghost block" onClick={() => setStep('phone')}>{t('Изменить номер')}</button>
             </>
           )}
         </form>

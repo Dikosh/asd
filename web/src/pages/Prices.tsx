@@ -7,7 +7,7 @@ import { Empty, Loading, Select, Tabs } from '../ui';
 
 interface Stats {
   sample: number;
-  bands: { band: 'short' | 'mid' | 'long'; low: number; median: number; high: number; sample: number }[];
+  bands: { band: 'short' | 'mid' | 'long'; low: number; median: number; high: number; sample: number; anyBody?: boolean }[];
   directions: { fromId: string; toId: string; count: number; distanceKm: number; rate: number; perKm: number }[];
   byBody: { body: string; count: number; perKm: number }[];
 }
@@ -37,7 +37,7 @@ export default function PricesPage() {
               {data.bands.map((b) => (
                 <div className="stat" key={b.band}>
                   <b>{num(b.median)} ₸/{t('км')}</b>
-                  <span>{t(BAND_L[b.band])} · {t('чаще всего {a}–{b}', { a: num(b.low), b: num(b.high) })}</span>
+                  <span>{t(BAND_L[b.band])} · {t('чаще всего {a}–{b}', { a: num(b.low), b: num(b.high) })}{b.anyBody && ` · ${t('по этому кузову мало данных — по всем кузовам')}`}</span>
                 </div>
               ))}
               <div className="stat"><b>{num(data.sample)}</b><span>{t('ставок в расчёте')}</span></div>

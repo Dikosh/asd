@@ -1039,6 +1039,10 @@ export default function dealRoutes(app) {
     const t = tripOf(req);
     const { reason } = parse(z.object({ reason: z.string().trim().min(5).max(500) }), req.body);
     if (t.status !== 'active') throw bad('state', 'Рейс уже завершён', 409);
+    // доставку уже отметили: заказчик подтверждает её или жалуется модератору — «сорвать» доставленный рейс нельзя,
+    // иначе подтверждение (и автозавершение через 72 часа) обходится, а у перевозчика пропадает завершённый рейс
+    if (t.stage === 'delivered' && t.customer_company === req.user.company_id)
+      throw bad('state', 'Перевозчик отметил доставку. Подтвердите её или, если груз не доставлен, пожалуйтесь модератору', 409);
     tx(() => {
       run(`UPDATE trips SET status = 'failed', finished_at = ?, share_gps = 0, fail_reason = ?, failed_by = ? WHERE id = ?`, L.now(), reason, req.user.company_id, t.id);
       // объявление на одну машину закрывается: перевозка не состоялась, для новой его размещают заново.

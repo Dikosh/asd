@@ -83,6 +83,7 @@ test('первый вход: ссылка на бота → «Поделитьс
   const unseen = q1(`SELECT code FROM login_codes WHERE phone = '+77011112233' ORDER BY rowid DESC LIMIT 1`).code;
   const early = await me('POST', '/api/auth/verify', { phone: '+77011112233', code: unseen });
   assert.deepEqual([early.status, early.data.error], [400, 'code_expired']);
+  assert.match(early.data.message, /Поделиться номером/, 'человек узнаёт, что делать, а не «код устарел»');
 
   sent.length = 0;
   await telegram.handleUpdate(msg(5001, { text: `/start ${start}` }));

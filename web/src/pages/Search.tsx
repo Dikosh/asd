@@ -359,8 +359,8 @@ export default function SearchPage() {
               <Chips options={opts(meta.loading, LOADING_L)} value={f.loading ? f.loading.split(',') : []} onChange={(v: string[]) => set('loading', v.join(','))} />
             </div>
             <div className="grid2">
-              {numField('rateMin', t('Ставка от'), true)}
-              {numField('rateMax', t('Ставка до'), true)}
+              {numField('rateMin', t('Ставка от, ₸'), true)}
+              {numField('rateMax', t('Ставка до, ₸'), true)}
             </div>
             <Field label={t('Валюта')}><Select value={f.currency || ''} onChange={(v) => set('currency', v)} placeholder={t('Любая')} options={meta.currencies.map((c) => ({ value: c, label: c }))} /></Field>
             <div className="field">

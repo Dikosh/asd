@@ -934,3 +934,4 @@ input[aria-invalid='true']:focus, select[aria-invalid='true']:focus, textarea[ar
 .chip.score:disabled { cursor: default; }
 .chip.score svg { color: #f5a623; }
 .btn.small { padding: 6px 12px; font-size: 13px; min-height: 0; }
+.warn-text, .warn-text a { color: var(--amber); }

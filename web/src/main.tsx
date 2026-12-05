@@ -33,13 +33,15 @@ function ReviewGate() {
   const [rating, setRating] = useState(0);
   const [text, setText] = useState('');
   const [later, setLater] = useState<number[]>([]);
-  const p = me?.pendingReviews.find((r) => !later.includes(r.tripId) || Date.now() - Date.parse(r.finishedAt) > REVIEW_GRACE_MS);
+  // окно можно закрыть всегда — искать и смотреть никто не мешает; после трёх дней без отзыва сервер не даёт размещать
+  // объявления и откликаться, а окно возвращается при следующем заходе на сайт
+  const p = me?.pendingReviews.find((r) => !later.includes(r.tripId));
   const loc = useLocation();
   // на странице того же рейса отзыв оставляют в его карточке; на остальных страницах окно показывается всегда
   if (!p || loc.pathname.startsWith(`/trip/${p.tripId}`) || loc.pathname.startsWith('/d/') || loc.pathname.startsWith('/t/')) return null;
   const canDefer = Date.now() - Date.parse(p.finishedAt) < REVIEW_GRACE_MS;
   return (
-    <Modal title={t('Как прошёл рейс?')} onClose={canDefer ? () => setLater((x) => [...x, p.tripId]) : undefined}>
+    <Modal title={t('Как прошёл рейс?')} onClose={() => setLater((x) => [...x, p.tripId])}>
       {/* о каком рейсе речь — окно может появиться поверх другого, ещё идущего рейса */}
       <p className="muted small">{t('Рейс №{n}', { n: p.tripId })}{p.points?.length ? ` · ${routeName(p.points)}` : ''}</p>
       <p><b>{t('Оцените компанию «{name}»', { name: p.companyName })}</b></p>
@@ -58,7 +60,7 @@ function ReviewGate() {
       >
         {t('Отправить отзыв')}
       </button>
-      {canDefer && <button className="btn ghost block" onClick={() => setLater((x) => [...x, p.tripId])}>{t('Позже')}</button>}
+      <button className="btn ghost block" onClick={() => setLater((x) => [...x, p.tripId])}>{t('Позже')}</button>
       <p className="muted small center">{canDefer ? t('Можно отложить: без отзыва работа заблокируется через три дня после рейса.') : t('Без отзыва нельзя размещать объявления и откликаться.')}</p>
     </Modal>
   );

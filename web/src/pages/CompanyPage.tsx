@@ -3,22 +3,17 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, BadgeCheck, Ban, EyeOff, FileCheck2, Flag, Handshake, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { api, Company, DOC_L, fmtDate, Listing, ROLE_L, t, useApp, useLoad } from '../core';
-import { CompanyBadge, Empty, Field, Loading, Modal, ReasonModal, Stars } from '../ui';
+import { CompanyBadge, Empty, Field, indicatorInfo, Loading, Modal, ReasonModal, Stars } from '../ui';
 import { ReviewItem, ReviewList } from '../reviews';
 import { ComplaintModal, ContactButtons, ListingCard } from '../listing';
 
 type Full = Company & {
   bin: string | null; binValid: boolean; about: string; cityId: string | null; since: string; mine: boolean; isPartner: boolean; isBlocked: boolean; hadDeal: boolean; vehicles: number; documents: string[];
   contacts: { name: string; phone: string; role: string }[]; contactLimit?: boolean;
-  reviewList: { rating: number; text: string; createdAt: string; author: string; authorId: number }[];
+  reviewList: { rating: number; text: string; createdAt: string; author: string; authorId: number; counted?: boolean }[];
   serviceReviews?: (ReviewItem & { category: string })[];
   blacklist: { id: number; reason: string; review: string; reply: string; createdAt: string; author: string; authorId: number; counted: number | boolean }[];
   listings: Listing[];
-};
-const IND: Record<string, [string, string]> = {
-  green: ['Хорошая репутация', 'Отзывы положительные, жалоб нет.'],
-  red: ['Много плохих отзывов', 'Низкие оценки или несколько записей в чёрном списке. Будьте осторожны с предоплатой.'],
-  gray: ['Пока мало отзывов', 'Зелёный индикатор получает проверенная компания с оценкой от 4 минимум от трёх разных проверенных партнёров и без записей в чёрном списке. Пока этого нет — индикатор серый.'],
 };
 
 export default function CompanyPage() {
@@ -44,7 +39,7 @@ export default function CompanyPage() {
             <div className="muted">{t(ROLE_L[c.kind])}{c.cityId ? ` · ${cityName(c.cityId)}` : ''} · {t('на платформе с {d}', { d: fmtDate(c.since) })}</div>
             <div className={`market ${c.indicator === 'red' ? 'low' : c.indicator === 'green' ? 'ok' : ''}`}>
               {c.indicator === 'red' ? <ShieldAlert size={20} /> : <ShieldCheck size={20} />}
-              <div><b>{t(IND[c.indicator][0])}</b><span>{t(IND[c.indicator][1])}</span></div>
+              <div><b>{t(indicatorInfo(c)[0])}</b><span>{t(indicatorInfo(c)[1])}</span></div>
             </div>
             <div className="company-stats">
               <div><b>{c.trips}</b><span>{t('рейсов')}</span></div>
@@ -63,7 +58,10 @@ export default function CompanyPage() {
                 <div className="card review" key={i}>
                   <div className="row between"><Stars value={r.rating} size={15} /><span className="muted small">{fmtDate(r.createdAt)}</span></div>
                   {r.text && <p>{r.text}</p>}
-                  <Link to={`/company/${r.authorId}`} className="muted small">{r.author}</Link>
+                  <span className="muted small">
+                    <Link to={`/company/${r.authorId}`}>{r.author}</Link>
+                    {r.counted === false && ` · ${t('компания не проверена — в оценке не учитывается')}`}
+                  </span>
                 </div>
               ))}
               {c.reviewList.length === 0 && <div className="card"><Empty title={t('Отзывов пока нет')} text={t('Отзывы появляются после завершённых рейсов.')} /></div>}

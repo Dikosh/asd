@@ -6,7 +6,7 @@ import {
   Route as RouteIcon, Search, Send, Settings, ShieldCheck, Trash2, TrendingUp, Truck, Upload, UserRound, Users, UsersRound, Wallet,
 } from 'lucide-react';
 import { api, companyTitle, BODY_L, Company, DOC_L, fmtDate, fmtStamp, fmtTime, fmtWhen, KIND_L, LOADING_L, Me, money, num, opts, prepareUpload, ROLE_L, t, Trip, useApp, useEvent, useLoad } from '../core';
-import { Chips, CitySelect, CompanyBadge, Empty, Field, LangSwitch, Loading, Modal, Select, Tabs, ReasonModal } from '../ui';
+import { Chips, CitySelect, CompanyBadge, Empty, Field, LangSwitch, Linkify, Loading, Modal, Select, Tabs, ReasonModal } from '../ui';
 import { TripSummary } from './TripPage';
 import { ComplaintModal, ContactButtons } from '../listing';
 import { AdminExtra, Partners, PlanCard, Team } from './CabinetExtra';
@@ -135,7 +135,7 @@ function Profile() {
         </div>
         <div className="grid2">
           <Field label={t('БИН / ИИН')} hint={comp.bin && comp.bin.length === 12 ? undefined : t('12 цифр — проверяем контрольный разряд')}>
-            <input inputMode="numeric" maxLength={12} value={comp.bin} onChange={(e) => setComp({ ...comp, bin: e.target.value.replace(/\D/g, '') })} />
+            <input inputMode="numeric" maxLength={20} value={comp.bin} onChange={(e) => setComp({ ...comp, bin: e.target.value.replace(/\D/g, '').slice(0, 12) })} />
           </Field>
           <Field label={t('Город')}><CitySelect value={comp.cityId} onChange={(v) => setComp({ ...comp, cityId: v })} /></Field>
         </div>
@@ -356,7 +356,7 @@ function Messages({ chatId }: { chatId: number | null }) {
                   m.file.mime.startsWith('image/')
                     ? <a className="msg-file" href={`/api/files/${m.file.id}`} target="_blank" rel="noreferrer"><img src={`/api/files/${m.file.id}`} alt={m.file.filename} loading="lazy" /></a>
                     : <a className="msg-file doc" href={`/api/files/${m.file.id}`} target="_blank" rel="noreferrer"><FileText size={16} /> {m.file.filename}</a>
-                ) : <p>{m.text}</p>}
+                ) : <p>{m.warn && !m.mine ? m.text : <Linkify text={m.text} />}</p>}
                 {m.warn && <div className="msg-warn">{t('Осторожно: сотрудники Ovi не просят код из SMS и переводы на карту. Не отправляйте деньги незнакомой компании.')}</div>}
                 <span>{fmtTime(m.createdAt)}{m.mine && (m.isRead ? ' ✓✓' : ' ✓')}</span>
               </div>
@@ -717,6 +717,7 @@ function SettingsTab() {
           <>
             <label className="switch">{toggle('nearCargo', true)}<span>{t('Грузы рядом со мной')}</span></label>
             <p className="muted small">{t('Новый груз с погрузкой до 150 км от вашего города, последней точки GPS или выгрузки текущего рейса. Если в разделе «Машины» есть ваша машина, придут только подходящие под неё. Не больше 10 в сутки.')}</p>
+            {!me!.company.cityId && <p className="small warn-text"><Link to="/cabinet/profile">{t('Город не указан — укажите его в профиле, иначе грузы рядом будут приходить только по GPS во время рейса')}</Link></p>}
           </>
         )}
       </div>
@@ -734,7 +735,7 @@ function SettingsTab() {
         <p className="muted small">{t('Имя, телефон, почта, уведомления и подписки будут удалены, вход закроется на всех устройствах. В рейсах и переписке у партнёров останется запись «Аккаунт удалён». С этим номером потом можно зарегистрироваться заново.')}</p>
         <p className="muted small"><Link to="/privacy" className="link">{t('Политика конфиденциальности')}</Link></p>
         <div className="row wrap">
-          <button className="btn ghost danger" onClick={() => confirm(t('Удалить аккаунт навсегда? Отменить это нельзя.')) && act(async () => { await api('/me', 'DELETE'); setMe(null); })}><Trash2 size={16} /> {t('Удалить аккаунт')}</button>
+          <button className="btn ghost danger" onClick={() => confirm(t('Удалить аккаунт навсегда? Отменить это нельзя.') + (me!.user.companyRole === 'owner' && me!.company.balance > 0 ? ' ' + t('На счёте компании {n} — если в ней никого не останется, эти деньги пропадут.', { n: money(me!.company.balance) }) : '')) && act(async () => { await api('/me', 'DELETE'); setMe(null); })}><Trash2 size={16} /> {t('Удалить аккаунт')}</button>
         </div>
       </div>
     </div>

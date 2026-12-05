@@ -668,6 +668,7 @@ export default function TripPage() {
               <textarea rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder={t('Комментарий — по желанию')} maxLength={1000} />
               <button className="btn primary block" disabled={!rating} onClick={() => post('review', { rating, text }, t('Спасибо за отзыв!'))}>{t('Отправить отзыв')}</button>
               <p className="muted small">{t('Партнёр увидит ваш отзыв после того, как оставит свой, или через 7 дней.')}</p>
+              {me?.company.verified !== 'verified' && <p className="muted small">{t('Ваша компания ещё не проверена: отзыв будет виден, но в оценку компании войдёт после проверки.')}</p>}
             </div>
           )}
           {!active && trip.canRateDriver && !trip.driverReviewed && trip.driver?.name && (
@@ -731,7 +732,9 @@ export default function TripPage() {
       {assign && <AssignModal trip={trip} onClose={() => setAssign(false)} onDone={() => { setAssign(false); reload(); }} />}
       {fail !== null && (
         <Modal title={t('Закрыть рейс как сорванный')} onClose={() => setFail(null)}>
-          <p className="muted small">{t('Используйте, если машина не приехала, груз не доставлен, пропала связь или вторая сторона отказалась. Рейс закроется, обе стороны смогут оставить отзыв, модератор получит сигнал.')}</p>
+          <p className="muted small">{trip.confirmed
+            ? t('Используйте, если машина не приехала, груз не доставлен, пропала связь или вторая сторона отказалась. Рейс закроется, обе стороны смогут оставить отзыв, модератор получит сигнал.')
+            : t('Перевозчик ещё не подтвердил рейс, поэтому отзыв по нему оставить будет нельзя. Если планы просто изменились — лучше «Отменить рейс».')}</p>
           <Field label={t('Что произошло')}><textarea rows={4} autoFocus value={fail} onChange={(e) => setFail(e.target.value)} maxLength={500} placeholder={t('Например: водитель не выходит на связь вторые сутки')} /></Field>
           <div className="row end">
             <button className="btn ghost" onClick={() => setFail(null)}>{t('Отмена')}</button>
