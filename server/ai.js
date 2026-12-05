@@ -73,33 +73,38 @@ export function scrub(text) {
 const S = (type) => ({ anyOf: [{ type }, { type: 'null' }] });
 const E = (values) => ({ anyOf: [{ type: 'string', enum: values }, { type: 'null' }] });
 const obj = (properties) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
-const PLACE = obj({ name: { type: 'string' }, region: S('string') });
+const PLACE = obj({ name: { type: 'string' }, region: { type: 'string' } });
 const LISTING_FIELDS = ['from', 'to', 'via', 'dateFrom', 'dateTo', 'bodyType', 'cargoType', 'weight', 'volume', 'trucks', 'rate', 'currency', 'payTerms', 'loading', 'adrClass', 'loadAddress', 'unloadAddress', 'loadTime', 'brand', 'note'];
-const LISTING_SCHEMA = obj({
+// У Claude в строгой схеме не больше 16 полей «или пусто» (anyOf), поэтому в разборе заявки пустое значение —
+// пустая строка, 0 или пустой список, а не null: cleanListing всё равно отбрасывает их как незаполненные.
+const STR = { type: 'string' };
+const NUM = { type: 'number' };
+const EMPTY_OK = (values) => ({ type: 'string', enum: [...values, ''] });
+export const LISTING_SCHEMA = obj({
   isListing: { type: 'boolean' },
-  from: { anyOf: [PLACE, { type: 'null' }] },
-  to: { anyOf: [PLACE, { type: 'null' }] },
+  from: PLACE,
+  to: PLACE,
   via: { type: 'array', items: PLACE },
-  dateFrom: S('string'),
-  dateTo: S('string'),
-  bodyType: E(L.BODY),
-  cargoType: E(L.CARGO),
-  weight: S('number'),
-  volume: S('number'),
-  trucks: S('integer'),
-  rate: S('number'),
-  currency: E(L.CURRENCIES),
+  dateFrom: STR,
+  dateTo: STR,
+  bodyType: EMPTY_OK(L.BODY),
+  cargoType: EMPTY_OK(L.CARGO),
+  weight: NUM,
+  volume: NUM,
+  trucks: { type: 'integer' },
+  rate: NUM,
+  currency: EMPTY_OK(L.CURRENCIES),
   payTerms: { type: 'array', items: { type: 'string', enum: L.PAY } },
   loading: { type: 'array', items: { type: 'string', enum: L.LOADING } },
-  adrClass: S('integer'),
-  loadAddress: S('string'),
-  unloadAddress: S('string'),
-  loadTime: S('string'),
-  brand: S('string'),
-  note: S('string'),
+  adrClass: { type: 'integer' },
+  loadAddress: STR,
+  unloadAddress: STR,
+  loadTime: STR,
+  brand: STR,
+  note: STR,
   uncertain: { type: 'array', items: { type: 'string', enum: LISTING_FIELDS } },
 });
-const SEARCH_SCHEMA = obj({
+export const SEARCH_SCHEMA = obj({
   kind: { type: 'string', enum: ['cargo', 'truck'] },
   from: { anyOf: [PLACE, { type: 'null' }] },
   to: { anyOf: [PLACE, { type: 'null' }] },
@@ -123,7 +128,7 @@ function todayKz() {
 
 const COMMON = `Ты помогаешь бирже грузов и транспорта Ovi (Казахстан и соседние страны). Люди пишут на казахском, русском, английском, китайском или вперемешку, с ошибками и сленгом.
 Правила:
-- Города называй так, как они называются сейчас по-русски (Чимкент → Шымкент, Алма-Ата → Алматы, Усть-Каменогорск оставь), область или страну — в region, если она понятна из текста или это небольшой посёлок; иначе region = null.
+- Города называй так, как они называются сейчас по-русски (Чимкент → Шымкент, Алма-Ата → Алматы, Усть-Каменогорск оставь), область или страну — в region, если она понятна из текста или это небольшой посёлок; иначе region — пустая строка.
 - Даты — в формате ГГГГ-ММ-ДД. «Сегодня», «завтра», «в пятницу», «на следующей неделе» считай от сегодняшней даты ниже; дата в прошлом без года — значит в следующем году.
 - Сленг кузовов: фура без уточнения — обычно тент (отметь bodyType как неуверенное), еврофура — тент, реф/рефка — рефрижератор, газель/будка — фургон, шаланда/площадка — площадка без бортов, низкорамник — трал.
 - Вес — в тоннах (кг переведи: 1500 кг = 1.5), объём — в кубометрах.
@@ -131,13 +136,14 @@ const COMMON = `Ты помогаешь бирже грузов и трансп�
 
 const LISTING_PROMPT = (kind) => `${COMMON}
 Задача: из текста заявки заполнить поля объявления о ${kind === 'truck' ? 'свободной машине (транспорте)' : 'грузе'}.
-- isListing = false, если в тексте нет ни маршрута, ни груза, ни машины (например, посторонний вопрос) — тогда остальное null.
-- from — пункт погрузки${kind === 'truck' ? ' (где машина свободна)' : ''}, to — пункт выгрузки${kind === 'truck' ? ' (куда готова ехать; нет — null)' : ''}, via — промежуточные пункты по порядку.
+- В этой задаче вместо null: пустая строка "" для текста, дат, кодов и мест (name: ""), 0 для чисел, пустой список для списков.
+- isListing = false, если в тексте нет ни маршрута, ни груза, ни машины (например, посторонний вопрос) — тогда остальное пустое.
+- from — пункт погрузки${kind === 'truck' ? ' (где машина свободна)' : ''}, to — пункт выгрузки${kind === 'truck' ? ' (куда готова ехать; нет — name "")' : ''}, via — промежуточные пункты по порядку.
 - dateFrom/dateTo — период погрузки${kind === 'truck' ? ' (когда машина свободна)' : ''}; одна дата — обе одинаковые.
-- rate — ставка за всю перевозку числом. В тенге «500» или «500к» в грузоперевозках почти всегда значит 500 000 — так и запиши и отметь rate как неуверенное. Ставка за км или за тонну — пересчитай на весь рейс, только если хватает данных, иначе null и запиши в note. Валюта: тенге/тг/₸ — KZT, доллары/$/у.е. — USD, рубли — RUB; не указана — null.
-- trucks — сколько машин нужно (по умолчанию null). adrClass — только если класс опасности назван явно.
+- rate — ставка за всю перевозку числом. В тенге «500» или «500к» в грузоперевозках почти всегда значит 500 000 — так и запиши и отметь rate как неуверенное. Ставка за км или за тонну — пересчитай на весь рейс, только если хватает данных, иначе 0 и запиши в note. Валюта: тенге/тг/₸ — KZT, доллары/$/у.е. — USD, рубли — RUB; не указана — "".
+- trucks — сколько машин нужно (не сказано — 0). adrClass — только если класс опасности назван явно.
 - brand — марка машины (для объявления о транспорте), loadTime — время погрузки, если названо.
-- note — коротко то, что важно и не попало в поля (особые условия, «растаможка на месте», «нужен коник»). Без телефонов, имён и ссылок. Нет — null.
+- note — коротко то, что важно и не попало в поля (особые условия, «растаможка на месте», «нужен коник»). Без телефонов, имён и ссылок. Нет — "".
 - uncertain — поля, которые ты угадал, а не прочитал прямо.
 Коды кузова (bodyType): ${list(BODY_RU)}.
 Коды груза (cargoType): ${list(CARGO_RU)}.

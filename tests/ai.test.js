@@ -77,6 +77,13 @@ test('подсказки модели совпадают со списками �
   assert.deepEqual(Object.keys(AI.CARGO_RU).sort(), [...L.CARGO].sort());
 });
 
+test('схемы ответа укладываются в предел Claude: не больше 16 полей «или пусто»', () => {
+  const unions = (x) => (Array.isArray(x) ? x.reduce((n, y) => n + unions(y), 0)
+    : x && typeof x === 'object' ? (x.anyOf || Array.isArray(x.type) ? 1 : 0) + Object.values(x).reduce((n, y) => n + unions(y), 0) : 0);
+  assert.ok(unions(AI.LISTING_SCHEMA) <= 16, `разбор заявки: ${unions(AI.LISTING_SCHEMA)}`);
+  assert.ok(unions(AI.SEARCH_SCHEMA) <= 16, `поиск: ${unions(AI.SEARCH_SCHEMA)}`);
+});
+
 test('из текста — поля формы: согласие, без телефонов, города по справочнику', async () => {
   const c = await signIn('customer');
   assert.equal((await c.get('/api/meta')).ai, true);
