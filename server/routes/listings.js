@@ -680,6 +680,9 @@ export default function listingRoutes(app) {
        WHERE t.listing_id = :l AND (:mine OR t.customer_company = :c OR t.carrier_company = :c) ORDER BY t.id`,
       { l: l.id, mine: l.mine ? 1 : 0, c: req.user.company_id },
     ).map((t) => ({ ...t, confirmed: !!t.confirmed }));
+    // растаможка по грузу уже выбрана (брокер или перевозчик «под ключ»): владельцу не предлагаем искать брокера,
+    // откликающимся — отклик «перевозка + растаможка»
+    out.customsChosen = !!q1(`SELECT 1 FROM broker_jobs WHERE listing_id = ? AND status != 'cancelled'`, l.id);
     if (l.mine) {
       out.responses = q(
         `SELECT r.id, r.message, r.price, r.currency, r.status, r.trucks, r.turnkey, r.created_at AS createdAt, r.user_id AS userId, u.name AS userName, u.phone, u.settings, u.company_id AS u_company,
@@ -696,8 +699,6 @@ export default function listingRoutes(app) {
     } else {
       if (l.myResponse) out.chatId = q1('SELECT id FROM chats WHERE listing_id = ? AND peer_id = ?', l.id, req.user.id)?.id || null;
       // сколько откликов ещё можно отправить (отозванные тоже считаются — это защита от спама)
-      // растаможка по грузу уже выбрана — отклик «перевозка + растаможка» не предлагаем
-      out.customsChosen = !!q1(`SELECT 1 FROM broker_jobs WHERE listing_id = ? AND status != 'cancelled'`, l.id);
       out.responsesLeft = Math.max(0, 3 - q1('SELECT COUNT(*) AS n FROM responses WHERE listing_id = ? AND company_id = ?', l.id, req.user.company_id).n);
     }
     res.json(out);

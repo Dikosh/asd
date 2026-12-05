@@ -490,7 +490,7 @@ export default function dealRoutes(app) {
     const sym = { KZT: '₸', USD: '$', RUB: '₽' }[b.currency] || b.currency;
     const v = b.vehicleId ? q1('SELECT brand, plate FROM vehicles WHERE id = ?', b.vehicleId) : null;
     const extra = [
-      b.turnkey ? '— возьмём и растаможку: цена за перевозку и таможенное оформление' : '',
+      b.turnkey ? '— возьмём и растаможку: цена — за перевозку и таможенное оформление вместе' : '',
       b.price ? `— ${String(Math.round(b.price)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} ${sym}${b.trucks > 1 ? ' за машину' : ''}` : '',
       l.kind !== 'truck' && b.trucks > 1 ? `— машин: ${b.trucks}` : '',
       v ? `— машина: ${v.brand}${v.plate ? `, ${v.plate}` : ''}` : '',

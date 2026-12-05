@@ -561,10 +561,16 @@ export default function TripPage() {
               <b><FileCheck2 size={16} /> {t('Растаможка входит в рейс')}</b>
               <p className="muted small">
                 {trip.turnkeyJob.status === 'completed' ? t('Таможенное оформление завершено.')
-                  : trip.turnkeyJob.status === 'done' ? (carrier ? t('Вы отметили, что таможня пройдена. Ждём подтверждения заказчика.') : t('Перевозчик отметил, что таможня пройдена. Проверьте и подтвердите в разделе «Рейсы».'))
-                  : carrier ? t('Вы оформляете и таможню. Когда таможня будет пройдена, отметьте это в разделе «Рейсы».') : t('Перевозчик оформляет и таможню. Цена рейса включает растаможку.')}
+                  : trip.turnkeyJob.status === 'done' ? (carrier ? t('Вы отметили, что таможня пройдена. Ждём подтверждения заказчика.') : t('Перевозчик отметил, что таможня пройдена. Проверьте и подтвердите.'))
+                  : carrier ? t('Вы оформляете и таможню. Когда таможня будет пройдена, отметьте это здесь.') : t('Перевозчик оформляет и таможню. Цена рейса включает растаможку.')}
               </p>
-              <Link to="/cabinet/trips" className="btn soft">{t('Таможенное оформление')}</Link>
+              {/* отметки растаможки прямо в рейсе — не нужно искать их в «Рейсах» */}
+              {carrier && trip.turnkeyJob.status === 'active' && (
+                <button className="btn primary" onClick={async () => confirm(t('Отметить, что таможня пройдена?')) && (await act(() => api(`/broker-jobs/${trip.turnkeyJob!.id}/done`, 'POST'), t('Отмечено'))) && reload()}>{t('Таможня пройдена')}</button>
+              )}
+              {!carrier && trip.turnkeyJob.status === 'done' && (
+                <button className="btn primary" onClick={async () => (await act(() => api(`/broker-jobs/${trip.turnkeyJob!.id}/confirm`, 'POST'), t('Оформление подтверждено'))) && reload()}>{t('Подтвердить оформление')}</button>
+              )}
             </div>
           )}
           {active && carrier && trip.confirmed && (

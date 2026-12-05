@@ -618,7 +618,7 @@ export function ListingForm() {
                 <input type="checkbox" checked={f.flags.includes('customs')} onChange={(e) => set({ flags: e.target.checked ? [...f.flags, 'customs'] : f.flags.filter((x) => x !== 'customs') })} />
                 <span>
                   <b>{t(FLAG_L.customs)}</b>
-                  <span className="field-hint">{t('Таможенные брокеры получат уведомление и смогут откликнуться. Перевозчика это не меняет.')}</span>
+                  <span className="field-hint">{t('Таможенные брокеры получат уведомление и смогут откликнуться. Перевозчик тоже может взять растаможку вместе с перевозкой.')}</span>
                 </span>
               </label>
             )}

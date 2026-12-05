@@ -216,14 +216,21 @@ export default function ListingPage() {
               </Link>
             )}
             {/* брокеру подсказка «найдите брокера» не нужна — ему показываем, что здесь ждут его услуг */}
-            {broker && customs && !l.mine && (
+            {broker && customs && !l.mine && !l.customsChosen && (
               <div className="banner customs">
                 <FileCheck2 size={20} />
                 <div><b>{t('Для этой перевозки нужен таможенный брокер')}</b><span>{t('Предложите свои услуги: откликнитесь и укажите стоимость оформления.')}</span></div>
                 {canRespond && <button className="btn primary" onClick={() => toForm()}>{t('Предложить услуги')}</button>}
               </div>
             )}
-            {!broker && (customs || l.international) && (
+            {/* перевозчику на грузе с растаможкой — подсказка, что её можно взять самому */}
+            {offersTruck && customs && !l.customsChosen && (
+              <div className="banner customs">
+                <FileCheck2 size={20} />
+                <div><b>{t('Заказчику нужен таможенный брокер')}</b><span>{t('Можете взять растаможку сами: включите «Возьмём и растаможку» в отклике и укажите одну цену.')}</span></div>
+              </div>
+            )}
+            {!broker && (customs || l.international) && !(customs && (l.customsChosen || offersTruck)) && (
               <Link to="/cabinet/catalog?kind=broker" className={`banner ${customs ? 'customs' : 'slim'}`}>
                 {customs ? <FileCheck2 size={20} /> : <Globe2 size={18} />}
                 <div>

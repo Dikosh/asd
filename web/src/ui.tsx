@@ -485,7 +485,8 @@ export function Logo() {
   );
 }
 
-const LANGS: [Lang, string, string][] = [['ru', 'РУС', 'Русский'], ['kz', 'ҚАЗ', 'Қазақша'], ['en', 'ENG', 'English'], ['zh', '中文', '中文']];
+// казахский — первым, как во всём продукте
+const LANGS: [Lang, string, string][] = [['kz', 'ҚАЗ', 'Қазақша'], ['ru', 'РУС', 'Русский'], ['en', 'ENG', 'English'], ['zh', '中文', '中文']];
 
 export function LangSwitch() {
   const { lang, setLang } = useApp();
