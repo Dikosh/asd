@@ -42,6 +42,8 @@ export interface Trip {
   id: number; status: 'active' | 'completed' | 'cancelled' | 'failed'; kind?: Kind; stage: string; signalLost?: boolean; failReason?: string; driverToken?: string; autoCompleteAt?: string | null; shareGps: boolean;
   /** рейс без GPS: перевозчик предложил ('asked') или заказчик согласился ('agreed') */
   noGps?: 'asked' | 'agreed' | null; points: string[]; listingId: number;
+  /** растаможку взял перевозчик вместе с перевозкой (отклик «под ключ») */
+  turnkeyJob?: { id: number; status: 'active' | 'done' | 'completed' } | null;
   cargoType: string | null; bodyType: string | null; weight: number | null; volume: number | null; distanceKm: number; price?: number | null; currency: string;
   createdAt: string; finishedAt: string | null; carrier: { companyId: number; name: string; userName: string; phone?: string; form?: string; bin?: string | null };
   customer: { companyId: number; name: string; userName?: string; phone?: string; form?: string; bin?: string | null };

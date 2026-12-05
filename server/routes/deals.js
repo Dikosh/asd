@@ -4,7 +4,7 @@ import { q, q1, run, insert, tx } from '../db.js';
 import { cityById, haversine, ROAD_FACTOR } from '../geo.js';
 import * as L from '../lib.js';
 import { notify, pushOnly } from '../notify.js';
-import { afterChoose, chooseBroker, isBroker } from './brokers.js';
+import { afterChoose, chooseBroker, isBroker, chooseTurnkey, dropTurnkey } from './brokers.js';
 import { rateLimit } from './auth.js';
 import { fileOut, fileSchema, saveFile, sendFile } from '../files.js';
 import { forgetRecommendations } from './listings.js';
@@ -103,6 +103,8 @@ function tripOut(t, viewer, full = false, mode = 'party') {
     shareGps: !!t.share_gps,
     // рейс без GPS: 'asked' — перевозчик предложил, 'agreed' — заказчик согласился (этапы без проверки по карте)
     noGps: t.no_gps || null,
+    // «под ключ»: растаможку по этому рейсу делает сам перевозчик (оформление в broker_jobs, отметки — в разделе «Рейсы»)
+    turnkeyJob: q1(`SELECT id, status FROM broker_jobs WHERE trip_id = ? AND status != 'cancelled'`, t.id) ?? null,
     points,
     listingId: t.listing_id,
     cargoType: t.cargo_type,
@@ -430,6 +432,8 @@ export default function dealRoutes(app) {
     // сколько машин предлагает перевозчик (для груза на несколько машин) и какая машина из парка
     trucks: z.number().int().min(1).max(50).default(1),
     vehicleId: z.number().int().positive().nullable().optional(),
+    // «под ключ»: и перевозка, и растаможка — только на груз, где нужен таможенный брокер
+    turnkey: z.boolean().default(false),
   });
   const freeTrucks = (listingId) => {
     const l = q1(`SELECT trucks, ${L.BOOKED('listings')} AS booked FROM listings WHERE id = ?`, listingId);
@@ -464,11 +468,16 @@ export default function dealRoutes(app) {
       if (free <= 0) throw bad('in_trip', 'По объявлению уже идёт рейс', 409);
       if (b.trucks > free) throw L.tbad('trucks', 'По объявлению осталось машин: {n}', { n: free }, 409);
     }
+    if (b.turnkey) {
+      if (broker || l.kind !== 'cargo' || !L.j(l.flags, []).includes('customs'))
+        throw bad('turnkey', 'Перевозку с растаможкой предлагают на груз, где заказчику нужен таможенный брокер', 400);
+      if (q1(`SELECT 1 FROM broker_jobs WHERE listing_id = ? AND status != 'cancelled'`, l.id)) throw bad('broker_chosen', 'Брокер по этому грузу уже выбран', 409);
+    }
     if (b.vehicleId && !q1('SELECT 1 FROM vehicles WHERE id = ? AND company_id = ?', b.vehicleId, req.user.company_id)) throw bad('vehicle', 'Машина не найдена в вашем парке', 404);
     if (q1(`SELECT 1 FROM responses WHERE listing_id = ? AND company_id = ? AND status = 'sent'`, l.id, req.user.company_id)) throw bad('duplicate', 'Вы уже откликнулись', 409);
     const out = tx(() => {
-      const id = insert('INSERT INTO responses(listing_id, user_id, company_id, message, price, currency, trucks, vehicle_id) VALUES(?, ?, ?, ?, ?, ?, ?, ?)',
-        l.id, req.user.id, req.user.company_id, b.message, b.price ?? null, b.currency, l.kind === 'truck' ? 1 : b.trucks, b.vehicleId ?? null);
+      const id = insert('INSERT INTO responses(listing_id, user_id, company_id, message, price, currency, trucks, vehicle_id, turnkey) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        l.id, req.user.id, req.user.company_id, b.message, b.price ?? null, b.currency, l.kind === 'truck' ? 1 : b.trucks, b.vehicleId ?? null, b.turnkey ? 1 : 0);
       let chat = q1('SELECT id FROM chats WHERE listing_id = ? AND peer_company = ?', l.id, req.user.company_id);
       if (!chat) chat = { id: insert('INSERT INTO chats(listing_id, owner_id, peer_id, owner_company, peer_company) VALUES(?, ?, ?, ?, ?)', l.id, l.user_id, req.user.id, l.company_id, req.user.company_id) };
       return { id, chatId: chat.id };
@@ -476,6 +485,7 @@ export default function dealRoutes(app) {
     const sym = { KZT: '₸', USD: '$', RUB: '₽' }[b.currency] || b.currency;
     const v = b.vehicleId ? q1('SELECT brand, plate FROM vehicles WHERE id = ?', b.vehicleId) : null;
     const extra = [
+      b.turnkey ? '— возьмём и растаможку: цена за перевозку и таможенное оформление' : '',
       b.price ? `— ${String(Math.round(b.price)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} ${sym}${b.trucks > 1 ? ' за машину' : ''}` : '',
       l.kind !== 'truck' && b.trucks > 1 ? `— машин: ${b.trucks}` : '',
       v ? `— машина: ${v.brand}${v.plate ? `, ${v.plate}` : ''}` : '',
@@ -487,6 +497,8 @@ export default function dealRoutes(app) {
     if (broker) {
       const who = q1('SELECT name FROM companies WHERE id = ?', req.user.company_id).name;
       notify(staffOf(l.company_id), { kind: 'response', title: 'Отклик таможенного брокера: {route}', vars: { ...routeOf(l.id), name: who }, body: 'Брокер «{name}» предлагает оформить таможню', link: '/cabinet/responses' });
+    } else if (b.turnkey) {
+      notify(staffOf(l.company_id), { kind: 'response', title: 'Отклик с растаможкой: {route}', vars: routeOf(l.id), body: 'Перевозка и таможенное оформление одной компанией', link: '/cabinet/responses' });
     } else notify(staffOf(l.company_id), { kind: 'response', title: 'Новый отклик: {route}', vars: routeOf(l.id), body: b.message.slice(0, 140), link: `/listing/${l.id}` });
     res.json(out);
   });
@@ -494,7 +506,7 @@ export default function dealRoutes(app) {
   app.get('/api/responses', auth, (req, res) => {
     const rows = (where, p) =>
       q(
-        `SELECT r.id, r.message, r.price, r.currency, r.status, r.trucks, r.created_at AS createdAt, r.listing_id AS listingId,
+        `SELECT r.id, r.message, r.price, r.currency, r.status, r.trucks, r.turnkey, r.created_at AS createdAt, r.listing_id AS listingId,
            l.kind, l.from_id AS fromId, l.to_id AS toId, l.status AS listingStatus, u.name AS userName, c.name AS companyName, c.id AS companyId,
            lc.name AS ownerCompany, lc.id AS ownerCompanyId, c.kind AS companyKind, c.verified AS companyVerified,
            (SELECT rating FROM company_stats cs WHERE cs.id = r.company_id) AS companyRating,
@@ -583,6 +595,8 @@ export default function dealRoutes(app) {
           }
           tripId ??= id;
         }
+        // «под ключ»: растаможку берёт тот же перевозчик — оформление привязано к его (первому) рейсу
+        if (row.turnkey) brokerJobId = chooseTurnkey(row, customer, carrier, tripId);
       } else throw bad('forbidden', 'Действие недоступно', 403);
       return row;
     });
@@ -930,6 +944,7 @@ export default function dealRoutes(app) {
     if (t.status !== 'active') throw bad('state', 'Рейс уже завершён', 409);
     if (L.STAGES.indexOf(t.stage) >= L.STAGES.indexOf('in_transit')) throw bad('state', 'Груз уже в пути — если рейс сорван, закройте его как сорванный', 409);
     run(`UPDATE trips SET status = 'cancelled', finished_at = ?, share_gps = 0 WHERE id = ?`, L.now(), t.id);
+    dropTurnkey(t.id);
     closeTruckSearch(t.id);
     detachTruck(t);
     L.push(tripUsers(t), 'trip', { tripId: t.id });
@@ -950,6 +965,7 @@ export default function dealRoutes(app) {
       closeListingIfDone(t.listing_id, t.l_trucks <= 1);
       closeTruckSearch(t.id);
       detachTruck(t);
+      dropTurnkey(t.id);
     });
     L.push(tripUsers(t), 'trip', { tripId: t.id });
     notify(staffOf(t.customer_company === req.user.company_id ? t.carrier_company : t.customer_company), {

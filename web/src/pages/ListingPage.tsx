@@ -9,6 +9,8 @@ import { AcceptResponseModal, canRespondTo, ComplaintModal, ContactButtons, List
 type Resp = {
   id: number; message: string; price: number | null; currency: string; status: string; createdAt: string; chatId: number | null; user: { id: number; name: string; phone: string }; company: Company;
   trucks: number; vehicle: { brand: string; plate: string; bodyType: string | null; weight: number | null } | null;
+  /** перевозчик берёт и растаможку: одна цена за перевозку и таможенное оформление */
+  turnkey?: boolean;
 };
 type Vehicle = { id: number; brand: string; plate: string };
 type Detail = Listing & {
@@ -40,6 +42,7 @@ export default function ListingPage() {
   const [currency, setCurrency] = useState('KZT');
   const [trucks, setTrucks] = useState(1);
   const [vehicleId, setVehicleId] = useState('');
+  const [turnkey, setTurnkey] = useState(false);
   const [note, setNote] = useState(false);
   const [complain, setComplain] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -127,6 +130,7 @@ export default function ListingPage() {
       chatId = (await api<{ chatId: number | null }>(`/listings/${l.id}/responses`, 'POST', {
         message: msg.trim() || defaultMsg, price: sum ? Number(sum) : null, currency,
         trucks: offersTruck ? Math.min(trucks, free) : 1, vehicleId: offersTruck && vehicleId && trucks === 1 ? Number(vehicleId) : null,
+        turnkey: offersTruck && customs && turnkey,
       })).chatId;
     }, t('Отклик отправлен'));
     if (!ok) return;
@@ -250,12 +254,14 @@ export default function ListingPage() {
                       </div>
                       {r.company.indicator === 'red' && <div className="form-error">{t('Осторожно: у компании много плохих отзывов или записи в чёрном списке.')}</div>}
                       <p>{r.message}</p>
-                      {(r.trucks > 1 || r.vehicle) && (
+                      {(r.trucks > 1 || r.vehicle || r.turnkey) && (
                         <div className="chips">
+                          {r.turnkey && <span className="chip strong"><FileCheck2 size={12} /> {t('Перевозка + растаможка')}</span>}
                           {r.trucks > 1 && <span className="chip strong"><Truck size={12} /> {t('Машин: {n}', { n: r.trucks })}</span>}
                           {r.vehicle && <span className="chip">{r.vehicle.brand}{r.vehicle.plate ? ` · ${r.vehicle.plate}` : ''}</span>}
                         </div>
                       )}
+                      {r.turnkey && <div className="info-line">{t('Компания возьмёт и перевозку, и таможенное оформление. Если примете отклик, она же станет вашим брокером по этому грузу.')}</div>}
                       {isBroker && <div className="info-line">{t('Таможенный брокер: договоритесь об услугах в чате')}</div>}
                       <div className="row between wrap">
                         <div><b>{r.price ? money(r.price, r.currency) : t('Без предложения цены')}</b> <span className="muted small">· {r.user.name} · {fmtWhen(r.createdAt)}</span></div>
@@ -367,8 +373,14 @@ export default function ListingPage() {
                         options={[...vehicles.data!.map((v) => ({ value: String(v.id), label: `${v.brand}${v.plate ? ` · ${v.plate}` : ''}` }))]} />
                     </Field>
                   )}
+                  {offersTruck && customs && (
+                    <label className="switch customs-switch">
+                      <input type="checkbox" checked={turnkey} onChange={(e) => setTurnkey(e.target.checked)} />
+                      <span><b>{t('Возьмём и растаможку')}</b><span className="field-hint">{t('Цена — за перевозку и таможенное оформление вместе. Отдельный брокер заказчику не понадобится.')}</span></span>
+                    </label>
+                  )}
                   <div className="grid2">
-                    <Field label={broker ? t('Стоимость ваших услуг (необязательно)') : free > 1 && trucks > 1 ? t('Цена за одну машину (необязательно)') : t('Ваша цена (необязательно)')}>
+                    <Field label={broker ? t('Стоимость ваших услуг (необязательно)') : free > 1 && trucks > 1 ? t('Цена за одну машину (необязательно)') : turnkey && customs && offersTruck ? t('Цена за перевозку и растаможку (необязательно)') : t('Ваша цена (необязательно)')}>
                       <input inputMode="numeric" value={price} maxLength={10} onChange={(e) => setPrice(e.target.value.replace(/[^\d\s.,-]/g, ''))} aria-invalid={!priceOk} />
                       {!priceOk && <span className="field-error">{t('Сумма — целое число без копеек, например 350000')}</span>}
                     </Field>

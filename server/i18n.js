@@ -114,6 +114,8 @@ const T = {
   'Включите «Делиться GPS», чтобы начать рейс': ['Рейсті бастау үшін «GPS-пен бөлісу» қосыңыз', 'Turn on “Share GPS” to start the trip', '开启“共享GPS”以开始行程'],
   'Отклик таможенного брокера: {route}': ['Кеден брокерінің өтінімі: {route}', 'Customs broker response: {route}', '报关行报价：{route}'],
   'Брокер «{name}» предлагает оформить таможню': ['«{name}» брокері кеденді рәсімдеуді ұсынады', 'Broker “{name}” offers to handle customs', '报关行“{name}”提出办理清关'],
+  "Отклик с растаможкой: {route}": ["Кедендік рәсімдеуі бар өтінім: {route}", "Response with customs clearance: {route}", "含清关的回复：{route}"],
+  "Перевозка и таможенное оформление одной компанией": ["Тасымал мен кедендік рәсімдеу бір компаниядан", "Transport and customs clearance by one company", "运输和清关由同一家公司完成"],
 };
 export const TEMPLATES = Object.keys(T);
 

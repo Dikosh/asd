@@ -144,6 +144,8 @@ addColumn('listings', 'load_time', `TEXT NOT NULL DEFAULT ''`);
 // отклик: сколько машин предлагают и какая машина из парка
 addColumn('responses', 'trucks', 'INTEGER NOT NULL DEFAULT 1');
 addColumn('responses', 'vehicle_id', 'INTEGER');
+// «под ключ»: перевозчик, логист или экспедитор берёт и перевозку, и растаможку — одна цена за всё
+addColumn('responses', 'turnkey', 'INTEGER NOT NULL DEFAULT 0');
 // рейс: машина и водитель, которых назначил перевозчик; без подтверждения рейс не начинается
 addColumn('trips', 'vehicle_brand', `TEXT NOT NULL DEFAULT ''`);
 addColumn('trips', 'plate', `TEXT NOT NULL DEFAULT ''`);
@@ -189,6 +191,8 @@ CREATE TABLE IF NOT EXISTS broker_reviews(
   id INTEGER PRIMARY KEY, job_id INTEGER NOT NULL, author_user INTEGER NOT NULL, author_company INTEGER NOT NULL, target_company INTEGER NOT NULL,
   rating INTEGER NOT NULL, text TEXT NOT NULL DEFAULT '', created_at ${TS}, UNIQUE(job_id, author_company));
 CREATE INDEX IF NOT EXISTS broker_reviews_target ON broker_reviews(target_company);`);
+// оформление «под ключ»: растаможку делает перевозчик рейса, цена входит в рейс; отзыв — общий, по рейсу
+addColumn('broker_jobs', 'trip_id', 'INTEGER');
 // ТТН и путевой лист по рейсу: Ovi заполняет бланк из рейса, компания правит поля перед печатью.
 // У каждой стороны рейса своя копия правок: заказчик и перевозчик не переписывают бланк друг другу.
 db.exec(`CREATE TABLE IF NOT EXISTS trip_docs(

@@ -680,7 +680,7 @@ export default function listingRoutes(app) {
     ).map((t) => ({ ...t, confirmed: !!t.confirmed }));
     if (l.mine) {
       out.responses = q(
-        `SELECT r.id, r.message, r.price, r.currency, r.status, r.trucks, r.created_at AS createdAt, r.user_id AS userId, u.name AS userName, u.phone, u.settings, u.company_id AS u_company,
+        `SELECT r.id, r.message, r.price, r.currency, r.status, r.trucks, r.turnkey, r.created_at AS createdAt, r.user_id AS userId, u.name AS userName, u.phone, u.settings, u.company_id AS u_company,
            v.brand AS v_brand, v.plate AS v_plate, v.body_type AS v_body, v.weight AS v_weight,
            r.company_id, ${L.COMPANY_COLS('cs', 'c_')},
            (SELECT id FROM chats c WHERE c.listing_id = r.listing_id AND c.peer_id = r.user_id) AS chatId
@@ -688,7 +688,7 @@ export default function listingRoutes(app) {
          LEFT JOIN vehicles v ON v.id = r.vehicle_id AND v.company_id = r.company_id
          WHERE r.listing_id = ? AND r.status != 'withdrawn' ORDER BY r.id DESC`,
         l.id,
-      ).map((r) => ({ id: r.id, message: r.message, price: r.price, currency: r.currency, status: r.status, trucks: r.trucks, createdAt: r.createdAt, chatId: r.chatId,
+      ).map((r) => ({ id: r.id, message: r.message, price: r.price, currency: r.currency, status: r.status, trucks: r.trucks, turnkey: !!r.turnkey, createdAt: r.createdAt, chatId: r.chatId,
         vehicle: r.v_brand ? { brand: r.v_brand, plate: r.v_plate, bodyType: r.v_body, weight: r.v_weight } : null,
         user: { id: r.userId, name: r.userName, phone: L.phoneFor(req.user, { phone: r.phone, settings: r.settings, company_id: r.u_company }) }, company: L.companyOut(r, 'c_') }));
     } else {

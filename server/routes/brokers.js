@@ -46,10 +46,26 @@ export function chooseBroker(row, customer, broker) {
   );
 }
 
+/** Заказчик принял отклик «под ключ»: растаможку делает перевозчик рейса (внутри транзакции принятия). Возвращает id оформления. */
+export function chooseTurnkey(row, customer, carrier, tripId) {
+  if (q1(`SELECT 1 FROM broker_jobs WHERE listing_id = ? AND status != 'cancelled'`, row.listing_id))
+    throw bad('broker_chosen', 'Брокер по этому грузу уже выбран — отклик с растаможкой принять нельзя. Отмените оформление с брокером или договоритесь в чате', 409);
+  return insert(
+    `INSERT INTO broker_jobs(listing_id, response_id, customer_company, customer_user, broker_company, broker_user, price, currency, trip_id) VALUES(?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+    row.listing_id, row.id, customer.company, customer.user, carrier.company, carrier.user, row.currency || 'KZT', tripId,
+  );
+}
+
+/** Рейс «под ключ» отменён или сорван — растаможка по нему тоже отменяется (если ещё не подтверждена). */
+export function dropTurnkey(tripId) {
+  run(`UPDATE broker_jobs SET status = 'cancelled' WHERE trip_id = ? AND status IN ('active', 'done')`, tripId);
+}
+
 /** После выбора: брокеру — «Вас выбрали», остальным брокерам по этому грузу — отказ. */
 export function afterChoose(jobId) {
   const j = q1('SELECT * FROM broker_jobs WHERE id = ?', jobId);
-  notify(staffOf(j.broker_company), { kind: 'trip', title: 'Вас выбрали брокером: {route}', vars: routeOf(j.listing_id), body: 'Оформите документы и отметьте «Таможня пройдена»', link: '/cabinet/trips' });
+  // «под ключ» перевозчик уже получил «Отклик принят — рейс создан»: растаможка была в его отклике
+  if (!j.trip_id) notify(staffOf(j.broker_company), { kind: 'trip', title: 'Вас выбрали брокером: {route}', vars: routeOf(j.listing_id), body: 'Оформите документы и отметьте «Таможня пройдена»', link: '/cabinet/trips' });
   const others = q(
     `SELECT r.id, r.company_id FROM responses r JOIN companies c ON c.id = r.company_id WHERE r.listing_id = ? AND r.status = 'sent' AND c.kind = 'broker'`,
     j.listing_id,
@@ -101,6 +117,8 @@ export default function brokerRoutes(app) {
         autoCompleteAt: j.status === 'done' && j.done_at ? new Date(Date.parse(j.done_at) + BROKER_CONFIRM_MS).toISOString() : null,
         other: mine === 'broker' ? { companyId: j.customer_company, name: j.customerName } : { companyId: j.broker_company, name: j.brokerName },
         chatId: j.chatId,
+        // «под ключ»: растаможку делает перевозчик рейса, цена входит в рейс, отзыв оставляют по рейсу
+        tripId: j.trip_id ?? null, turnkey: !!j.trip_id,
         reviewed: !!q1('SELECT 1 FROM broker_reviews WHERE job_id = ? AND author_company = ?', j.id, c),
       };
     }));
@@ -129,8 +147,8 @@ export default function brokerRoutes(app) {
     if (!['active', 'done'].includes(j.status)) throw bad('state', 'Оформление уже закрыто', 409);
     tx(() => {
       run(`UPDATE broker_jobs SET status = 'cancelled' WHERE id = ?`, j.id);
-      // отклик брокера закрыт: заказчик может выбрать другого брокера
-      run(`UPDATE responses SET status = 'declined' WHERE id = ?`, j.response_id);
+      // отклик брокера закрыт: заказчик может выбрать другого брокера. «Под ключ» отклик — это ещё и рейс: он остаётся принятым
+      if (!j.trip_id) run(`UPDATE responses SET status = 'declined' WHERE id = ?`, j.response_id);
     });
     const other = j.broker_company === req.user.company_id ? j.customer_company : j.broker_company;
     notify(staffOf(other), { kind: 'trip', title: 'Таможенное оформление отменено: {route}', vars: routeOf(j.listing_id), link: '/cabinet/trips' });
@@ -140,6 +158,7 @@ export default function brokerRoutes(app) {
   app.post('/api/broker-jobs/:id/review', auth, staff, (req, res) => {
     const j = jobOf(req);
     const b = parse(reviewSchema, req.body);
+    if (j.trip_id) throw bad('turnkey', 'Растаможка была частью рейса — оцените перевозчика в отзыве о рейсе', 409);
     if (j.status !== 'completed') throw bad('state', 'Отзыв можно оставить после того, как заказчик подтвердит оформление', 409);
     L.requireActiveCompany(req.user);
     if (q1('SELECT 1 FROM broker_reviews WHERE job_id = ? AND author_company = ?', j.id, req.user.company_id)) throw bad('duplicate', 'Отзыв уже оставлен', 409);

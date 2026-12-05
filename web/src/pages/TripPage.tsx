@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowLeft, Camera, Check, Clock, Copy, FileText, MapPin, MessageSquare, Navigation, Paperclip, Phone, Play, RefreshCw, Search, Share2, Smartphone, Square, TriangleAlert, Truck, User, WifiOff,
+  ArrowLeft, Camera, Check, Clock, Copy, FileCheck2, FileText, MapPin, MessageSquare, Navigation, Paperclip, Phone, Play, RefreshCw, Search, Share2, Smartphone, Square, TriangleAlert, Truck, User, WifiOff,
 } from 'lucide-react';
 import { api, BODY_L, CARGO_L, deviceKind, FILE_KIND_L, fmtDates, fmtStamp, fmtWhen, LOADING_L, money, num, opts, prepareUpload, stageLabel, t, Trip, useApp, useEvent, useLoad, waLink } from '../core';
 import { Empty, Field, Loading, Logo, MapMarker, MapRoute, MapView, Modal, Select, StarPick, Stars } from '../ui';
@@ -553,6 +553,17 @@ export default function TripPage() {
             <div className="info-line">{t('Ждём, пока перевозчик подтвердит рейс: укажет машину и водителя. Мы пришлём уведомление.')}</div>
           )}
 
+          {trip.turnkeyJob && (
+            <div className="card stack-s">
+              <b><FileCheck2 size={16} /> {t('Растаможка входит в рейс')}</b>
+              <p className="muted small">
+                {trip.turnkeyJob.status === 'completed' ? t('Таможенное оформление завершено.')
+                  : trip.turnkeyJob.status === 'done' ? (carrier ? t('Вы отметили, что таможня пройдена. Ждём подтверждения заказчика.') : t('Перевозчик отметил, что таможня пройдена. Проверьте и подтвердите в разделе «Рейсы».'))
+                  : carrier ? t('Вы оформляете и таможню. Когда таможня будет пройдена, отметьте это в разделе «Рейсы».') : t('Перевозчик оформляет и таможню. Цена рейса включает растаможку.')}
+              </p>
+              <Link to="/cabinet/trips" className="btn soft">{t('Таможенное оформление')}</Link>
+            </div>
+          )}
           {active && carrier && trip.confirmed && (
             <div className="card stack-s t-ctl">
               <b>{t('Управление рейсом')}</b>

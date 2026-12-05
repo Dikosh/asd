@@ -2,7 +2,7 @@
 import { Fragment, ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowLeft, BadgeCheck, BarChart3, Ban, Bookmark, Briefcase, Building, Building2, Calculator, CarFront, Megaphone, ChevronRight, FileText, Flag, Handshake, Inbox, LifeBuoy, LogOut, MessageSquare, Paperclip, Pencil, Plus,
+  ArrowLeft, BadgeCheck, BarChart3, Ban, Bookmark, Briefcase, Building, Building2, Calculator, CarFront, Megaphone, ChevronRight, FileCheck2, FileText, Flag, Handshake, Inbox, LifeBuoy, LogOut, MessageSquare, Paperclip, Pencil, Plus,
   Route as RouteIcon, Search, Send, Settings, ShieldCheck, Trash2, TrendingUp, Truck, Upload, UserRound, Users, UsersRound, Wallet,
 } from 'lucide-react';
 import { api, companyTitle, BODY_L, Company, DOC_L, fmtDate, fmtStamp, fmtTime, fmtWhen, KIND_L, LOADING_L, Me, money, num, opts, prepareUpload, ROLE_L, t, Trip, useApp, useEvent, useLoad } from '../core';
@@ -218,6 +218,7 @@ function Responses() {
         <Link to={`/listing/${r.listingId}`} className="lcard-title small">{t(KIND_L[r.kind])}: {cityName(r.fromId)} → {cityName(r.toId)}</Link>
         <span className={`status ${r.status}`}>{isBroker(r) && r.status === 'accepted' ? t('Брокер выбран') : t(RESP_L[r.status])}</span>
       </div>
+      {!!r.turnkey && <div className="chips"><span className="chip strong"><FileCheck2 size={12} /> {t('Перевозка + растаможка')}</span></div>}
       <p>{r.message}</p>
       <div className="row between wrap">
         <span className="muted small">
@@ -234,7 +235,7 @@ function Responses() {
               <button className="btn ghost" onClick={() => confirm(t('Отклонить отклик компании «{name}»?', { name: r.companyName })) && decide(r, 'decline', t('Отклик отклонён'))}>{t('Отклонить')}</button>
               {isBroker(r)
                 ? <button className="btn primary" onClick={() => confirm(t('Выбрать брокера «{name}»? Остальным брокерам по этому грузу придёт отказ. Перевозчика ищете как обычно.', { name: r.companyName })) && decide(r, 'accept', t('Брокер выбран'))}>{t('Выбрать брокера')}</button>
-                : <button className="btn primary" onClick={() => confirm(t('Создать рейс с компанией «{name}»{price}? Остальные отклики останутся без ответа, объявление скроется из поиска.', { name: r.companyName, price: r.price ? ` — ${money(r.price, r.currency)}` : '' })) && decide(r, 'accept', t('Рейс создан'))}>{t('Принять')}</button>}
+                : <button className="btn primary" onClick={() => confirm(r.turnkey ? t('Создать рейс с компанией «{name}»{price}? Она же оформит таможню по этому грузу. Остальные отклики останутся без ответа, объявление скроется из поиска.', { name: r.companyName, price: r.price ? ` — ${money(r.price, r.currency)}` : '' }) : t('Создать рейс с компанией «{name}»{price}? Остальные отклики останутся без ответа, объявление скроется из поиска.', { name: r.companyName, price: r.price ? ` — ${money(r.price, r.currency)}` : '' })) && decide(r, 'accept', t('Рейс создан'))}>{t('Принять')}</button>}
             </>
           )}
         </div>
@@ -396,7 +397,7 @@ function Trips() {
   const list = (data || []).filter((x) => (tab === 'active') === (x.status === 'active'));
   const open = (j: BrokerJob) => j.status === 'active' || j.status === 'done';
   // завершённое оформление без отзыва — ещё на виду, с формой отзыва
-  const shown = (j: BrokerJob) => open(j) || (j.status === 'completed' && !j.reviewed);
+  const shown = (j: BrokerJob) => open(j) || (j.status === 'completed' && !j.reviewed && !j.turnkey);
   const jobList = (jobs.data || []).filter((j) => (tab === 'active') === shown(j));
   return (
     <div className="stack">
@@ -417,6 +418,8 @@ function Trips() {
 interface BrokerJob {
   id: number; listingId: number; points: string[]; status: 'active' | 'done' | 'completed' | 'cancelled'; myRole: 'broker' | 'customer';
   price: number | null; currency: string; autoCompleteAt: string | null; other: { companyId: number; name: string }; chatId: number | null; reviewed: boolean;
+  /** растаможка входит в рейс: её взял перевозчик вместе с перевозкой, цена и отзыв — в рейсе */
+  turnkey?: boolean; tripId?: number | null;
 }
 const JOB_L: Record<string, string> = { active: 'Брокер оформляет', done: 'Ждёт подтверждения', completed: 'Оформление завершено', cancelled: 'Отменено' };
 function BrokerJobCard({ j, reload }: { j: BrokerJob; reload: () => void }) {
@@ -434,9 +437,10 @@ function BrokerJobCard({ j, reload }: { j: BrokerJob; reload: () => void }) {
         <span className={`status ${j.status === 'completed' ? 'accepted' : j.status === 'cancelled' ? 'declined' : 'sent'}`}>{t(JOB_L[j.status])}</span>
       </div>
       <span className="muted small">
-        {broker ? t('Заказчик') : t('Таможенный брокер')}: <Link to={`/company/${j.other.companyId}`}>{j.other.name}</Link>
+        {broker ? t('Заказчик') : j.turnkey ? t('Перевозчик') : t('Таможенный брокер')}: <Link to={`/company/${j.other.companyId}`}>{j.other.name}</Link>
         {j.price ? ` · ${money(j.price, j.currency)}` : ''}
       </span>
+      {j.turnkey && j.tripId && <span className="muted small">{t('Растаможка входит в рейс')} <Link to={`/trip/${j.tripId}`}>№{j.tripId}</Link> · {t('цена — в рейсе')}</span>}
       {j.status === 'active' && <p className="muted small">{broker ? t('Оформите документы и отметьте, когда таможня пройдена.') : t('Брокер оформляет документы. Когда он отметит, что таможня пройдена, подтвердите здесь.')}</p>}
       {j.status === 'done' && <p className="muted small">{broker ? t('Ждём подтверждения заказчика.') : t('Брокер отметил, что таможня пройдена. Проверьте и подтвердите.')}{j.autoCompleteAt && ` ${broker ? t('Без ответа заказчика подтвердится само {d}.', { d: fmtWhen(j.autoCompleteAt) }) : t('Если не ответите, подтвердится само {d}.', { d: fmtWhen(j.autoCompleteAt) })}`}</p>}
       <div className="row wrap">
@@ -445,7 +449,7 @@ function BrokerJobCard({ j, reload }: { j: BrokerJob; reload: () => void }) {
         {j.chatId && <Link to={`/cabinet/messages/${j.chatId}`} className="btn soft"><MessageSquare size={16} /> {t('Чат')}</Link>}
         {(j.status === 'active' || j.status === 'done') && <button className="btn ghost" onClick={() => confirm(t('Отменить таможенное оформление?')) && post('cancel', t('Оформление отменено'))}>{t('Отменить')}</button>}
       </div>
-      {j.status === 'completed' && !j.reviewed && (
+      {j.status === 'completed' && !j.reviewed && !j.turnkey && (
         <ReviewForm title={t('Оцените компанию «{name}»', { name: j.other.name })} onSend={(rating, text) => post('review', t('Спасибо за отзыв!'), { rating, text })} />
       )}
     </div>
