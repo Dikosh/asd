@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeftRight, BadgeCheck, Bell, BellOff, ChevronDown, FileCheck2, HelpCircle, List, Map as MapIcon, PanelLeftClose, Plus, Save, Search, SlidersHorizontal, X } from 'lucide-react';
-import { api, BODY_L, CARGO_L, COUNTRY_L, FLAG_L, fmtDates, Listing, LOADING_L, money, num, opts, PAY_L, t, useApp, useLoad } from '../core';
+import { api, BODY_L, cargoGroups, COUNTRY_L, FLAG_L, fmtDates, Listing, LOADING_L, money, num, opts, PAY_L, t, useApp, useLoad } from '../core';
 import { Chips, CitySelect, Empty, Field, Loading, MapView, Modal, Select, Tabs } from '../ui';
 import { ListingCard, RouteTitle } from '../listing';
 
@@ -346,7 +346,7 @@ export default function SearchPage() {
         </button>
         {more && (
           <div className="filters" id="more-filters">
-            {kind === 'cargo' && <Field label={t('Тип груза')}><Select value={f.cargoType || ''} onChange={(v) => set('cargoType', v)} placeholder={t('Любой')} options={opts(meta.cargo, CARGO_L)} /></Field>}
+            {kind === 'cargo' && <Field label={t('Тип груза')}><Select value={f.cargoType || ''} onChange={(v) => set('cargoType', v)} placeholder={t('Любой')} groups={cargoGroups(meta.cargo)} /></Field>}
             <Field label={t('Сортировка')}>
               <Select value={f.sort || 'new'} onChange={(v) => set('sort', v === 'new' ? '' : v)}
                 options={[

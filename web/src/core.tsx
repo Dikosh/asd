@@ -39,7 +39,9 @@ export interface Meta {
   plan: { price: number; days: number; free: { seats: number; alerts: number }; pro: { seats: number; alerts: number } }; stats: { cargo: number; truck: number; relocation: number; companies: number; trips: number; shippers: number };
 }
 export interface Trip {
-  id: number; status: 'active' | 'completed' | 'cancelled' | 'failed'; kind?: Kind; stage: string; signalLost?: boolean; failReason?: string; driverToken?: string; autoCompleteAt?: string | null; shareGps: boolean; points: string[]; listingId: number;
+  id: number; status: 'active' | 'completed' | 'cancelled' | 'failed'; kind?: Kind; stage: string; signalLost?: boolean; failReason?: string; driverToken?: string; autoCompleteAt?: string | null; shareGps: boolean;
+  /** рейс без GPS: перевозчик предложил ('asked') или заказчик согласился ('agreed') */
+  noGps?: 'asked' | 'agreed' | null; points: string[]; listingId: number;
   cargoType: string | null; bodyType: string | null; weight: number | null; volume: number | null; distanceKm: number; price?: number | null; currency: string;
   createdAt: string; finishedAt: string | null; carrier: { companyId: number; name: string; userName: string; phone?: string; form?: string; bin?: string | null };
   customer: { companyId: number; name: string; userName?: string; phone?: string; form?: string; bin?: string | null };
@@ -293,10 +295,24 @@ export const COUNTRY_L: Record<string, string> = {
   LV: 'Латвия', UA: 'Украина', AF: 'Афганистан',
 };
 export const CARGO_L: Record<string, string> = {
-  food: 'Продукты питания', building: 'Стройматериалы', equipment: 'Оборудование', consumer: 'Товары народного потребления',
-  agro: 'Зерно и сельхозпродукция', metal: 'Металл', fuel: 'ГСМ и наливные', groupage: 'Сборный груз', adr: 'Опасный груз (ADR)',
-  oversize: 'Негабарит', cars: 'Автомобили', furniture: 'Мебель', other: 'Другое',
+  food: 'Продукты питания', frozen: 'Замороженные продукты', chilled: 'Охлаждённые продукты', fruit: 'Овощи и фрукты', drinks: 'Напитки и вода', alcohol: 'Алкоголь', sugar: 'Сахар, мука, крупы',
+  agro: 'Зерно и сельхозпродукция', feed: 'Корма и комбикорм', fertilizer: 'Удобрения', hay: 'Сено и солома', cotton: 'Хлопок', livestock: 'Живые животные',
+  building: 'Стройматериалы', cement: 'Цемент и сухие смеси', brick: 'Кирпич и блоки', bulk: 'Песок, щебень, грунт', timber: 'Лес и пиломатериалы', glass: 'Стекло',
+  metal: 'Металл', rolled: 'Металлопрокат', pipes: 'Трубы', scrap: 'Металлолом', coal: 'Уголь', ore: 'Руда и концентрат',
+  consumer: 'Товары народного потребления', appliances: 'Бытовая техника и электроника', furniture: 'Мебель', textile: 'Одежда, обувь, текстиль', household: 'Бытовая химия и косметика', medicine: 'Медикаменты', paper: 'Бумага и картон', packaging: 'Тара и упаковка', plastic: 'Пластик и полимеры', chemicals: 'Химия (неопасная)',
+  equipment: 'Оборудование', machinery: 'Спецтехника и сельхозтехника', cars: 'Автомобили', parts: 'Запчасти и шины', cable: 'Кабель и электротехника',
+  groupage: 'Сборный груз', container: 'Контейнер', oversize: 'Негабарит', adr: 'Опасный груз (ADR)', fuel: 'ГСМ и наливные', moving: 'Переезд и личные вещи', other: 'Другое',
 };
+/** Группы типов груза для выбора в форме и фильтре: длинный список читается по разделам. */
+export const CARGO_GROUPS: [string, string[]][] = [
+  ['Продукты', ['food', 'frozen', 'chilled', 'fruit', 'drinks', 'alcohol', 'sugar']],
+  ['Сельское хозяйство', ['agro', 'feed', 'fertilizer', 'hay', 'cotton', 'livestock']],
+  ['Стройматериалы и лес', ['building', 'cement', 'brick', 'bulk', 'timber', 'glass']],
+  ['Металл и сырьё', ['metal', 'rolled', 'pipes', 'scrap', 'coal', 'ore']],
+  ['Товары', ['consumer', 'appliances', 'furniture', 'textile', 'household', 'medicine', 'paper', 'packaging', 'plastic', 'chemicals']],
+  ['Техника', ['equipment', 'machinery', 'cars', 'parts', 'cable']],
+  ['Особые грузы', ['groupage', 'container', 'oversize', 'adr', 'fuel', 'moving', 'other']],
+];
 export const LOADING_L: Record<string, string> = { top: 'Верхняя', rear: 'Задняя', full: 'С полной растентовкой', side: 'Боковая' };
 export const PAY_L: Record<string, string> = { prepay: 'С предоплатой', cash: 'Наличными', card: 'На карту', cashless_vat: 'Безнал с НДС', cashless_novat: 'Безнал без НДС' };
 export const ROLE_L: Record<string, string> = { customer: 'Заказчик', carrier: 'Перевозчик', logist: 'Логист', broker: 'Брокер', driver: 'Водитель' };
@@ -356,6 +372,14 @@ export async function prepareUpload(f: File): Promise<{ filename: string; mime: 
   return { filename: f.name, mime: f.type, data: await asBase64(f) };
 }
 export const opts = (keys: string[], labels: Record<string, string>) => keys.map((k) => ({ value: k, label: t(labels[k] || k) }));
+/** Типы груза по группам; тип, которого нет в группах (новый с сервера), — в конце «Другое». */
+export const cargoGroups = (keys: string[]) => {
+  const grouped = CARGO_GROUPS.map(([label, ids]) => ({ label: t(label), options: opts(ids.filter((k) => keys.includes(k)), CARGO_L) }));
+  const known = new Set(CARGO_GROUPS.flatMap(([, ids]) => ids));
+  const rest = keys.filter((k) => !known.has(k));
+  if (rest.length) grouped[grouped.length - 1].options.push(...opts(rest, CARGO_L));
+  return grouped.filter((x) => x.options.length);
+};
 
 /** Название места на текущем языке интерфейса. */
 export const placeName = (c: City) => (lang === 'kz' ? c.kz : lang === 'en' ? c.en : lang === 'zh' ? c.zh : c.ru);

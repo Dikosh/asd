@@ -101,6 +101,8 @@ function tripOut(t, viewer, full = false, mode = 'party') {
     kind: t.l_kind,
     stage: t.stage,
     shareGps: !!t.share_gps,
+    // рейс без GPS: 'asked' — перевозчик предложил, 'agreed' — заказчик согласился (этапы без проверки по карте)
+    noGps: t.no_gps || null,
     points,
     listingId: t.listing_id,
     cargoType: t.cargo_type,
@@ -343,9 +345,10 @@ function setStage(t, stage) {
   if (L.STAGES.indexOf(stage) <= L.STAGES.indexOf(t.stage)) throw bad('state', 'Этап уже пройден', 409);
   if (L.STAGES.indexOf(stage) !== L.STAGES.indexOf(t.stage) + 1) throw bad('state', 'Этапы отмечаются по порядку', 409);
   if (!t.confirmed_at) throw bad('not_confirmed', 'Перевозчик ещё не подтвердил рейс: укажите машину и водителя', 409);
-  // делиться GPS в пути обязательно
-  if (!t.share_gps) throw bad('gps_required', 'Включите «Делиться GPS», чтобы начать рейс', 409);
-  if (L.STAGES.indexOf(stage) >= L.STAGES.indexOf('in_transit')) {
+  // делиться GPS в пути обязательно, если стороны не договорились о рейсе без GPS
+  const noGps = t.no_gps === 'agreed';
+  if (!t.share_gps && !noGps) throw bad('gps_required', 'Включите «Делиться GPS», чтобы начать рейс', 409);
+  if (L.STAGES.indexOf(stage) >= L.STAGES.indexOf('in_transit') && !noGps) {
     const last = q1('SELECT lat, lon, at FROM positions WHERE trip_id = ? ORDER BY id DESC LIMIT 1', t.id);
     if (!last || Date.now() - Date.parse(last.at) > 60 * 60_000)
       throw bad('gps_stale', 'Нет свежей GPS-позиции. Разрешите геолокацию на телефоне водителя и подождите несколько секунд', 409);
@@ -364,6 +367,13 @@ function setStage(t, stage) {
       const left = Math.ceil((km / L.MAX_SPEED) * 60 - (Date.now() - Date.parse(started || L.now())) / 60_000);
       if (left > 0) throw L.tbad('too_fast', 'Слишком быстро для такого расстояния — отметить доставку можно через {n} мин', { n: left }, 409);
     }
+  }
+  // без GPS карта не проверяется, но рейс всё равно не может закончиться быстрее, чем машина проедет маршрут
+  if (noGps && stage === 'delivered') {
+    const started = q1(`SELECT at FROM trip_events WHERE trip_id = ? AND stage = 'in_transit'`, t.id)?.at;
+    const km = q1('SELECT distance_km AS km FROM listings WHERE id = ?', t.listing_id)?.km || 0;
+    const left = Math.ceil((km / L.MAX_SPEED) * 60 - (Date.now() - Date.parse(started || L.now())) / 60_000);
+    if (left > 0) throw L.tbad('too_fast', 'Слишком быстро для такого расстояния — отметить доставку можно через {n} мин', { n: left }, 409);
   }
   applyStage(t, stage);
   // этапы машины, найденной логистом на площадке, идут и в рейс заказчика (если там их не отметили раньше)
@@ -808,6 +818,8 @@ export default function dealRoutes(app) {
     driverUserId: z.number().int().positive().nullable().optional(),
     driverName: z.string().trim().max(100).default(''),
     driverPhone: z.string().trim().max(20).default(''),
+    // предложить заказчику рейс без GPS (нужно его согласие); не передано — как было
+    noGps: z.boolean().optional(),
   });
   app.post('/api/trips/:id/assign', auth, staff, (req, res) => {
     const t = carrierOnly(req);
@@ -817,6 +829,7 @@ export default function dealRoutes(app) {
     if (t.status !== 'active') throw bad('state', 'Рейс уже завершён', 409);
     if (L.STAGES.indexOf(t.stage) >= L.STAGES.indexOf('in_transit')) throw bad('state', 'Груз уже в пути — машину и водителя заменить нельзя', 409);
     if (activeSubTrip(t.id)) throw bad('linked', 'Машину и водителя на этот рейс указывает перевозчик, найденный по вашему объявлению. Чтобы поменять их, отмените рейс с ним', 409);
+    if (b.noGps && !t.no_gps && parentOf(t)) throw bad('linked', 'Этот рейс связан с рейсом другого заказчика — без GPS его не провести', 409);
     let { brand, plate } = b;
     if (b.vehicleId) {
       const v = q1('SELECT brand, plate FROM vehicles WHERE id = ? AND company_id = ?', b.vehicleId, req.user.company_id);
@@ -846,6 +859,40 @@ export default function dealRoutes(app) {
     // не записывается: иначе он увидел бы цену и переписку логиста с заказчиком
     const p = parentOf(t);
     if (p) confirmTrip(p, { ...v, driverUser: null });
+    if (b.noGps !== undefined) askNoGps(t, b.noGps);
+    res.json({ ok: true });
+  });
+
+  /** Перевозчик предлагает рейс без GPS или возвращает GPS. Пока заказчик не согласился, GPS обязателен. */
+  function askNoGps(t, want) {
+    const cur = t.no_gps || null;
+    if (want && cur) return;
+    if (!want && !cur) return;
+    if (want) {
+      // рейс по цепочке «заказчик → логист → перевозчик»: третий участник своего согласия не давал
+      if (parentOf(t) || activeSubTrip(t.id)) throw bad('linked', 'Этот рейс связан с рейсом другого заказчика — без GPS его не провести', 409);
+      run(`UPDATE trips SET no_gps = 'asked' WHERE id = ?`, t.id);
+      notify(staffOf(t.customer_company), { kind: 'trip', title: 'Перевозчик предлагает рейс без GPS: {route}', vars: routeOf(t.listing_id), body: 'Этапы будут отмечаться без проверки по карте. Согласитесь или откажитесь в рейсе', link: `/trip/${t.id}` });
+    } else {
+      run('UPDATE trips SET no_gps = NULL WHERE id = ?', t.id);
+      if (cur === 'agreed') notify(staffOf(t.customer_company), { kind: 'trip', title: 'Рейс снова с GPS: {route}', vars: routeOf(t.listing_id), link: `/trip/${t.id}` });
+    }
+    L.push(tripUsers(t), 'trip', { tripId: t.id });
+  }
+
+  // Заказчик отвечает на предложение ехать без GPS. Согласие — до выезда: потом изменить нельзя.
+  app.post('/api/trips/:id/no-gps', auth, staff, (req, res) => {
+    const t = tripOf(req);
+    const { agree } = parse(z.object({ agree: z.boolean() }), req.body);
+    if (t.customer_company !== req.user.company_id) throw bad('forbidden', 'Отвечает заказчик', 403);
+    if (t.status !== 'active') throw bad('state', 'Рейс уже завершён', 409);
+    if (t.no_gps !== 'asked') throw bad('state', 'Перевозчик не предлагал рейс без GPS', 409);
+    if (L.STAGES.indexOf(t.stage) >= L.STAGES.indexOf('in_transit')) throw bad('state', 'Груз уже в пути — изменить нельзя', 409);
+    run('UPDATE trips SET no_gps = ? WHERE id = ?', agree ? 'agreed' : null, t.id);
+    notify(staffOf(t.carrier_company), agree
+      ? { kind: 'trip', title: 'Заказчик согласился на рейс без GPS: {route}', vars: routeOf(t.listing_id), body: 'Этапы отмечаются без проверки по карте', link: `/trip/${t.id}` }
+      : { kind: 'trip', title: 'Заказчик просит рейс с GPS: {route}', vars: routeOf(t.listing_id), body: 'Включите «Делиться GPS», чтобы начать рейс', link: `/trip/${t.id}` });
+    L.push(tripUsers(t), 'trip', { tripId: t.id });
     res.json({ ok: true });
   });
 

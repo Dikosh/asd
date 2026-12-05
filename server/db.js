@@ -256,6 +256,8 @@ if (addColumn('trips', 'confirmed_at', 'TEXT')) db.exec('UPDATE trips SET confir
 // машину на рейс ищут на площадке: объявление логиста и рейс с водителем, найденным по нему, связаны с рейсом заказчика
 addColumn('listings', 'parent_trip_id', 'INTEGER');
 addColumn('trips', 'parent_trip_id', 'INTEGER');
+// рейс без GPS по согласию сторон: перевозчик предлагает (asked), заказчик соглашается (agreed); пусто — GPS обязателен
+addColumn('trips', 'no_gps', 'TEXT');
 db.exec(`CREATE INDEX IF NOT EXISTS listings_parent_trip ON listings(parent_trip_id) WHERE parent_trip_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS trips_parent_trip ON trips(parent_trip_id) WHERE parent_trip_id IS NOT NULL;`);
 db.exec(`

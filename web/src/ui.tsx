@@ -78,16 +78,16 @@ export function Chips<T extends string>({ options, value, onChange }: { options:
   );
 }
 
-export function Select({ value, onChange, options, placeholder }: { value: string; onChange: (v: string) => void; options: { value: string; label: string }[]; placeholder?: string }) {
+type Opt = { value: string; label: string };
+export function Select({ value, onChange, options = [], groups, placeholder }: { value: string; onChange: (v: string) => void; options?: Opt[]; groups?: { label: string; options: Opt[] }[]; placeholder?: string }) {
+  const item = (o: Opt) => <option key={o.value} value={o.value}>{o.label}</option>;
   return (
     <div className="select">
       <select value={value} onChange={(e) => onChange(e.target.value)}>
         {placeholder !== undefined && <option value="">{placeholder}</option>}
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
+        {options.map(item)}
+        {/* длинный список — по разделам */}
+        {groups?.map((g) => <optgroup key={g.label} label={g.label}>{g.options.map(item)}</optgroup>)}
       </select>
       <ChevronDown size={16} />
     </div>

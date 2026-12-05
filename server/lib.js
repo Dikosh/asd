@@ -25,7 +25,8 @@ export const BODY = [
 export const FLAGS = ['tir', 'cmr', 'ekmt', 't1', 'customs'];
 // Тариф Pro оплачивается с баланса компании на 30 дней.
 export const PLAN = { price: 9900, days: 30, free: { seats: 2, alerts: 3 }, pro: { seats: 10, alerts: 50 } };
-export const CARGO = ['food', 'building', 'equipment', 'consumer', 'agro', 'metal', 'fuel', 'groupage', 'adr', 'oversize', 'cars', 'furniture', 'other'];
+// типы груза — по группам, как в форме (web/src/core.tsx CARGO_GROUPS); новые — только в конец группы, старые не убирать: они есть в объявлениях
+export const CARGO = ['food', 'frozen', 'chilled', 'fruit', 'drinks', 'alcohol', 'sugar', 'agro', 'feed', 'fertilizer', 'hay', 'cotton', 'livestock', 'building', 'cement', 'brick', 'bulk', 'timber', 'glass', 'metal', 'rolled', 'pipes', 'scrap', 'coal', 'ore', 'consumer', 'appliances', 'furniture', 'textile', 'household', 'medicine', 'paper', 'packaging', 'plastic', 'chemicals', 'equipment', 'machinery', 'cars', 'parts', 'cable', 'groupage', 'container', 'oversize', 'adr', 'fuel', 'moving', 'other'];
 export const LOADING = ['top', 'rear', 'full', 'side'];
 export const KINDS = ['cargo', 'truck', 'relocation'];
 // Платный каталог услуг: исполнитель платит за показ своей карточки, заказчики звонят ему напрямую

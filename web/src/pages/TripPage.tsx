@@ -80,7 +80,7 @@ function Eta({ trip }: { trip: Trip }) {
           </span>
         </>
       ) : (
-        <span className="muted"><MapPin size={15} /> {trip.shareGps ? t('Ждём первую GPS-позицию от водителя') : t('Водитель ещё не включил передачу GPS')}</span>
+        <span className="muted"><MapPin size={15} /> {trip.noGps === 'agreed' && !trip.shareGps ? t('Рейс без GPS — по согласию сторон. Этапы отмечает перевозчик.') : trip.shareGps ? t('Ждём первую GPS-позицию от водителя') : t('Водитель ещё не включил передачу GPS')}</span>
       )}
     </div>
   );
@@ -339,6 +339,9 @@ function AssignModal({ trip, onClose, onDone }: { trip: Trip; onClose: () => voi
   const [name, setName] = useState(trip.driver?.name || '');
   const [phone, setPhone] = useState(trip.driver?.phone || '');
   const [busy, setBusy] = useState(false);
+  // рейс без GPS — только по согласию заказчика и не в цепочке с рейсом другого заказчика
+  const [noGps, setNoGps] = useState(!!trip.noGps);
+  const canNoGps = trip.kind !== 'relocation' && !trip.forTripId;
   const pickVehicle = (id: string) => {
     setVehicle(id);
     const v = park.find((x) => String(x.id) === id);
@@ -364,6 +367,7 @@ function AssignModal({ trip, onClose, onDone }: { trip: Trip; onClose: () => voi
     const done = await act(() => api(`/trips/${trip.id}/assign`, 'POST', {
       vehicleId: vehicle ? Number(vehicle) : null, brand: brand.trim(), plate: plate.trim(), trailerPlate: trailer.trim(),
       driverUserId: driver.startsWith('u') ? Number(driver.slice(1)) : null, driverName: name.trim(), driverPhone: phone.trim(),
+      ...(canNoGps ? { noGps } : {}),
     }), trip.confirmed ? t('Машина и водитель обновлены') : t('Рейс подтверждён'));
     setBusy(false);
     if (done) onDone();
@@ -395,6 +399,15 @@ function AssignModal({ trip, onClose, onDone }: { trip: Trip; onClose: () => voi
         <Field label={t('Телефон водителя')}><input value={phone} disabled={driver.startsWith('u')} inputMode="tel" onChange={(e) => { setPhone(e.target.value); if (driver.startsWith('e')) setDriver(''); }} maxLength={20} placeholder="+7 701 123 45 67" /></Field>
       </div>
       {driver.startsWith('u') && <p className="muted small">{t('Водитель из команды увидит этот рейс в своём приложении и сможет вести его сам.')}</p>}
+      {canNoGps && (
+        <label className="switch customs-switch">
+          <input type="checkbox" checked={noGps} onChange={(e) => setNoGps(e.target.checked)} />
+          <span>
+            <b>{t('Ехать без GPS')}</b>
+            <span className="field-hint">{trip.noGps === 'agreed' && noGps ? t('Заказчик согласился: этапы отмечаются без проверки по карте.') : t('Заказчик получит запрос. Пока он не согласится, нужен GPS. Без GPS этапы отмечаются без проверки по карте.')}</span>
+          </span>
+        </label>
+      )}
       <div className="row end">
         <button className="btn ghost" onClick={onClose} disabled={busy}>{t('Отмена')}</button>
         <button className="btn primary" onClick={save} disabled={busy || !ok}><Check size={16} /> {trip.confirmed ? t('Сохранить') : t('Подтвердить рейс')}</button>
@@ -550,6 +563,8 @@ export default function TripPage() {
               <div className={`small ${trip.shareGps ? 'ok-text' : 'muted'}`}>
                 {trip.shareGps ? (onDevice ? t('Позиция уходит с этого телефона') : t('Позиция уходит с другого телефона или у водителя по ссылке')) : t('Передача GPS по рейсу выключена')}
               </div>
+              {trip.noGps === 'agreed' && <div className="info-line">{t('Рейс без GPS — по согласию с заказчиком. Этапы отмечаются без проверки по карте, GPS можно включить по желанию.')}</div>}
+              {trip.noGps === 'asked' && <div className="info-line">{t('Ждём ответа заказчика на рейс без GPS. Пока ответа нет, для выезда нужен GPS.')}</div>}
               <div className="gps-how">
                 <Smartphone size={18} />
                 <span>{t('Включайте на телефоне, который едет в машине. Пока Ovi открыта, позиция уходит заказчику, а экран не гаснет. Если за рулём другой человек — отправьте ему ссылку для водителя ниже.')}</span>
@@ -590,6 +605,16 @@ export default function TripPage() {
             </div>
           )}
 
+          {active && !carrier && trip.noGps === 'asked' && (
+            <div className="card stack-s highlight">
+              <b>{t('Перевозчик предлагает рейс без GPS')}</b>
+              <p className="muted small">{t('Машины не будет на карте, этапы перевозчик отметит без проверки по карте. Соглашайтесь, только если доверяете перевозчику.')}</p>
+              <div className="row wrap">
+                <button className="btn primary" onClick={() => post('no-gps', { agree: true }, t('Вы согласились на рейс без GPS'))}>{t('Согласиться')}</button>
+                <button className="btn ghost" onClick={() => post('no-gps', { agree: false }, t('Перевозчик получит просьбу включить GPS'))}>{t('Нужен GPS')}</button>
+              </div>
+            </div>
+          )}
           {active && !carrier && (
             <div className="card stack-s">
               <b>{t('Контроль рейса')}</b>
@@ -600,7 +625,7 @@ export default function TripPage() {
                   {trip.autoCompleteAt && <p className="muted small">{t('Без вашего ответа рейс завершится сам {d}.', { d: fmtWhen(trip.autoCompleteAt) })}</p>}
                 </>
               ) : (
-                <p className="muted small">{trip.position ? t('Вы видите местоположение водителя и этап пути. Когда перевозчик отметит доставку, здесь появится кнопка подтверждения.') : t('Как только водитель включит GPS, машина появится на карте. Когда перевозчик отметит доставку, здесь появится кнопка подтверждения.')}</p>
+                <p className="muted small">{!trip.position && trip.noGps === 'agreed' ? t('Рейс без GPS: этапы отмечает перевозчик. Когда он отметит доставку, здесь появится кнопка подтверждения.') : trip.position ? t('Вы видите местоположение водителя и этап пути. Когда перевозчик отметит доставку, здесь появится кнопка подтверждения.') : t('Как только водитель включит GPS, машина появится на карте. Когда перевозчик отметит доставку, здесь появится кнопка подтверждения.')}</p>
               )}
             </div>
           )}
@@ -763,7 +788,18 @@ export function DrivePage() {
             <div className="card"><Empty title={t('Рейс ещё не подтверждён')} text={t('Перевозчик должен указать машину и водителя. Обновите страницу чуть позже.')} /></div>
           ) : trip.status === 'active' ? (
             <div className="card stack-s">
-              {!trip.shareGps ? (
+              {!trip.shareGps && trip.noGps === 'agreed' ? (
+                <>
+                  <div className="info-line">{t('Рейс без GPS — по согласию с заказчиком. Просто отмечайте этапы.')}</div>
+                  {next ? (
+                    <button className="btn primary block big" onClick={() => confirmStage(next, trip.kind) && post('stage', { stage: next }, t('Этап обновлён'))}><Check size={20} /> {stageAct(next, trip.kind)}</button>
+                  ) : (
+                    <div className="info-line">{t('Доставка отмечена. Ждём подтверждения заказчика.')}</div>
+                  )}
+                  {next && <p className="muted small center">{t('Сейчас: {s}. Нажмите кнопку, когда это произойдёт.', { s: stageLabel(trip.stage, trip.kind) })}</p>}
+                  <button className="btn soft block" onClick={() => post('gps', { share: true }, t('Передача GPS включена'))}><Navigation size={18} /> {t('Всё же включить GPS')}</button>
+                </>
+              ) : !trip.shareGps ? (
                 <>
                   <b>{t('Шаг 1. Включите передачу GPS')}</b>
                   <p className="muted small">{t('Заказчик будет видеть машину на карте. Телефон спросит разрешение на геолокацию — нажмите «Разрешить».')}</p>
