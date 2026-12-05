@@ -133,7 +133,8 @@ export default function shipperRoutes(app) {
       responses30: n(`SELECT COUNT(*) AS n FROM responses r JOIN companies c ON c.id = r.company_id WHERE r.created_at > ? AND ${realCo}`, ago(30)),
       tripsDone: trips(0), tripsDone30: trips(30),
       weeks,
-      shippers: q('SELECT name, clicks FROM shippers ORDER BY clicks DESC LIMIT 20'),
+      // цифры показывают на встречах: скрытая карточка (договорённости ещё нет) сюда не попадает
+      shippers: q('SELECT name, clicks FROM shippers WHERE visible = 1 ORDER BY clicks DESC LIMIT 20'),
     });
   });
 }

@@ -142,6 +142,7 @@ export default function extraRoutes(app) {
     const b = parse(z.object({ phone: z.string(), name: z.string().trim().max(100).refine((v) => !v || L.nameOk(v), 'Допустимы только буквы, цифры, пробелы и знаки . , - « » ( ) & № /').default(''), role: z.enum(['manager', 'driver']).default('manager') }), req.body);
     // вход в тестовый аккаунт есть у посторонних: приглашение — это уведомление настоящему человеку и дверь в его данные
     if (L.isReviewCompany(req.user.company_id)) throw bad('forbidden', 'В тестовом аккаунте приглашения в команду отключены', 403);
+    L.requireActiveCompany(req.user);
     const phone = L.normPhone(b.phone);
     const existing = q1('SELECT id, company_id FROM users WHERE phone = ?', phone);
     if (existing?.company_id === req.user.company_id) throw bad('exists', 'Этот человек уже в вашей команде', 409);
@@ -190,6 +191,7 @@ export default function extraRoutes(app) {
 
   // ---------- тариф ----------
   app.post('/api/plan/buy', auth, L.owner, (req, res) => {
+    L.requireActiveCompany(req.user);
     tx(() => {
       L.requireNoRecentPayment(req.user.company_id, 'plan');
       const c = q1('SELECT balance, plan, plan_until FROM companies WHERE id = ?', req.user.company_id);
@@ -234,7 +236,7 @@ export default function extraRoutes(app) {
     companyId: z.number().int().optional(),
     reason: z.enum(['fraud', 'outdated', 'wrong_info', 'duplicate', 'rude', 'other']),
     text: z.string().trim().max(1000).default(''),
-  });
+  }).refine((b) => b.reason !== 'other' || b.text.length >= 5, { message: 'Опишите, в чём дело — модератору нужно понять жалобу', path: ['text'] });
   app.post('/api/complaints', auth, (req, res) => {
     const b = parse(complaintSchema, req.body);
     const listing = b.listingId ? q1('SELECT id, company_id FROM listings WHERE id = ?', b.listingId) : null;
@@ -399,6 +401,7 @@ export default function extraRoutes(app) {
     const { action } = parse(z.object({ action: z.enum(['dismiss', 'close_listing']) }), req.body);
     const c = q1('SELECT c.*, t.name FROM complaints c JOIN companies t ON t.id = c.company_id WHERE c.id = ?', id(req));
     if (!c) throw bad('not_found', 'Жалоба не найдена', 404);
+    if (c.status !== 'open') throw bad('state', 'Жалоба уже рассмотрена', 409);
     if (action === 'close_listing' && c.listing_id) {
       const l = q1('SELECT user_id FROM listings WHERE id = ?', c.listing_id);
       run(`UPDATE listings SET status = 'removed', closed_at = ? WHERE id = ?`, L.now(), c.listing_id);
@@ -406,8 +409,8 @@ export default function extraRoutes(app) {
       if (l) notify(l.user_id, { kind: 'system', title: 'Объявление №{n} снято модератором', vars: { n: c.listing_id }, body: 'Причина: жалоба пользователей. Если это ошибка, напишите в поддержку.', link: '/help' });
       // остальные жалобы на то же объявление решены этим же действием
       run(`UPDATE complaints SET status = 'closed' WHERE listing_id = ?`, c.listing_id);
-      L.modLog(req.user, 'listing_remove', `№${c.listing_id} · ${c.name}`, c.text);
-    } else L.modLog(req.user, 'complaint_dismiss', c.name, c.text);
+      L.modLog(req.user, 'listing_remove', `№${c.listing_id} · ${c.name}`, `Жалоба №${c.id}: ${c.text}`.slice(0, 500));
+    } else L.modLog(req.user, 'complaint_dismiss', c.name, `Жалоба №${c.id} закрыта без мер`);
     run(`UPDATE complaints SET status = 'closed' WHERE id = ?`, c.id);
     res.json({ ok: true });
   });
@@ -418,26 +421,32 @@ export default function extraRoutes(app) {
     if (!c) throw bad('not_found', 'Компания не найдена', 404);
     if (q1('SELECT 1 FROM users WHERE company_id = ? AND is_admin = 1', c.id)) throw bad('forbidden', 'Нельзя заблокировать компанию модератора', 403);
     if (banned && reason.length < 5) throw bad('reason', 'Укажите причину блокировки — компания её увидит');
+    // повторная блокировка тихо подменила бы причину, которую компания уже видит
+    if (!!c.banned === banned) throw bad('state', banned ? 'Компания уже заблокирована' : 'Компания не заблокирована', 409);
     run('UPDATE companies SET banned = ?, ban_reason = ? WHERE id = ?', banned ? 1 : 0, banned ? reason : '', c.id);
     L.resetCompanyCache();
     // блокировку сняли — отметки «вернулся после удаления» этой компании тоже (server/departed.js)
     if (banned) banDeparted(c.id, reason);
     else forgetDeparted(c.id);
-    // открытые жалобы на компанию закрываются блокировкой — пишем в журнал, сколько их было
-    const closed = banned ? run(`UPDATE complaints SET status = 'closed' WHERE company_id = ? AND status = 'open'`, c.id).changes : 0;
-    L.modLog(req.user, banned ? 'ban' : 'unban', c.name, closed ? `${reason} (закрыто жалоб: ${closed})` : reason);
-    if (!!c.banned !== banned) {
-      notify(q('SELECT id FROM users WHERE company_id = ?', c.id).map((u) => u.id), banned
-        ? { kind: 'system', title: 'Компания заблокирована модератором', body: reason, link: '/help/support' }
-        : { kind: 'system', title: 'Блокировка компании снята', body: 'Вы снова можете размещать объявления и откликаться.', link: '/' });
-    }
+    // открытые жалобы на компанию решены блокировкой. Отметка 'banned' (а не 'closed') — чтобы при снятии
+    // блокировки они вернулись в очередь: снятие не значит, что жалобы были пустыми
+    const closed = banned
+      ? run(`UPDATE complaints SET status = 'banned' WHERE company_id = ? AND status = 'open'`, c.id).changes
+      : run(`UPDATE complaints SET status = 'open' WHERE company_id = ? AND status = 'banned'`, c.id).changes;
+    const note = reason || (banned ? '' : 'без причины');
+    L.modLog(req.user, banned ? 'ban' : 'unban', c.name, closed ? `${note} (${banned ? 'закрыто' : 'возвращено'} жалоб: ${closed})` : note);
+    notify(q('SELECT id FROM users WHERE company_id = ?', c.id).map((u) => u.id), banned
+      ? { kind: 'system', title: 'Компания заблокирована модератором', body: reason, link: '/help/support' }
+      : { kind: 'system', title: 'Блокировка компании снята', body: 'Вы снова можете размещать объявления и откликаться.', link: '/' });
     res.json({ ok: true });
   });
   // Ответ поддержки: человек получает уведомление и видит ответ в «Моих обращениях».
   app.post('/api/admin/feedback/:id', auth, L.admin, (req, res) => {
-    const { reply } = parse(z.object({ reply: z.string().trim().max(2000).default('') }), req.body);
+    const { reply } = parse(z.object({ reply: z.string().trim().max(2000).refine((v) => !v || v.length >= 2, 'Ответ слишком короткий').default('') }), req.body);
     const f = q1('SELECT * FROM feedback WHERE id = ?', id(req));
     if (!f) throw bad('not_found', 'Обращение не найдено', 404);
+    // ответ уже ушёл человеку — второй его бы молча заменил
+    if (f.status === 'closed') throw bad('state', 'Обращение уже закрыто', 409);
     run(`UPDATE feedback SET status = 'closed', reply = ?, replied_at = ? WHERE id = ?`, reply, L.now(), f.id);
     notify(f.user_id, reply
       ? { kind: 'system', title: 'Поддержка ответила на ваше обращение', body: reply.slice(0, 200), link: '/help/support' }

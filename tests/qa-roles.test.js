@@ -123,3 +123,80 @@ test('защита: карточка услуги не берёт номер, с
   await broker.post('/api/services', { ...card, phone: '+77015550000' });
   assert.equal((await broker.get('/api/services/mine')).items[0].phone, '+77015550000');
 });
+
+async function admin() {
+  const c = await signIn({ name: 'Арман Сейтов', companyName: 'Админ Тест', companyForm: 'ТОО', role: 'customer' });
+  run('UPDATE users SET is_admin = 1 WHERE id = ?', c.me.user.id);
+  return c;
+}
+
+test('блокировка: заблокированная компания не правит и не поднимает объявления, не платит и не расширяет команду', async () => {
+  const mod = await admin();
+  const owner = await customerOf('Под Блоком');
+  const { id } = await owner.post('/api/listings', { kind: 'cargo', points: ['almaty', 'shymkent'], bodyType: 'tent', cargoType: 'food', weight: 10, dateFrom: day(0), dateTo: day(2), rate: 300000, currency: 'KZT' });
+  await owner.post('/api/balance/topup', { amount: 20000 });
+  await mod.post(`/api/admin/companies/${owner.me.company.id}/ban`, { banned: true, reason: 'Проверка жалоб на предоплату' });
+  const refused = [
+    ['PUT', `/api/listings/${id}`, { points: ['almaty', 'shymkent'], bodyType: 'tent', cargoType: 'food', weight: 12, dateFrom: day(0), dateTo: day(2), rate: 300000, currency: 'KZT' }],
+    ['POST', `/api/listings/${id}/boost`, {}],
+    ['POST', '/api/plan/buy', {}],
+    ['POST', '/api/balance/topup', { amount: 1000 }],
+    ['POST', '/api/team/invite', { phone: '+77075558888', name: 'Новый Сотрудник' }],
+    ['POST', '/api/vehicles', { brand: 'MAN TGX' }],
+    ['POST', '/api/employees', { name: 'Асет Водитель' }],
+  ];
+  for (const [m, u, b] of refused) assert.equal((await owner.call(m, u, b)).data?.error, 'banned', `${m} ${u}`);
+  // обращение в поддержку для обжалования по-прежнему доступно
+  await owner.post('/api/feedback', { text: 'Прошу пересмотреть блокировку' });
+});
+
+test('модерация: решения принимаются один раз и с причиной, жалобы возвращаются после снятия блокировки', async () => {
+  const mod = await admin();
+  const a = await customerOf('Заявка На Проверку');
+  const b = await carrierOf('Жалобщик Транс');
+  const url = `/api/admin/companies/${a.me.company.id}`;
+  // решение без заявки и отказ без причины не принимаются
+  assert.equal((await mod.call('POST', url, { approve: true })).status, 409, 'компания заявку не отправляла');
+  run(`UPDATE companies SET verified = 'pending' WHERE id = ?`, a.me.company.id);
+  assert.equal((await mod.call('POST', url, { approve: false, note: '' })).data.error, 'reason');
+  await mod.post(url, { approve: true });
+  assert.equal((await mod.call('POST', url, { approve: false, note: 'Передумали' })).status, 409, 'проверенную компанию не отклонить задним числом');
+  assert.equal((await mod.call('POST', url, { approve: true })).status, 409, 'повторное одобрение не шлёт второе уведомление');
+  assert.equal((await a.get('/api/notifications')).filter((x) => x.title === 'Компания проверена').length, 1);
+
+  // жалоба «другое» без описания не принимается
+  assert.equal((await b.call('POST', '/api/complaints', { companyId: a.me.company.id, reason: 'other' })).status, 400);
+  await b.post('/api/complaints', { companyId: a.me.company.id, reason: 'fraud', text: 'Просили предоплату' });
+  const ban = `/api/admin/companies/${a.me.company.id}/ban`;
+  await mod.post(ban, { banned: true, reason: 'Мошенничество с предоплатой' });
+  assert.equal((await mod.call('POST', ban, { banned: true, reason: 'Другая причина' })).status, 409, 'повторная блокировка не подменяет причину');
+  assert.equal((await a.get('/api/me')).company.banReason, 'Мошенничество с предоплатой');
+  let o = await mod.get('/api/admin/overview');
+  assert.ok(!o.complaints.some((x) => x.companyId === a.me.company.id), 'жалоба закрыта блокировкой');
+  await mod.post(ban, { banned: false });
+  o = await mod.get('/api/admin/overview');
+  const back = o.complaints.find((x) => x.companyId === a.me.company.id);
+  assert.ok(back, 'после снятия блокировки жалоба снова в очереди');
+  assert.ok(o.log.some((x) => x.action === 'unban' && /без причины/.test(x.note)));
+
+  // «Закрыть без мер» пишет решение, а не текст жалобы; повторно не закрывается
+  await mod.post(`/api/admin/complaints/${back.id}`, { action: 'dismiss' });
+  assert.equal((await mod.call('POST', `/api/admin/complaints/${back.id}`, { action: 'dismiss' })).status, 409);
+  const entry = (await mod.get('/api/admin/overview')).log.find((x) => x.action === 'complaint_dismiss');
+  assert.ok(!JSON.stringify(entry).includes('Просили предоплату'), JSON.stringify(entry));
+
+  // ответ поддержки: не меньше двух знаков и только один раз
+  await b.post('/api/feedback', { text: 'Не вижу свои рейсы' });
+  const f = (await mod.get('/api/admin/overview')).feedback.find((x) => x.text === 'Не вижу свои рейсы');
+  assert.equal((await mod.call('POST', `/api/admin/feedback/${f.id}`, { reply: 'о' })).status, 400);
+  await mod.post(`/api/admin/feedback/${f.id}`, { reply: 'Проверили, всё на месте' });
+  assert.equal((await mod.call('POST', `/api/admin/feedback/${f.id}`, { reply: 'Другой ответ' })).status, 409);
+  assert.equal((await b.get('/api/feedback/mine'))[0].reply, 'Проверили, всё на месте');
+});
+
+test('модерация: в показателях площадки нет скрытых карточек заказчиков', async () => {
+  const mod = await admin();
+  await mod.post('/api/admin/shippers', { name: 'Скрытый Заказчик', url: 'https://example.kz/zayavki', visible: false });
+  const m = await mod.get('/api/admin/metrics');
+  assert.ok(!m.shippers.some((s) => s.name === 'Скрытый Заказчик'));
+});

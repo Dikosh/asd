@@ -2232,4 +2232,12 @@ export const EN: Record<string, string> = {
   "Посылки и почта": "Parcels and mail",
   "Начните печатать": "Start typing",
   "Укажите телефон для карточки — его увидят заказчики в каталоге": "Enter a phone number for the card — customers will see it in the catalog",
+  "Заявка уже рассмотрена": "The request has already been reviewed",
+  "Укажите причину отказа — компания её увидит": "Enter the reason for rejection — the company will see it",
+  "Жалоба уже рассмотрена": "The complaint has already been reviewed",
+  "Обращение уже закрыто": "The request is already closed",
+  "Ответ слишком короткий": "The reply is too short",
+  "Компания уже заблокирована": "The company is already blocked",
+  "Компания не заблокирована": "The company is not blocked",
+  "Опишите, в чём дело — модератору нужно понять жалобу": "Describe the problem — the moderator needs to understand the complaint",
 };

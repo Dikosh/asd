@@ -131,7 +131,7 @@ test('примеры объявлений видят только проверя
   assert.equal((await http('POST', `/api/listings/${id}/mark`, { marked: true })).status, 404);
   const owner = q1('SELECT company_id FROM listings WHERE id = ?', id).company_id;
   assert.equal((await http('GET', `/api/companies/${owner}`)).status, 404, 'карточка тестовой компании настоящим людям не открывается');
-  assert.equal((await http('POST', `/api/complaints`, { companyId: owner, reason: 'other' })).status, 404);
+  assert.equal((await http('POST', `/api/complaints`, { companyId: owner, reason: 'other', text: 'Проверка доступа' })).status, 404);
   assert.ok(!JSON.stringify(await get('/api/stats/prices?kind=cargo')).includes('almaty'));
 
   // объявление, которое проверяющий разместит сам, настоящим людям тоже не видно и не рассылается
@@ -154,7 +154,7 @@ test('примеры объявлений видят только проверя
   assert.equal((await carrier('POST', `/api/listings/${real}/mark`, { marked: true })).status, 404);
   assert.equal((await carrier('GET', `/api/companies/${company}`)).status, 404);
   assert.equal((await carrier('POST', `/api/companies/${company}/block`, { on: true })).status, 404);
-  assert.equal((await carrier('POST', '/api/complaints', { companyId: company, reason: 'other' })).status, 404);
+  assert.equal((await carrier('POST', '/api/complaints', { companyId: company, reason: 'other', text: 'Проверка доступа' })).status, 404);
   const seen = JSON.stringify([
     (await carrier('GET', '/api/companies')).data,
     (await carrier('GET', '/api/jobs')).data,

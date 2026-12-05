@@ -222,6 +222,12 @@ export default function companyRoutes(app) {
   app.post('/api/admin/companies/:id', auth, L.admin, (req, res) => {
     const d = parse(decision, req.body);
     const ok = d.approve;
+    const c = q1('SELECT verified FROM companies WHERE id = ?', id(req));
+    if (!c) throw bad('not_found', 'Компания не найдена', 404);
+    // решение принимается по заявке один раз: повторное нажатие не шлёт компании второе уведомление,
+    // а проверенную компанию не «отклонить» задним числом — для нарушителя есть блокировка с причиной
+    if (c.verified !== 'pending') throw bad('state', 'Заявка уже рассмотрена', 409);
+    if (!ok && d.note.length < 5) throw bad('reason', 'Укажите причину отказа — компания её увидит');
     run('UPDATE companies SET verified = ?, verify_note = ? WHERE id = ?', ok ? 'verified' : 'rejected', ok ? '' : d.note, id(req));
     L.resetCompanyCache();
     // при отказе непроверенные документы компании тоже отклоняются с той же причиной — компания видит, что исправить
@@ -239,6 +245,7 @@ export default function companyRoutes(app) {
     const d = parse(decision, req.body);
     const doc = q1('SELECT d.*, c.name FROM documents d JOIN companies c ON c.id = d.company_id WHERE d.id = ?', id(req));
     if (!doc) throw bad('not_found', 'Документ не найден', 404);
+    if (!d.approve && d.note.length < 5) throw bad('reason', 'Укажите причину отказа — компания её увидит');
     run('UPDATE documents SET status = ?, note = ? WHERE id = ?', d.approve ? 'approved' : 'rejected', d.approve ? '' : d.note, doc.id);
     L.modLog(req.user, d.approve ? 'doc_approve' : 'doc_reject', `${doc.name}: ${doc.filename}`, d.note);
     if (!d.approve) notify(q(`SELECT id FROM users WHERE company_id = ? AND company_role = 'owner'`, doc.company_id).map((u) => u.id), {
@@ -259,6 +266,7 @@ export default function companyRoutes(app) {
   const vehicleOut = (v) => ({ id: v.id, brand: v.brand, plate: v.plate, bodyType: v.body_type, weight: v.weight, volume: v.volume, loading: L.j(v.loading, []) });
   app.get('/api/vehicles', auth, (req, res) => res.json(q('SELECT * FROM vehicles WHERE company_id = ? ORDER BY id DESC', req.user.company_id).map(vehicleOut)));
   app.post('/api/vehicles', auth, (req, res) => {
+    L.requireActiveCompany(req.user);
     const b = parse(vehicleSchema, req.body);
     if (q1('SELECT COUNT(*) AS n FROM vehicles WHERE company_id = ?', req.user.company_id).n >= 300) throw L.tbad('limit', 'В списке может быть не больше {n} машин', { n: 300 }, 429);
     res.json({ id: insert('INSERT INTO vehicles(company_id, brand, plate, body_type, weight, volume, loading) VALUES(?, ?, ?, ?, ?, ?, ?)',
@@ -295,6 +303,7 @@ export default function companyRoutes(app) {
     );
   });
   app.post('/api/employees', auth, (req, res) => {
+    L.requireActiveCompany(req.user);
     const b = parse(employeeSchema, req.body);
     if (q1('SELECT COUNT(*) AS n FROM employees WHERE company_id = ?', req.user.company_id).n >= 300) throw L.tbad('limit', 'В списке может быть не больше {n} сотрудников', { n: 300 }, 429);
     if (b.phone && q1('SELECT 1 FROM employees WHERE company_id = ? AND phone = ?', req.user.company_id, b.phone)) throw bad('exists', 'Этот человек уже есть в «Сотрудниках»', 409);
@@ -322,6 +331,8 @@ export default function companyRoutes(app) {
   // Пополнение без платёжного провайдера доступно только в демо-режиме.
   app.post('/api/balance/topup', auth, owner, (req, res) => {
     if (!L.DEMO) throw bad('payments_off', 'Онлайн-оплата ещё не подключена', 501);
+    // заблокированная компания не платит: деньги за то, чем нельзя пользоваться, придётся возвращать
+    L.requireActiveCompany(req.user);
     const { amount } = parse(z.object({ amount: z.number().int().min(100).max(1_000_000) }), req.body);
     tx(() => {
       run('UPDATE companies SET balance = balance + ? WHERE id = ?', amount, req.user.company_id);

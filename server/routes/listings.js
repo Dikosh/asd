@@ -581,6 +581,7 @@ export default function listingRoutes(app) {
   };
   app.put('/api/listings/:id', auth, staff, async (req, res) => {
     const l = own(req);
+    L.requireActiveCompany(req.user);
     // без отзыва о завершённом рейсе нельзя не только разместить новое объявление, но и переделать или вернуть старое
     L.requireNoPendingReviews(req.user);
     if (l.status === 'removed') throw bad('removed', 'Объявление снято модератором', 403);
@@ -627,6 +628,7 @@ export default function listingRoutes(app) {
   app.post('/api/listings/:id/boost', auth, staff, (req, res) => {
     const l = own(req);
     if (l.status !== 'active') throw bad('state', 'Поднять можно только активное объявление', 409);
+    L.requireActiveCompany(req.user);
     L.requireNoPendingReviews(req.user);
     tx(() => {
       // повторное нажатие не должно списывать деньги второй раз: пока объявление в топе, поднять его снова нельзя

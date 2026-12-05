@@ -218,7 +218,9 @@ test('полный цикл сделки', async () => {
   // модератор подтверждает заказчика — его отзыв начинает учитываться
   const mod = client();
   await mod.post('/api/auth/demo', { role: 'admin' });
-  await mod.post(`/api/admin/companies/${(await customer.get('/api/me')).company.id}`, { approve: true });
+  const customerCo = (await customer.get('/api/me')).company.id;
+  run(`UPDATE companies SET verified = 'pending' WHERE id = ?`, customerCo); // заявка на проверку (сама заявка — в других тестах)
+  await mod.post(`/api/admin/companies/${customerCo}`, { approve: true });
   const me = await carrier.get('/api/me');
   assert.equal(me.company.rating, 5);
   assert.equal(me.company.indicator, 'gray', 'один отзыв цвет индикатора не меняет');
