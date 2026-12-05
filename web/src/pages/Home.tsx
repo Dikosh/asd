@@ -1,7 +1,7 @@
 // Главная: информация о платформе, активный рейс и рекомендации по роли.
 import { Link } from 'react-router-dom';
-import { ArrowRight, Bell, Briefcase, Inbox, MessageSquare, Route as RouteIcon, Building2, Calculator, LifeBuoy, Package, Plus, ShieldAlert, TrendingUp, Truck, CarFront, Megaphone } from 'lucide-react';
-import { api, companyTitle, Listing, num, ROLE_L, t, Trip, useApp, useEvent, useLoad } from '../core';
+import { ArrowRight, Bell, Briefcase, Globe, Inbox, MessageSquare, Route as RouteIcon, Building2, Calculator, LifeBuoy, Package, Plus, ShieldAlert, TrendingUp, Truck, CarFront, Megaphone } from 'lucide-react';
+import { api, companyTitle, Listing, ROLE_L, t, Trip, useApp, useEvent, useLoad } from '../core';
 import { Empty, Loading } from '../ui';
 import { ListingCard } from '../listing';
 import { TripSummary } from './TripPage';
@@ -17,17 +17,29 @@ export default function HomePage() {
   const role = me!.user.role;
   const c = me!.company;
   const n = me!.counters;
-  const tiles = teamDriver
-    ? [
-        { to: '/cabinet/trips', n: n.trips, icon: <RouteIcon size={18} />, label: t('Рейсы в работе') },
-        { to: '/notifications', n: n.notifications, icon: <Bell size={18} />, label: t('Уведомления') },
+  // главные действия роли: первая кнопка — основная, число — только когда есть новое
+  type Act = { to: string; icon: React.ReactNode; label: string; n?: number };
+  const trips_: Act = { to: '/cabinet/trips', icon: <RouteIcon size={20} />, label: t('Мои рейсы'), n: n.trips };
+  const responses: Act = { to: '/cabinet/responses', icon: <Inbox size={20} />, label: t('Отклики'), n: n.responses };
+  const messages: Act = { to: '/cabinet/messages', icon: <MessageSquare size={20} />, label: t('Сообщения'), n: n.unread };
+  const findCargo: Act = { to: '/search/cargo', icon: <Package size={20} />, label: t('Найти груз') };
+  const findTruck: Act = { to: '/search/truck', icon: <Truck size={20} />, label: t('Найти транспорт') };
+  const postCargo: Act = { to: '/my/cargo/new', icon: <Plus size={20} />, label: t('Разместить груз') };
+  const postTruck: Act = { to: '/my/truck/new', icon: <Plus size={20} />, label: t('Разместить транспорт') };
+  const acts: Act[] = teamDriver
+    ? [{ ...trips_, label: t('Мой рейс') }, { to: '/notifications', icon: <Bell size={20} />, label: t('Уведомления'), n: n.notifications }]
+    : role === 'customer' ? [postCargo, findTruck, responses, trips_]
+    : role === 'carrier' ? [findCargo, postTruck, trips_, messages]
+    : role === 'broker' ? [
+        { to: '/search/cargo?flags=customs', icon: <Package size={20} />, label: t('Грузы, где нужен брокер') },
+        { to: '/search/cargo?intl=1', icon: <Globe size={20} />, label: t('Международные грузы') },
+        { to: '/services?cat=mine', icon: <Megaphone size={20} />, label: t('Моя карточка услуг') },
+        messages,
       ]
-    : [
-        { to: '/cabinet/responses', n: n.responses, icon: <Inbox size={18} />, label: t('Новые отклики') },
-        { to: '/cabinet/messages', n: n.unread, icon: <MessageSquare size={18} />, label: t('Новые сообщения') },
-        { to: '/cabinet/trips', n: n.trips, icon: <RouteIcon size={18} />, label: t('Рейсы в работе') },
-        { to: `/my/${role === 'carrier' || role === 'driver' ? 'truck' : 'cargo'}`, n: n.listings ?? 0, icon: <Package size={18} />, label: t('Мои объявления') },
-      ];
+    // водитель на своей машине берёт грузы заказчиков, логистов и экспедиторов
+    : role === 'driver' ? [findCargo, trips_, { to: '/jobs', icon: <Briefcase size={20} />, label: t('Работа') }, { to: '/relocation', icon: <CarFront size={20} />, label: t('Перегон') }]
+    // логист и экспедитор
+    : [postCargo, findTruck, findCargo, responses];
 
   return (
     <div className="stack">
@@ -36,41 +48,12 @@ export default function HomePage() {
           <div className="muted-on-blue">{t(ROLE_L[role])} · {companyTitle(c)}</div>
           <h1>{t('Здравствуйте, {name}!', { name: me!.user.name.split(' ')[0] })}</h1>
           <p>{t('Ovi — биржа грузов и транспорта. Все участники перевозок здесь: заказчики, перевозчики, логисты, экспедиторы и таможенные брокеры. Договаривайтесь в чате, а рейс видно на карте.')}</p>
-          <div className="row wrap">
-            {role === 'driver' && teamDriver ? (
-              <>
-                <Link to="/cabinet/trips" className="btn white"><Truck size={17} /> {t('Мои рейсы')}</Link>
-                <Link to="/jobs" className="btn white-ghost">{t('Найти работу')}</Link>
-              </>
-            ) : role === 'driver' ? (
-              // водитель на своей машине берёт грузы заказчиков, логистов и экспедиторов
-              <>
-                <Link to="/search/cargo" className="btn white"><Package size={17} /> {t('Найти груз')}</Link>
-                <Link to="/cabinet/trips" className="btn white-ghost"><Truck size={17} /> {t('Мои рейсы')}</Link>
-              </>
-            ) : role === 'carrier' ? (
-              <>
-                <Link to="/search/cargo" className="btn white"><Package size={17} /> {t('Найти груз')}</Link>
-                <Link to="/my/truck/new" className="btn white-ghost"><Plus size={17} /> {t('Разместить транспорт')}</Link>
-              </>
-            ) : role === 'broker' ? (
-              <>
-                <Link to="/search/cargo?flags=customs" className="btn white"><Package size={17} /> {t('Грузы, где нужен брокер')}</Link>
-                <Link to="/search/cargo?intl=1" className="btn white-ghost">{t('Международные грузы')}</Link>
-              </>
-            ) : (
-              <>
-                <Link to="/my/cargo/new" className="btn white"><Plus size={17} /> {t('Разместить груз')}</Link>
-                <Link to={role === 'customer' ? '/search/truck' : '/my/truck/new'} className="btn white-ghost">{role === 'customer' ? <><Truck size={17} /> {t('Найти транспорт')}</> : <><Plus size={17} /> {t('Разместить транспорт')}</>}</Link>
-              </>
-            )}
-          </div>
         </div>
-        {/* личные дела вместо общих цифр площадки: что ждёт ответа и что в работе, нажатие ведёт туда */}
-        <div className="hero-stats">
-          {tiles.map((x) => (
-            <Link key={x.to} to={x.to} className={x.n > 0 ? 'on' : ''}>
-              {x.icon}<b>{num(x.n)}</b><span>{x.label}</span>
+        <div className="hero-actions">
+          {acts.map((x, i) => (
+            <Link key={x.to} to={x.to} className={i === 0 ? 'main' : ''}>
+              {x.icon}<span>{x.label}</span>
+              {!!x.n && <b className="badge">{x.n > 99 ? '99+' : x.n}</b>}
             </Link>
           ))}
         </div>

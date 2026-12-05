@@ -26,7 +26,7 @@ export interface ListingTrip {
 export interface Me {
   user: { id: number; name: string; phone: string; email: string; role: string; isAdmin: boolean; companyRole: string; settings: Record<string, any> };
   company: Company & { bin: string | null; binValid: boolean; about: string; cityId: string | null; balance: number; planUntil: string | null; verifyNote: string; banned?: boolean; banReason?: string };
-  counters: { notifications: number; unread: number; responses: number; trips: number; listings: number };
+  counters: { notifications: number; unread: number; responses: number; trips: number };
   pendingReviews: { tripId: number; companyName: string; finishedAt: string }[];
 }
 /** Вид объявления: груз, транспорт или заявка на перегон машины своим ходом. */
