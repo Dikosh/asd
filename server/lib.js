@@ -301,9 +301,10 @@ export function serviceRating(serviceId, providerCompany) {
 export const DEAL_DONE_SQL = `(status = 'completed' OR (status = 'failed' AND confirmed_at IS NOT NULL))`;
 export const dealDone = (trip) => trip.status === 'completed' || (trip.status === 'failed' && !!trip.confirmed_at);
 /** Повторное нажатие «Оплатить» не должно списывать деньги второй раз: такую же покупку принимаем не раньше чем через полминуты. */
-export function requireNoRecentPayment(companyId, kind) {
+export function requireNoRecentPayment(companyId, kind, note = '%') {
   const since = new Date(Date.now() - 30_000).toISOString();
-  if (q1('SELECT 1 FROM transactions WHERE company_id = ? AND kind = ? AND created_at > ?', companyId, kind, since))
+  // note — какая именно покупка (карточка услуги №…): оплата другой карточки повтором не считается
+  if (q1('SELECT 1 FROM transactions WHERE company_id = ? AND kind = ? AND note LIKE ? AND created_at > ?', companyId, kind, note, since))
     throw bad('duplicate', 'Оплата уже прошла. Если нужно оплатить ещё раз, повторите через минуту', 409);
 }
 /** Журнал действий модератора: кто, что и почему сделал. */

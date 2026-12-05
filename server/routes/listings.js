@@ -623,6 +623,14 @@ export default function listingRoutes(app) {
     );
     // остаток закрыт — ожидающие отклики больше не нужны
     if (l.kind !== 'truck' && b.trucks <= booked) declineFullResponses(l.id);
+    // растаможка больше не нужна — отклики «перевозка + растаможка» отклоняются: их цена включает работу, которой не будет
+    if (L.j(l.flags, []).includes('customs') && !b.flags.includes('customs')) {
+      for (const r of q(`SELECT id, company_id FROM responses WHERE listing_id = ? AND status = 'sent' AND turnkey = 1`, l.id)) {
+        run(`UPDATE responses SET status = 'declined' WHERE id = ?`, r.id);
+        notify(q(`SELECT id FROM users WHERE company_id = ? AND company_role != 'driver'`, r.company_id).map((u) => u.id),
+          { kind: 'response', title: 'Отклик отклонён: {route}', vars: { route: b.points }, body: 'Заказчику больше не нужна растаможка — откликнитесь ещё раз, только на перевозку', link: `/listing/${l.id}` });
+      }
+    }
     res.json({ id: l.id });
   });
   app.post('/api/listings/:id/status', auth, staff, (req, res) => {

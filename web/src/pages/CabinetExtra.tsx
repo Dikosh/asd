@@ -131,7 +131,8 @@ export function PlanCard({ onChange }: { onChange: () => void }) {
       onChange();
     } catch (e: any) {
       // не хватает денег — говорим, сколько именно
-      toast(e.code === 'balance' && e.need ? t('Не хватает {n} ₸ — пополните баланс ниже и повторите', { n: num(e.need) }) : t(e.message), 'error');
+      // пополнение без платёжного провайдера есть только в демо: в бою «пополните ниже» вело бы в пустоту
+      toast(e.code === 'balance' && e.need ? (meta.demo ? t('Не хватает {n} ₸ — пополните баланс ниже и повторите', { n: num(e.need) }) : t('Не хватает {n} ₸ на балансе. Онлайн-пополнение скоро появится', { n: num(e.need) })) : t(e.message), 'error');
     }
   };
   return (
@@ -141,7 +142,7 @@ export function PlanCard({ onChange }: { onChange: () => void }) {
         {pro ? <span className="status accepted">{t('Активен до {d}', { d: fmtDate(me!.company.planUntil!) })}</span> : <span className="plan-price">{money(meta.plan.price)} <small>/ {t('{n} дней', { n: meta.plan.days })}</small></span>}
       </div>
       <ul className="plan-list">
-        <li>{t('Поднятие объявлений в топ без доплаты')}</li>
+        <li>{t('Поднятие объявлений в топ без доплаты — до {n} одновременно', { n: meta.limits.boostsPro })}</li>
         <li>{t('Подписки на поиск: до {n} вместо {m}', { n: meta.plan.pro.alerts, m: meta.plan.free.alerts })}</li>
         <li>{t('Команда до {n} человек вместо {m}', { n: meta.plan.pro.seats, m: meta.plan.free.seats })}</li>
         <li>{t('Отметка PRO рядом с названием компании')}</li>

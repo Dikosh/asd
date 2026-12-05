@@ -107,8 +107,8 @@ export default function serviceRoutes(app) {
     L.requireActiveCompany(req.user);
     const { price, days } = L.SERVICE_PLAN;
     const until = tx(() => {
-      // карточек у компании может быть несколько, но две оплаты за полминуты — это повторное нажатие
-      L.requireNoRecentPayment(req.user.company_id, 'service');
+      // две оплаты одной карточки за полминуты — это повторное нажатие; другую карточку оплатить можно
+      L.requireNoRecentPayment(req.user.company_id, 'service', `Каталог услуг №${s.id} %`);
       const c = q1('SELECT balance FROM companies WHERE id = ?', req.user.company_id);
       if (c.balance < price) {
         const e = bad('balance', 'Недостаточно средств на балансе', 402);
@@ -119,7 +119,7 @@ export default function serviceRoutes(app) {
       const until = new Date(from + days * 86400_000).toISOString();
       run('UPDATE companies SET balance = balance - ? WHERE id = ?', price, req.user.company_id);
       run('UPDATE services SET paid_until = ? WHERE id = ?', until, s.id);
-      run(`INSERT INTO transactions(company_id, amount, kind, note) VALUES(?, ?, 'service', ?)`, req.user.company_id, -price, `Каталог услуг до ${until.slice(0, 10)}`);
+      run(`INSERT INTO transactions(company_id, amount, kind, note) VALUES(?, ?, 'service', ?)`, req.user.company_id, -price, `Каталог услуг №${s.id} до ${until.slice(0, 10)}`);
       return until;
     });
     res.json({ paidUntil: until });

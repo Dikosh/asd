@@ -310,3 +310,45 @@ test('логист: заказчик не видит его объявление
   assert.equal((await carrier.get(`/api/trips/${sub2}`)).status, 'completed');
   assert.equal((await logist.get(`/api/listings/${b.sid}`)).status, 'closed');
 });
+
+const broker = (name) => signIn({ name: 'Брокер Тестов', companyName: name, companyForm: 'ТОО', role: 'broker' });
+
+test('брокер: не заказывает машину, после отмены оформления остальные брокеры узнают, повторное подтверждение понятно', async () => {
+  const customer = await customerOf('Растаможка Груз');
+  const carrier = await carrierOf('Свободная Машина');
+  const [b1, b2] = [await broker('Брокер Один'), await broker('Брокер Два')];
+  const { id: truckId } = await carrier.post('/api/listings', { kind: 'truck', points: ['almaty', 'khorgos'], bodyType: 'tent', weight: 20, dateFrom: day(0), dateTo: day(3), currency: 'KZT', brand: 'MAN' });
+  assert.equal((await b1.call('POST', `/api/listings/${truckId}/responses`, { message: 'Нужна машина' })).data.error, 'broker');
+
+  const { id } = await customer.post('/api/listings', { kind: 'cargo', points: ['khorgos', 'almaty'], bodyType: 'tent', cargoType: 'food', weight: 10, dateFrom: day(0), dateTo: day(3), rate: 300000, currency: 'KZT', flags: ['customs'] });
+  const r1 = await b1.post(`/api/listings/${id}/responses`, { message: 'Оформим' });
+  await b2.post(`/api/listings/${id}/responses`, { message: 'И мы оформим' });
+  const { brokerJobId } = await customer.post(`/api/responses/${r1.id}/accept`);
+  await b1.post(`/api/broker-jobs/${brokerJobId}/cancel`);
+  assert.ok((await b2.get('/api/notifications')).some((x) => x.title === 'Брокер по грузу снова нужен: {route}'), 'второму брокеру сообщили, что выбор снова открыт');
+  const r2 = await b2.post(`/api/listings/${id}/responses`, { message: 'Снова готовы' });
+  const { brokerJobId: job2 } = await customer.post(`/api/responses/${r2.id}/accept`);
+  await b2.post(`/api/broker-jobs/${job2}/done`);
+  await customer.post(`/api/broker-jobs/${job2}/confirm`);
+  assert.match((await customer.call('POST', `/api/broker-jobs/${job2}/confirm`)).data.message, /уже подтверждено/);
+});
+
+test('растаможка снята с груза — отклик «перевозка + растаможка» отклоняется; оплата другой карточки услуги — не повтор', async () => {
+  const customer = await customerOf('Снятый Флаг');
+  const carrier = await carrierOf('Под Ключ Транс');
+  const cargo = { kind: 'cargo', points: ['khorgos', 'almaty'], bodyType: 'tent', cargoType: 'food', weight: 10, dateFrom: day(0), dateTo: day(3), rate: 300000, currency: 'KZT', flags: ['customs'] };
+  const { id } = await customer.post('/api/listings', cargo);
+  const r = await carrier.post(`/api/listings/${id}/responses`, { message: 'Довезём и растаможим', turnkey: true });
+  await customer.put(`/api/listings/${id}`, { ...cargo, flags: [] });
+  assert.equal((await carrier.get('/api/responses')).outgoing.find((x) => x.id === r.id).status, 'declined');
+  assert.equal((await customer.call('POST', `/api/responses/${r.id}/accept`)).status, 409);
+
+  const b = await broker('Две Карточки');
+  await b.post('/api/balance/topup', { amount: 20000 });
+  const card = { category: 'broker', title: 'Растаможка в Хоргосе', cities: ['almaty'], description: 'Оформим за день', phone: '+77015550001' };
+  const c1 = await b.post('/api/services', card);
+  const c2 = await b.post('/api/services', { ...card, title: 'Растаможка в Алматы' });
+  await b.post(`/api/services/${c1.id}/pay`);
+  assert.equal((await b.call('POST', `/api/services/${c1.id}/pay`)).status, 409, 'та же карточка дважды за полминуты — повтор');
+  await b.post(`/api/services/${c2.id}/pay`);
+});

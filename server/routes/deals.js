@@ -475,6 +475,8 @@ export default function dealRoutes(app) {
       throw bad('limit', 'На это объявление вы уже откликались несколько раз — продолжите разговор в чате', 409);
     // брокер оформляет документы, а не занимает машину: свободные машины по объявлению для него не важны
     const broker = l.kind === 'cargo' && isBroker(req.user.company_id);
+    // брокер оформляет таможню и не заказывает перевозку: отклик на свободную машину сделал бы его заказчиком рейса
+    if (l.kind === 'truck' && isBroker(req.user.company_id)) throw bad('broker', 'Брокер не заказывает перевозку. Груз размещает заказчик — на его объявление вы откликнетесь как брокер', 409);
     if (broker) {
       b.trucks = 1;
       b.vehicleId = null;
@@ -616,7 +618,8 @@ export default function dealRoutes(app) {
           }
           tripId ??= id;
         }
-        // «под ключ»: растаможку берёт тот же перевозчик — оформление привязано к его (первому) рейсу
+        // «под ключ»: растаможку берёт тот же перевозчик — оформление привязано к его (первому) рейсу.
+        // Заказчик снял отметку «Нужен таможенный брокер» — растаможки по грузу больше нет (отклик отклоняется при правке)
         if (row.turnkey) brokerJobId = chooseTurnkey(row, customer, carrier, tripId);
         row.tripsMade = n;
         declineFullResponses(row.listing_id);

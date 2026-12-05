@@ -160,6 +160,7 @@ export default function brokerRoutes(app) {
     const j = jobOf(req);
     if (j.customer_company !== req.user.company_id) throw bad('forbidden', 'Подтверждает заказчик', 403);
     if (j.status === 'cancelled') throw bad('state', 'Оформление отменено', 409);
+    if (j.status === 'completed') throw bad('state', 'Оформление уже подтверждено', 409);
     if (j.status !== 'done') throw bad('state', j.trip_id ? 'Перевозчик ещё не отметил, что таможня пройдена' : 'Брокер ещё не отметил, что таможня пройдена', 409);
     run(`UPDATE broker_jobs SET status = 'completed', completed_at = ? WHERE id = ?`, L.now(), j.id);
     notify(staffOf(j.broker_company), { kind: 'trip', title: 'Оформление подтверждено: {route}', vars: routeOf(j.listing_id), body: j.trip_id ? '' : 'Оставьте отзыв о заказчике', link: '/cabinet/trips' });
@@ -177,6 +178,13 @@ export default function brokerRoutes(app) {
     });
     const other = j.broker_company === req.user.company_id ? j.customer_company : j.broker_company;
     notify(staffOf(other), { kind: 'trip', title: 'Таможенное оформление отменено: {route}', vars: routeOf(j.listing_id), link: '/cabinet/trips' });
+    // брокеры, которым отказали при выборе, узнают, что брокер по грузу снова нужен: иначе выбрать заказчику некого
+    const l = q1('SELECT status, flags FROM listings WHERE id = ?', j.listing_id);
+    if (l?.status === 'active' && L.j(l.flags, []).includes('customs')) {
+      const again = q(`SELECT DISTINCT r.company_id FROM responses r JOIN companies c ON c.id = r.company_id
+                       WHERE r.listing_id = ? AND r.status = 'declined' AND c.kind = 'broker' AND r.company_id != ?`, j.listing_id, j.broker_company);
+      for (const b of again) notify(staffOf(b.company_id), { kind: 'response', title: 'Брокер по грузу снова нужен: {route}', vars: routeOf(j.listing_id), body: 'Выбранный брокер отменил оформление — можно откликнуться снова', link: `/listing/${j.listing_id}` });
+    }
     jobPush(j);
     res.json({ ok: true });
   });

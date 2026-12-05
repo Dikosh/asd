@@ -285,7 +285,7 @@ export function AcceptResponseModal({ r, mode = 'accept', listingRate, onConfirm
       {accept && c.verified !== 'verified' && <p className="muted small">{t('Компания ещё не прошла проверку документов.')}</p>}
       {r.message && <p className="confirm-msg">{r.message}</p>}
       {r.vehicle && <div className="kv"><span>{t('Машина')}</span><b>{r.vehicle.brand}{r.vehicle.plate ? `, ${r.vehicle.plate}` : ''}</b></div>}
-      {accept && r.turnkey && <div className="info-line">{t('Цена включает растаможку: эта компания станет и вашим таможенным брокером по этому грузу. Отклики других брокеров получат отказ.')}</div>}
+      {accept && r.turnkey && <div className="info-line">{t('Цена включает растаможку: таможню по этому грузу оформит эта же компания, отдельный брокер не нужен. Отклики других брокеров получат отказ.')}</div>}
       <p className="muted small">
         {accept
           ? (r.trucks || 1) > 1
