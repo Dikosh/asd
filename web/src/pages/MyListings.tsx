@@ -2,7 +2,7 @@
 import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Archive, ArrowLeft, ArrowRight, Check, ChevronDown, Copy, Package, Pencil, Plus, RotateCcw, Trash2, Truck, Undo2, Users, Zap } from 'lucide-react';
-import { api, BODY_L, CARGO_L, CUR, FLAG_L, fmtDates, fmtWhen, Listing, LOADING_L, money, num, opts, PAY_L, t, todayStr, useApp, useLoad } from '../core';
+import { api, BODY_L, CARGO_L, CUR, FLAG_L, fmtDates, fmtWhen, Listing, LOADING_L, money, num, opts, PAY_L, t, todayStr, Trip, useApp, useLoad } from '../core';
 import { Chips, CitySelect, Empty, Field, Loading, Select, Tabs } from '../ui';
 import { ListingCard } from '../listing';
 
@@ -133,6 +133,18 @@ const fromListing = (l: Listing, keepDates: boolean): Form => ({
   withRate: l.rate != null, rate: l.rate?.toString() || '', currency: l.currency, description: l.description,
   trucks: String(l.trucks || 1), loadAddress: l.loadAddress || '', unloadAddress: l.unloadAddress || '', loadTime: l.loadTime || '',
 });
+/** Объявление «ищу машину» под рейс, который логист уже взял: груз, маршрут и адреса — из рейса, ставку он ставит свою. */
+const fromTrip = (tr: Trip): Form => {
+  const today = todayStr();
+  const dateFrom = tr.dateFrom && tr.dateFrom > today ? tr.dateFrom : today;
+  return {
+    points: tr.points, brand: '', bodyType: tr.bodyType, cargoType: tr.cargoType, weight: tr.weight?.toString() || '', volume: tr.volume?.toString() || '',
+    loading: tr.loading || [], adrClass: tr.adrClass ? String(tr.adrClass) : '', flags: tr.flags || [],
+    dateFrom, dateTo: tr.dateTo && tr.dateTo >= dateFrom ? tr.dateTo : dateFrom, payTerms: [],
+    withRate: true, rate: '', currency: tr.currency || 'KZT', description: tr.description || '',
+    trucks: '1', loadAddress: tr.loadAddress || '', unloadAddress: tr.unloadAddress || '', loadTime: tr.loadTime || '',
+  };
+};
 
 // Пределы — те же, что проверяет сервер (server/routes/listings.js).
 const MAX_WEIGHT = 500;
@@ -246,6 +258,8 @@ export function ListingForm() {
   const loc = useLocation();
   const query = new URLSearchParams(loc.search);
   const copyId = editId ? null : query.get('copy');
+  // машину ищут под рейс, который уже взят у заказчика (кнопка «Найти машину на Ovi» в рейсе)
+  const tripId = !editId && kind === 'cargo' ? Number(query.get('trip')) || null : null;
   const { meta, toast, cityName, city, me } = useApp();
   const nav = useNavigate();
   const [base, setBase] = useState<Form | null>(null); // с чего форма началась; null — ещё загружается
@@ -263,8 +277,8 @@ export function ListingForm() {
     setF((x) => ({ ...x, ...patch }));
     setServerErr(null);
   };
-  const draftKey = `jolda.draft.${kind}${editId ? `.edit${editId}` : copyId ? `.copy${copyId}` : ''}`;
-  const listUrl = `/my/${kind}`;
+  const draftKey = `jolda.draft.${kind}${editId ? `.edit${editId}` : tripId ? `.trip${tripId}` : copyId ? `.copy${copyId}` : ''}`;
+  const listUrl = tripId ? `/trip/${tripId}` : `/my/${kind}`;
 
   /** Черновик из хранилища приводим к виду формы: чужие и устаревшие значения отбрасываем. */
   const fromDraft = (d: Record<string, any>, b: Form): Form => {
@@ -310,7 +324,8 @@ export function ListingForm() {
       setExtraOpen(null);
     };
     const src = editId || copyId;
-    if (!src) init(empty());
+    if (tripId) api<Trip>(`/trips/${tripId}`).then((tr) => init(fromTrip(tr))).catch(() => !off && nav('/cabinet/trips', { replace: true }));
+    else if (!src) init(empty());
     else api<Listing>(`/listings/${src}`).then((l) => {
       // чужое объявление редактировать нельзя — не показываем форму, которую потом не сохранить
       if (editId && l.company.id !== me?.company.id) {
@@ -411,6 +426,7 @@ export function ListingForm() {
       rate: f.withRate ? Number(f.rate.replace(/\s+/g, '')) : null, currency: f.currency, description: f.description,
       trucks: kind === 'cargo' ? Number(toNum(f.trucks)) || 1 : 1,
       loadAddress: kind === 'cargo' ? f.loadAddress.trim() : '', unloadAddress: kind === 'cargo' ? f.unloadAddress.trim() : '', loadTime: kind === 'cargo' ? f.loadTime.trim() : '',
+      ...(tripId ? { parentTripId: tripId, trucks: 1 } : {}),
     };
     try {
       await (editId ? api(`/listings/${editId}`, 'PUT', body) : api('/listings', 'POST', body));
@@ -458,7 +474,8 @@ export function ListingForm() {
 
   return (
     <div className="narrow stack">
-      <h1 className="page-title">{editId ? t('Изменить объявление') : kind === 'cargo' ? t('Разместить груз') : t('Разместить транспорт')}</h1>
+      <h1 className="page-title">{editId ? t('Изменить объявление') : tripId ? t('Найти машину на рейс №{n}', { n: tripId }) : kind === 'cargo' ? t('Разместить груз') : t('Разместить транспорт')}</h1>
+      {tripId && <div className="info-line">{t('Груз, маршрут и адреса взяты из рейса. Укажите свою ставку для водителя: цену заказчика он не видит. Когда примете отклик, машина и водитель сами попадут в рейс заказчика.')}</div>}
       <ol className="stepper">
         {steps.map((s, i) => (
           <li key={s} className={i === step ? 'on' : i < step ? 'done' : ''}>
@@ -546,7 +563,7 @@ export function ListingForm() {
                 </F>
               </>
             )}
-            {kind === 'cargo' && (
+            {kind === 'cargo' && !tripId && (
               <F label={t('Сколько машин нужно')} req error={shown('trucks')} errId="lf-trucks-err" hint={t('Если груз везут несколько машин — по каждой будет отдельный рейс')}>
                 <input inputMode="numeric" value={f.trucks} onChange={(e) => set({ trucks: e.target.value.replace(/\D/g, '') })} maxLength={2} aria-required="true" {...inv('trucks')} />
               </F>

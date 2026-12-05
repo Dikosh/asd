@@ -85,6 +85,8 @@ const T = {
   'Новый документ в рейсе: {route}': ['Рейсте жаңа құжат: {route}', 'New document in the trip: {route}', '行程中有新文件：{route}'],
   'Новая заявка на перегон: {route}': ['Айдауға жаңа өтінім: {route}', 'New vehicle relocation request: {route}', '新的代驾转运需求：{route}'],
   'Погрузка рядом с вами': ['Тиеу сізге жақын жерде', 'Loading point near you', '装货地点在您附近'],
+  'Машина снята с рейса: {route}': ['Көлік рейстен алынды: {route}', 'Truck removed from the trip: {route}', '车辆已从行程中撤下：{route}'],
+  'Перевозчик ищет другую машину': ['Тасымалдаушы басқа көлік іздеп жатыр', 'The carrier is looking for another truck', '承运商正在寻找其他车辆'],
   'Погрузка рядом с вами, подходит под вашу машину': ['Тиеу сізге жақын, көлігіңізге сай келеді', 'Loading point near you, fits your truck', '装货地点在您附近，适合您的车辆'],
   'Подходит под ваши права и город': ['Куәлігіңізге және қалаңызға сай келеді', 'Matches your licence and city', '符合您的驾照类别和所在城市'],
   'Перегонщик едет к машине: {route}': ['Айдаушы көлікке бара жатыр: {route}', 'The driver is heading to the vehicle: {route}', '转运司机正前往车辆所在地：{route}'],

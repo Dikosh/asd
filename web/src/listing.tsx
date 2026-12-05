@@ -347,7 +347,8 @@ export function ListingCard({ l, onChange, footer }: { l: Listing; onChange: () 
       {l.description && <p className="desc">{l.description}</p>}
       {l.mark.note && <p className="note"><StickyNote size={14} /> {l.mark.note}</p>}
       <div className="lcard-foot">
-        <CompanyBadge c={l.company} />
+        {/* кто разместил: заказчик, логист, перевозчик — водителю важно, с кем он договаривается */}
+        <div className="lcard-who"><CompanyBadge c={l.company} />{ROLE_L[l.company.kind] && <span className="muted small">{t(ROLE_L[l.company.kind])}</span>}</div>
         <div className={`row ${footer ? '' : 'lcard-actions'}`}>
           {footer ?? (
             <>

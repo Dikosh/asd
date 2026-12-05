@@ -49,6 +49,9 @@ export interface Trip {
   confirmed: boolean; vehicle: { brand: string; plate: string; trailerPlate: string; bodyType: string | null };
   driver?: { userId: number | null; name: string; phone: string; rating?: { rating: number | null; reviews: number } | null }; canRateDriver?: boolean; driverReviewed?: boolean; loadAddress?: string; unloadAddress?: string; loadTime?: string;
   files?: TripFile[];
+  /** машину на рейс ищут на площадке (server/routes/deals.js, truckSearchOut) */
+  truckSearch?: { listingId: number | null; tripId: number | null; tripActive: boolean; canStart: boolean }; searchingTruck?: boolean; forTripId?: number;
+  adrClass?: number | null; flags?: string[];
   events?: { stage: string; at: string }[]; track?: [number, number][]; reviews?: { rating: number; text: string; author: string; createdAt: string }[];
 }
 

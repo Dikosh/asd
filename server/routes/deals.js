@@ -62,7 +62,7 @@ function chatOf(req) {
 const TRIP_SQL = `
 SELECT t.*, l.kind AS l_kind, l.points AS l_points, l.cargo_type, l.body_type, l.weight, l.volume, l.distance_km,
   l.date_from AS l_date_from, l.date_to AS l_date_to, l.description AS l_description, l.loading AS l_loading, l.pay_terms AS l_pay_terms, l.brand AS l_brand,
-  l.load_address AS l_load_address, l.unload_address AS l_unload_address, l.load_time AS l_load_time, l.trucks AS l_trucks,
+  l.load_address AS l_load_address, l.unload_address AS l_unload_address, l.load_time AS l_load_time, l.trucks AS l_trucks, l.adr_class AS l_adr_class, l.flags AS l_flags,
   cu.name AS customer_user_name, cu.phone AS customer_phone, cu.settings AS customer_settings, ru.settings AS carrier_settings, cc.name AS customer_name, cc.form AS customer_form, cc.bin AS customer_bin,
   ru.name AS carrier_user_name, ru.phone AS carrier_phone, rc.name AS carrier_name, rc.form AS carrier_form, rc.bin AS carrier_bin
 FROM trips t JOIN listings l ON l.id = t.listing_id
@@ -154,6 +154,7 @@ function tripOut(t, viewer, full = false, mode = 'party') {
     if (out.driver && t.status !== 'active' && t.carrier_company !== viewer.company_id) out.driver.phone = '';
     out.chatId = q1('SELECT id FROM chats WHERE listing_id = :l AND ((owner_company = :a AND peer_company = :b) OR (owner_company = :b AND peer_company = :a))',
       { l: t.listing_id, a: t.customer_company, b: t.carrier_company })?.id || null;
+    Object.assign(out, truckSearchOut(t, viewer));
   }
   if (full) {
     out.events = q('SELECT stage, at FROM trip_events WHERE trip_id = ? ORDER BY id', t.id);
@@ -179,6 +180,43 @@ function tripOut(t, viewer, full = false, mode = 'party') {
     }
   }
   return out;
+}
+
+/** Машину на рейс ищут на площадке: перевозчику — его объявление, рейс с найденным водителем и можно ли начать поиск;
+ *  заказчику — что машину ищут; логисту в рейсе с водителем — под какой его рейс эта машина. */
+function truckSearchOut(t, viewer) {
+  const out = {};
+  const listing = q1(`SELECT id FROM listings WHERE parent_trip_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1`, t.id);
+  if (t.carrier_company === viewer.company_id && viewer.company_role !== 'driver') {
+    const sub = q1(`SELECT id, status FROM trips WHERE parent_trip_id = ? AND status IN ('active', 'completed') ORDER BY id DESC LIMIT 1`, t.id);
+    out.truckSearch = {
+      listingId: listing?.id ?? null, tripId: sub?.id ?? null, tripActive: sub?.status === 'active',
+      canStart: t.status === 'active' && t.l_kind !== 'relocation' && L.STAGES.indexOf(t.stage) < L.STAGES.indexOf('in_transit') && !listing && sub?.status !== 'active',
+    };
+    Object.assign(out, { adrClass: t.l_adr_class ?? null, flags: L.j(t.l_flags, []) });
+  }
+  if (t.customer_company === viewer.company_id) out.searchingTruck = t.status === 'active' && !t.confirmed_at && !!listing;
+  if (t.parent_trip_id && t.customer_company === viewer.company_id && viewer.company_role !== 'driver') out.forTripId = t.parent_trip_id;
+  return out;
+}
+/** Рейс заказчика, под который логист нашёл машину на площадке: туда копируются машина, GPS и этапы рейса с водителем. */
+function parentOf(t) {
+  if (!t.parent_trip_id || t.status !== 'active') return null;
+  const p = withTerms(q1(`${TRIP_SQL} WHERE t.id = ?`, t.parent_trip_id));
+  return p?.status === 'active' ? p : null;
+}
+/** Рейс с найденной машиной отменён или сорван до выезда с грузом: в рейсе заказчика её больше нет, логист ищет другую. */
+function detachTruck(sub) {
+  const p = parentOf(sub);
+  if (!p || L.STAGES.indexOf(p.stage) >= L.STAGES.indexOf('in_transit')) return;
+  run(`UPDATE trips SET vehicle_brand = '', plate = '', trailer_plate = '', driver_user = NULL, driver_name = '', driver_phone = '', confirmed_at = NULL WHERE id = ?`, p.id);
+  L.push(tripUsers(p), 'trip', { tripId: p.id });
+  notify(staffOf(p.customer_company), { kind: 'trip', title: 'Машина снята с рейса: {route}', vars: routeOf(p.listing_id), body: 'Перевозчик ищет другую машину', link: `/trip/${p.id}` });
+}
+const activeSubTrip = (tripId) => q1(`SELECT id FROM trips WHERE parent_trip_id = ? AND status = 'active'`, tripId);
+/** Рейс заказчика закрыт — искать под него машину больше не нужно. */
+function closeTruckSearch(tripId) {
+  for (const l of q(`SELECT id FROM listings WHERE parent_trip_id = ? AND status = 'active'`, tripId)) closeListingIfDone(l.id, true);
 }
 
 const tripFiles = (tripId) =>
@@ -225,6 +263,11 @@ function setGps(t, share) {
   if (!share && t.stage !== 'planned') throw bad('gps_required', 'После выезда на погрузку отключить GPS нельзя — до конца рейса заказчик должен видеть машину', 409);
   run('UPDATE trips SET share_gps = ? WHERE id = ?', share ? 1 : 0, t.id);
   L.push(tripUsers(t), 'trip', { tripId: t.id });
+  const p = parentOf(t);
+  if (p && !!p.share_gps !== share && (share || p.stage === 'planned')) {
+    run('UPDATE trips SET share_gps = ? WHERE id = ?', share ? 1 : 0, p.id);
+    L.push(tripUsers(p), 'trip', { tripId: p.id });
+  }
 }
 /** Точка, до которой машина не могла доехать, — сбой геолокации или подмена: не записываем. Фильтр нужен в пути
  *  и при непрерывной передаче: до выезда и после паузы точку принимаем — GPS могли включить с другого телефона. */
@@ -247,6 +290,7 @@ function addPosition(t, b) {
   if (L.DEMO && b.sim && !t.sim) run('UPDATE trips SET sim = 1 WHERE id = ?', t.id);
   run('INSERT INTO positions(trip_id, lat, lon, speed) VALUES(?, ?, ?, ?)', t.id, b.lat, b.lon, b.speed ?? null);
   pushPosition(t, b, L.now());
+  mirrorPositions(t, [{ lat: b.lat, lon: b.lon, speed: b.speed ?? null, at: L.now() }]);
   return { ok: true };
 }
 /** Точки, которые телефон накопил без связи: записываются со своим временем, чтобы маршрут на карте не рвался.
@@ -259,7 +303,7 @@ function addPositions(t, points, now = null) {
   const skew = now ? nowMs - Date.parse(now) : 0;
   if (Math.abs(skew) > 30_000) points = points.map((p) => ({ ...p, at: new Date(Date.parse(p.at) + skew).toISOString() }));
   let last = q1('SELECT lat, lon, at FROM positions WHERE trip_id = ? ORDER BY id DESC LIMIT 1', t.id);
-  let saved = 0;
+  const saved = [];
   tx(() => {
     for (const p of [...points].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
       const ms = Math.min(Date.parse(p.at), nowMs);
@@ -270,16 +314,29 @@ function addPositions(t, points, now = null) {
       }
       const at = new Date(ms).toISOString();
       run('INSERT INTO positions(trip_id, lat, lon, speed, at) VALUES(?, ?, ?, ?, ?)', t.id, p.lat, p.lon, p.speed ?? null, at);
-      last = { lat: p.lat, lon: p.lon, speed: p.speed, at };
-      saved++;
+      last = { lat: p.lat, lon: p.lon, speed: p.speed ?? null, at };
+      saved.push(last);
     }
   });
-  if (saved) {
+  if (saved.length) {
     pushPosition(t, last, last.at);
     // на карте появился целый отрезок пути — экраны рейса перечитывают его один раз
     L.push(tripUsers(t), 'trip', { tripId: t.id });
+    mirrorPositions(t, saved);
   }
-  return { ok: true, saved };
+  return { ok: true, saved: saved.length };
+}
+/** Точки машины, найденной логистом на площадке, видит и заказчик в своём рейсе. Проверены они уже в рейсе водителя. */
+function mirrorPositions(t, points) {
+  const p = parentOf(t);
+  if (!p) return;
+  tx(() => {
+    if (!p.share_gps) run('UPDATE trips SET share_gps = 1 WHERE id = ?', p.id);
+    for (const x of points) run('INSERT INTO positions(trip_id, lat, lon, speed, at) VALUES(?, ?, ?, ?, ?)', p.id, x.lat, x.lon, x.speed, x.at);
+  });
+  const last = points[points.length - 1];
+  pushPosition(p, last, last.at);
+  if (points.length > 1 || !p.share_gps) L.push(tripUsers(p), 'trip', { tripId: p.id });
 }
 function setStage(t, stage) {
   if (t.status !== 'active') throw bad('state', 'Рейс уже завершён', 409);
@@ -308,6 +365,12 @@ function setStage(t, stage) {
       if (left > 0) throw L.tbad('too_fast', 'Слишком быстро для такого расстояния — отметить доставку можно через {n} мин', { n: left }, 409);
     }
   }
+  applyStage(t, stage);
+  // этапы машины, найденной логистом на площадке, идут и в рейс заказчика (если там их не отметили раньше)
+  const p = parentOf(t);
+  if (p?.confirmed_at) for (let i = L.STAGES.indexOf(p.stage) + 1; i <= L.STAGES.indexOf(stage); i++) applyStage({ ...p, stage: L.STAGES[i - 1] }, L.STAGES[i]);
+}
+function applyStage(t, stage) {
   run('UPDATE trips SET stage = ? WHERE id = ?', stage, t.id);
   run('INSERT INTO trip_events(trip_id, stage) VALUES(?, ?)', t.id, stage);
   L.push(tripUsers(t), 'trip', { tripId: t.id });
@@ -329,6 +392,7 @@ function completeTrip(t) {
   tx(() => {
     run(`UPDATE trips SET status = 'completed', finished_at = ?, share_gps = 0 WHERE id = ?`, L.now(), t.id);
     closeListingIfDone(t.listing_id);
+    closeTruckSearch(t.id);
   });
   L.push(tripUsers(t), 'trip', { tripId: t.id });
 }
@@ -432,7 +496,8 @@ export default function dealRoutes(app) {
     // проверка состояния и запись — одной транзакцией, чтобы два одновременных «принять» не создали два рейса
     const r = tx(() => {
       const row = q1(
-        `SELECT r.*, l.company_id AS owner_company, l.user_id AS owner_user, l.kind, l.rate, l.currency AS l_currency, l.status AS l_status, l.trucks AS l_trucks
+        `SELECT r.*, l.company_id AS owner_company, l.user_id AS owner_user, l.kind, l.rate, l.currency AS l_currency, l.status AS l_status, l.trucks AS l_trucks,
+           l.parent_trip_id
          FROM responses r JOIN listings l ON l.id = r.listing_id WHERE r.id = ?`,
         Number(req.params.id),
       );
@@ -457,6 +522,13 @@ export default function dealRoutes(app) {
         // брокер оформляет документы, а не везёт груз: рейс с ним как с перевозчиком не создаётся
         if (q1('SELECT kind FROM companies WHERE id = ?', carrier.company)?.kind === 'broker')
           throw bad('broker', 'Брокер не перевозит груз — договоритесь об услугах в чате', 409);
+        // машину искали под рейс заказчика: он должен ещё идти и не быть в пути
+        if (row.parent_trip_id) {
+          const p = q1('SELECT status, stage FROM trips WHERE id = ?', row.parent_trip_id);
+          if (!p || p.status !== 'active' || L.STAGES.indexOf(p.stage) >= L.STAGES.indexOf('in_transit'))
+            throw bad('state', 'Рейс, под который вы искали машину, уже завершён или груз в пути', 409);
+          if (activeSubTrip(row.parent_trip_id)) throw bad('in_trip', 'По объявлению уже идёт рейс', 409);
+        }
         run(`UPDATE responses SET status = 'accepted' WHERE id = ?`, row.id);
         const terms = JSON.stringify(q1(TERMS_SQL, row.listing_id));
         // машина, предложенная в отклике, подставляется в рейс; водителя перевозчик назначает при подтверждении
@@ -475,6 +547,7 @@ export default function dealRoutes(app) {
             n === 1 && v ? v.brand : '', n === 1 && v ? v.plate : '',
           );
           run(`INSERT INTO trip_events(trip_id, stage) VALUES(?, 'planned')`, id);
+          if (row.parent_trip_id) run('UPDATE trips SET parent_trip_id = ? WHERE id = ?', row.parent_trip_id, id);
           if (reloc) {
             run('UPDATE trips SET vehicle_brand = ? WHERE id = ?', reloc.brand, id);
             if (n === 1) run('UPDATE trips SET driver_user = ?, driver_name = ?, driver_phone = ?, confirmed_at = ? WHERE id = ?', row.user_id, reloc.name, reloc.phone, L.now(), id);
@@ -723,6 +796,7 @@ export default function dealRoutes(app) {
     L.rateLimit('assign:' + t.id, 10, 3600_000);
     if (t.status !== 'active') throw bad('state', 'Рейс уже завершён', 409);
     if (L.STAGES.indexOf(t.stage) >= L.STAGES.indexOf('in_transit')) throw bad('state', 'Груз уже в пути — машину и водителя заменить нельзя', 409);
+    if (activeSubTrip(t.id)) throw bad('linked', 'Машину и водителя на этот рейс указывает перевозчик, найденный по вашему объявлению. Чтобы поменять их, отмените рейс с ним', 409);
     let { brand, plate } = b;
     if (b.vehicleId) {
       const v = q1('SELECT brand, plate FROM vehicles WHERE id = ? AND company_id = ?', b.vehicleId, req.user.company_id);
@@ -745,18 +819,28 @@ export default function dealRoutes(app) {
     // имя попадает в уведомление заказчику — те же правила, что для имён на площадке
     if (driverName.length < 2 || (!driverUser && !L.nameOk(driverName))) throw bad('validation', 'Водитель: укажите имя водителя', 400);
     driverPhone = L.normPhone(driverPhone);
-    const first = !t.confirmed_at;
-    run(`UPDATE trips SET vehicle_brand = ?, plate = ?, trailer_plate = ?, driver_user = ?, driver_name = ?, driver_phone = ?, confirmed_at = COALESCE(confirmed_at, ?) WHERE id = ?`,
-      brand, plate, b.trailerPlate.toUpperCase(), driverUser, driverName, driverPhone, L.now(), t.id);
-    // и новому водителю, и тому, кого сняли с рейса: у обоих список рейсов должен обновиться
-    L.push(tripUsers({ ...t, driver_user: driverUser }).concat(t.driver_user ? [t.driver_user] : []), 'trip', { tripId: t.id });
-    notify(staffOf(t.customer_company), {
-      kind: 'trip', title: first ? 'Перевозчик подтвердил рейс: {route}' : 'Перевозчик заменил машину или водителя: {route}',
-      vars: routeOf(t.listing_id), body: `${brand}, ${plate} · ${driverName}`, link: `/trip/${t.id}`,
-    });
+    const v = { brand, plate, trailerPlate: b.trailerPlate.toUpperCase(), driverUser, driverName, driverPhone };
+    confirmTrip(t, v);
     if (driverUser && driverUser !== t.driver_user) notify(driverUser, { kind: 'trip', title: 'Вас назначили на рейс: {route}', vars: routeOf(t.listing_id), link: `/trip/${t.id}` });
+    // машина найдена логистом на площадке — она же едет в рейсе его заказчика. Водитель чужой компании в рейс заказчика
+    // не записывается: иначе он увидел бы цену и переписку логиста с заказчиком
+    const p = parentOf(t);
+    if (p) confirmTrip(p, { ...v, driverUser: null });
     res.json({ ok: true });
   });
+
+  /** Машина и водитель записаны в рейс: заказчику — уведомление, экранам рейса — событие. */
+  function confirmTrip(t, v) {
+    const first = !t.confirmed_at;
+    run(`UPDATE trips SET vehicle_brand = ?, plate = ?, trailer_plate = ?, driver_user = ?, driver_name = ?, driver_phone = ?, confirmed_at = COALESCE(confirmed_at, ?) WHERE id = ?`,
+      v.brand, v.plate, v.trailerPlate, v.driverUser, v.driverName, v.driverPhone, L.now(), t.id);
+    // и новому водителю, и тому, кого сняли с рейса: у обоих список рейсов должен обновиться
+    L.push(tripUsers({ ...t, driver_user: v.driverUser }).concat(t.driver_user ? [t.driver_user] : []), 'trip', { tripId: t.id });
+    notify(staffOf(t.customer_company), {
+      kind: 'trip', title: first ? 'Перевозчик подтвердил рейс: {route}' : 'Перевозчик заменил машину или водителя: {route}',
+      vars: routeOf(t.listing_id), body: `${v.brand}, ${v.plate} · ${v.driverName}`, link: `/trip/${t.id}`,
+    });
+  }
 
   // Заказчик подтверждает доставку — рейс завершён, объявление уходит в «Закрытые».
   // Если заказчик молчит 72 часа после отметки «Доставлено», завершить может и перевозчик.
@@ -779,6 +863,8 @@ export default function dealRoutes(app) {
     if (t.status !== 'active') throw bad('state', 'Рейс уже завершён', 409);
     if (L.STAGES.indexOf(t.stage) >= L.STAGES.indexOf('in_transit')) throw bad('state', 'Груз уже в пути — если рейс сорван, закройте его как сорванный', 409);
     run(`UPDATE trips SET status = 'cancelled', finished_at = ?, share_gps = 0 WHERE id = ?`, L.now(), t.id);
+    closeTruckSearch(t.id);
+    detachTruck(t);
     L.push(tripUsers(t), 'trip', { tripId: t.id });
     notify(staffOf(t.customer_company === req.user.company_id ? t.carrier_company : t.customer_company), { kind: 'trip', title: 'Рейс отменён: {route}', vars: routeOf(t.listing_id), link: `/trip/${t.id}` });
     res.json({ ok: true });
@@ -795,6 +881,8 @@ export default function dealRoutes(app) {
       // объявление на одну машину закрывается: перевозка не состоялась, для новой его размещают заново.
       // На несколько машин — остаётся в поиске, пока найдены не все: остальные рейсы и отклики продолжаются
       closeListingIfDone(t.listing_id, t.l_trucks <= 1);
+      closeTruckSearch(t.id);
+      detachTruck(t);
     });
     L.push(tripUsers(t), 'trip', { tripId: t.id });
     notify(staffOf(t.customer_company === req.user.company_id ? t.carrier_company : t.customer_company), {

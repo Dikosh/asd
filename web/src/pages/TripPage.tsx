@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowLeft, Camera, Check, Clock, Copy, FileText, MapPin, MessageSquare, Navigation, Paperclip, Phone, Play, RefreshCw, Share2, Smartphone, Square, TriangleAlert, Truck, User, WifiOff,
+  ArrowLeft, Camera, Check, Clock, Copy, FileText, MapPin, MessageSquare, Navigation, Paperclip, Phone, Play, RefreshCw, Search, Share2, Smartphone, Square, TriangleAlert, Truck, User, WifiOff,
 } from 'lucide-react';
 import { api, BODY_L, CARGO_L, deviceKind, FILE_KIND_L, fmtDates, fmtStamp, fmtWhen, LOADING_L, money, num, opts, prepareUpload, stageLabel, t, Trip, useApp, useEvent, useLoad, waLink } from '../core';
 import { Empty, Field, Loading, Logo, MapMarker, MapRoute, MapView, Modal, Select, Stars } from '../ui';
@@ -445,6 +445,7 @@ export default function TripPage() {
 
   const carrier = trip.myRole === 'carrier';
   const isDriver = me!.user.companyRole === 'driver';
+  const search = trip.truckSearch;
   const active = trip.status === 'active';
   const stageIdx = meta.stages.indexOf(trip.stage);
   const next = meta.stages[stageIdx + 1];
@@ -503,24 +504,42 @@ export default function TripPage() {
         </div>
 
         <aside className="stack">
-          {active && carrier && !trip.confirmed && (
+          {trip.forTripId && (
+            <div className="info-line">{t('Эта машина везёт груз в вашем рейсе для заказчика: машина, GPS и этапы видны там.')} <Link to={`/trip/${trip.forTripId}`}>{t('Рейс №{n}', { n: trip.forTripId })}</Link></div>
+          )}
+          {active && carrier && !trip.confirmed && !search?.tripActive && (
             <div className="card stack-s assign-card">
               <b><Truck size={16} /> {t('Подтвердите рейс')}</b>
               <p className="muted small">{isDriver ? t('Перевозчик ещё не подтвердил рейс. Обратитесь к диспетчеру.') : t('Укажите машину и водителя. Пока рейс не подтверждён, заказчик ждёт, а этапы отмечать нельзя.')}</p>
               {!isDriver && <button className="btn primary block big" onClick={() => setAssign(true)}><Check size={18} /> {t('Указать машину и водителя')}</button>}
+              {/* своих машин нет — машину ищут на площадке, найденная сама попадёт в рейс */}
+              {!isDriver && search?.canStart && (
+                <>
+                  <Link to={`/my/cargo/new?trip=${trip.id}`} className="btn soft block"><Search size={17} /> {t('Найти машину на Ovi')}</Link>
+                  <p className="muted small">{t('Нет своей машины? Разместите объявление: водители и перевозчики откликнутся. Цену заказчика они не видят.')}</p>
+                </>
+              )}
+              {!isDriver && search?.listingId && (
+                <div className="info-line">{t('Машину ищем: водители и перевозчики видят ваше объявление. Когда примете отклик, машина и водитель появятся здесь сами.')} <Link to={`/listing/${search.listingId}`}>{t('Объявление и отклики')}</Link></div>
+              )}
             </div>
+          )}
+          {active && carrier && !isDriver && search?.tripActive && search.tripId && (
+            <div className="info-line">{t('Груз везёт перевозчик, найденный по вашему объявлению: машину, водителя и этапы он отмечает в своём рейсе, здесь они появляются сами.')} <Link to={`/trip/${search.tripId}`}>{t('Рейс с перевозчиком')}</Link></div>
           )}
           {trip.confirmed && (
             <div className="card stack-s">
               <b>{t('Машина и водитель')}</b>
               <VehicleInfo trip={trip} />
-              {active && carrier && !isDriver && stageIdx < meta.stages.indexOf('in_transit') && (
+              {active && carrier && !isDriver && !search?.tripActive && stageIdx < meta.stages.indexOf('in_transit') && (
                 <button className="btn ghost" onClick={() => setAssign(true)}>{t('Заменить машину или водителя')}</button>
               )}
             </div>
           )}
           {active && !carrier && !trip.confirmed && (
-            <div className="info-line">{t('Ждём, пока перевозчик подтвердит рейс: укажет машину и водителя. Мы пришлём уведомление.')}</div>
+            <div className="info-line">{trip.searchingTruck
+              ? t('Перевозчик ищет машину на этот рейс. Когда найдёт, здесь появятся машина и водитель — мы пришлём уведомление.')
+              : t('Ждём, пока перевозчик подтвердит рейс: укажет машину и водителя. Мы пришлём уведомление.')}</div>
           )}
 
           {active && carrier && trip.confirmed && (

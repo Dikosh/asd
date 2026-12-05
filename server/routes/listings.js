@@ -41,6 +41,8 @@ const listingSchema = z
     // перегон: что перегнать и какие права нужны перегонщику
     vehicleKind: z.enum(L.RELOC_VEHICLES).nullable().optional(),
     licenses: z.array(z.enum(L.LICENSES)).max(8).default([]),
+    // логист без своих машин ищет машину на рейс, который уже взял у заказчика
+    parentTripId: z.number().int().positive().nullable().optional(),
   })
   .refine((b) => b.dateTo >= b.dateFrom, 'Дата окончания раньше даты начала')
   .refine((b) => b.dateTo <= new Date(Date.now() + 180 * 86400_000).toISOString().slice(0, 10), 'Период размещения — не дальше полугода')
@@ -48,6 +50,17 @@ const listingSchema = z
   // опасный груз без класса ADR перевозчик не сможет оценить: нужны допуск водителя и оснащение машины
   .refine((b) => b.cargoType !== 'adr' || b.adrClass, 'Для опасного груза укажите класс ADR (1–9)')
   .refine((b) => b.kind !== 'relocation' || b.vehicleKind, 'Укажите, что нужно перегнать');
+/** Рейс, под который перевозчик или логист ищет машину на площадке: его рейс, ещё не в пути, машину под него ещё не ищут. */
+export function requireTripForSearch(user, tripId) {
+  const t = q1('SELECT t.*, l.kind AS l_kind FROM trips t JOIN listings l ON l.id = t.listing_id WHERE t.id = ?', tripId);
+  if (!t || t.carrier_company !== user.company_id) throw bad('not_found', 'Рейс не найден', 404);
+  if (t.status !== 'active') throw bad('state', 'Рейс уже завершён', 409);
+  if (t.l_kind === 'relocation') throw bad('forbidden', 'Действие недоступно', 403);
+  if (L.STAGES.indexOf(t.stage) >= L.STAGES.indexOf('in_transit')) throw bad('state', 'Груз уже в пути — машину и водителя заменить нельзя', 409);
+  if (q1(`SELECT 1 FROM listings WHERE parent_trip_id = ? AND status = 'active'`, t.id) || q1(`SELECT 1 FROM trips WHERE parent_trip_id = ? AND status = 'active'`, t.id))
+    throw bad('duplicate', 'Машину на этот рейс уже ищут: объявление — в разделе «Мои объявления»', 409);
+  return t;
+}
 const kindOf = (v) => (L.KINDS.includes(v) ? v : 'cargo');
 
 const pts = (l) => l.points.map((id) => cityById.get(id)).filter(Boolean);
@@ -497,11 +510,14 @@ export default function listingRoutes(app) {
     L.requireActiveCompany(req.user);
     L.requireNoPendingReviews(req.user);
     const b = parse(listingSchema, req.body);
+    // под один рейс — одна машина и объявление о грузе
+    if (b.parentTripId) Object.assign(b, { kind: 'cargo', trucks: 1 });
     if (b.dateTo < L.today()) throw bad('validation', 'Период размещения уже прошёл');
     const c = req.user.company_id;
     // маршрут считается до проверок: между проверкой пределов и записью не должно быть ожидания, иначе одновременные
     // запросы проходят предел все разом
     const values = await save(b);
+    if (b.parentTripId) requireTripForSearch(req.user, b.parentTripId);
     const cap = q1('SELECT pro FROM company_stats WHERE id = ?', c).pro ? L.LIMITS.activePro : L.LIMITS.activeFree;
     if (q1(`SELECT COUNT(*) AS n FROM listings WHERE company_id = ? AND status = 'active'`, c).n >= cap)
       throw L.tbad('limit', 'Активных объявлений может быть не больше {n}. Закройте неактуальные', { n: cap }, 429);
@@ -518,9 +534,9 @@ export default function listingRoutes(app) {
     const id = insert(
       `INSERT INTO listings(kind, user_id, company_id, points, from_id, to_id, brand, body_type, cargo_type, weight, volume, loading,
          date_from, date_to, pay_terms, rate, currency, description, distance_km, adr_class, flags, trucks, load_address, unload_address, load_time,
-         vehicle_kind, licenses)
-       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      b.kind, req.user.id, req.user.company_id, ...values,
+         vehicle_kind, licenses, parent_trip_id)
+       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      b.kind, req.user.id, req.user.company_id, ...values, b.parentTripId ?? null,
     );
     res.json({ id });
     if (L.isReviewCompany(c)) return; // объявление проверяющего настоящим людям не рассылается

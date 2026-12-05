@@ -25,10 +25,16 @@ export default function HomePage() {
           <h1>{t('Здравствуйте, {name}!', { name: me!.user.name.split(' ')[0] })}</h1>
           <p>{t('Ovi — биржа грузов и транспорта: заказчики, перевозчики, логисты и экспедиторы находят друг друга, договариваются в чате, а рейс виден на карте.')}</p>
           <div className="row wrap">
-            {role === 'driver' ? (
+            {role === 'driver' && teamDriver ? (
               <>
                 <Link to="/cabinet/trips" className="btn white"><Truck size={17} /> {t('Мои рейсы')}</Link>
                 <Link to="/jobs" className="btn white-ghost">{t('Найти работу')}</Link>
+              </>
+            ) : role === 'driver' ? (
+              // водитель на своей машине берёт грузы заказчиков, логистов и экспедиторов
+              <>
+                <Link to="/search/cargo" className="btn white"><Package size={17} /> {t('Найти груз')}</Link>
+                <Link to="/cabinet/trips" className="btn white-ghost"><Truck size={17} /> {t('Мои рейсы')}</Link>
               </>
             ) : role === 'carrier' ? (
               <>

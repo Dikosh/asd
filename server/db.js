@@ -240,6 +240,11 @@ db.exec(`CREATE TABLE IF NOT EXISTS departed(mark TEXT PRIMARY KEY, company_id I
 db.exec('CREATE TABLE IF NOT EXISTS app_state(key TEXT PRIMARY KEY, value TEXT NOT NULL)');
 // рейсы, созданные до появления подтверждения, считаются подтверждёнными — их не останавливаем
 if (addColumn('trips', 'confirmed_at', 'TEXT')) db.exec('UPDATE trips SET confirmed_at = created_at');
+// машину на рейс ищут на площадке: объявление логиста и рейс с водителем, найденным по нему, связаны с рейсом заказчика
+addColumn('listings', 'parent_trip_id', 'INTEGER');
+addColumn('trips', 'parent_trip_id', 'INTEGER');
+db.exec(`CREATE INDEX IF NOT EXISTS listings_parent_trip ON listings(parent_trip_id) WHERE parent_trip_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS trips_parent_trip ON trips(parent_trip_id) WHERE parent_trip_id IS NOT NULL;`);
 db.exec(`
 UPDATE chats SET owner_company = (SELECT company_id FROM users WHERE id = chats.owner_id) WHERE owner_company IS NULL;
 UPDATE chats SET peer_company = (SELECT company_id FROM users WHERE id = chats.peer_id) WHERE peer_company IS NULL;
