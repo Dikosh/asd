@@ -89,6 +89,12 @@ test('рейс без GPS: только с согласия заказчика, 
   await carrier.post(`/api/trips/${tripId}/stage`, { stage: 'delivered' });
   await customer.post(`/api/trips/${tripId}/complete`);
   assert.equal((await customer.get(`/api/trips/${tripId}`)).status, 'completed');
+
+  // отзыв по рейсу без GPS идёт в рейтинг, как по обычному (решение владельца 05.12.2026)
+  run(`UPDATE companies SET verified = 'verified' WHERE id = ?`, (await customer.get('/api/me')).company.id);
+  await customer.post(`/api/trips/${tripId}/review`, { rating: 4, text: '' });
+  await carrier.post(`/api/trips/${tripId}/review`, { rating: 5, text: '' });
+  assert.equal((await carrier.get('/api/me')).company.rating, 4);
 });
 
 test('рейс без GPS: перевозчик может вернуть GPS до выезда; после выезда согласие не меняется', async () => {
