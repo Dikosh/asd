@@ -32,7 +32,9 @@ export default function MyListings() {
     }
   };
   const close = (l: Listing) => {
-    if (!confirm(t('Закрыть объявление? Оно пропадёт из поиска, а отклики без ответа будут отклонены. Вернуть его можно на вкладке «Закрытые».'))) return;
+    if (!confirm(l.tripId || l.hadTrip
+      ? t('Закрыть объявление? Оно пропадёт из поиска, отклики без ответа будут отклонены, а идущие рейсы продолжатся.')
+      : t('Закрыть объявление? Оно пропадёт из поиска, а отклики без ответа будут отклонены. Вернуть его можно на вкладке «Закрытые».'))) return;
     setSt(l, 'closed', t('Объявление закрыто'));
   };
   const repeat = (l: Listing) => nav(`${newUrl}?copy=${l.id}`);
@@ -68,13 +70,14 @@ export default function MyListings() {
                   {l.status === 'active' && (
                     <>
                       <Link to={`/listing/${l.id}`} className="btn soft"><Users size={16} /> {t('Отклики')}{l.responsesCount > 0 && <span className="badge inline">{l.responsesCount}</span>}</Link>
-                      {l.tripId ? (
-                        <Link to={`/trip/${l.tripId}`} className="btn primary">{t('Открыть рейс')}</Link>
-                      ) : (
-                        <Link to={editUrl(l.id)} className="btn soft"><Pencil size={16} /> {t('Изменить')}</Link>
-                      )}
+                      {/* у груза на несколько машин рейсов несколько — ведём в список, где видны все */}
+                      {l.tripId && (l.booked > 1
+                        ? <Link to="/cabinet/trips" className="btn primary">{t('Рейсы: {n}', { n: l.booked })}</Link>
+                        : <Link to={`/trip/${l.tripId}`} className="btn primary">{t('Открыть рейс')}</Link>)}
+                      {/* пока идут рейсы, у груза на несколько машин можно изменить число машин */}
+                      {(!l.tripId || (l.kind !== 'truck' && l.trucks > 1)) && <Link to={editUrl(l.id)} className="btn soft"><Pencil size={16} /> {t('Изменить')}</Link>}
                       <button type="button" className="btn soft" onClick={() => repeat(l)}><Copy size={16} /> {t('Разместить снова')}</button>
-                      {!l.tripId && <button type="button" className="btn ghost" onClick={() => close(l)}><Check size={16} /> {t('Закрыть')}</button>}
+                      <button type="button" className="btn ghost" onClick={() => close(l)}><Check size={16} /> {t('Закрыть')}</button>
                       {!l.tripId && !l.boosted && (
                         <button type="button" className="btn boost" onClick={() => boost(l)}>
                           <Zap size={16} /> {t('В топ')} <span className="boost-price">{pro ? 'Pro' : `${num(meta.boostPrice)} ₸`}</span>
@@ -86,7 +89,7 @@ export default function MyListings() {
                   {l.status === 'closed' && (
                     <>
                       {/* сервер не вернёт в активные объявление с истёкшим сроком — для него остаётся «Разместить снова» */}
-                      {l.dateTo >= todayStr() && (
+                      {l.dateTo >= todayStr() && !l.hadTrip && (
                         <button type="button" className="btn soft" onClick={() => setSt(l, 'active', t('Объявление снова активно'))}><Undo2 size={16} /> {t('Вернуть в активные')}</button>
                       )}
                       <button type="button" className="btn soft" onClick={() => repeat(l)}><RotateCcw size={16} /> {t('Разместить снова')}</button>

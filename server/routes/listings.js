@@ -19,7 +19,7 @@ const cityId = z.string().refine((id) => cityById.has(id), 'Неизвестны
 const listingSchema = z
   .object({
     kind: z.enum(L.KINDS),
-    points: z.array(cityId).min(2).max(8),
+    points: z.array(cityId).min(2, 'Укажите пункт погрузки и пункт выгрузки').max(8, 'В маршруте может быть не больше 8 пунктов'),
     brand: z.string().trim().max(60).default(''),
     bodyType: z.enum(L.BODY).nullable().optional(),
     cargoType: z.enum(L.CARGO).nullable().optional(),
@@ -390,6 +390,20 @@ export function declineOrphanResponses(listingId = null) {
               AND NOT EXISTS (SELECT 1 FROM listings l WHERE l.id = responses.listing_id AND l.status = 'active')`);
 }
 
+/** Все машины по объявлению найдены — ожидающие отклики перевозчиков отклоняются с понятной причиной, а не висят
+ *  «на рассмотрении» без кнопок. Отклики брокеров на груз остаются: брокер машину не занимает. */
+export function declineFullResponses(listingId) {
+  const l = q1(`SELECT kind, points, trucks, ${L.BOOKED('listings')} AS booked FROM listings WHERE id = ?`, listingId);
+  if (!l || l.booked < l.trucks) return;
+  const rows = q(`SELECT r.id, r.company_id FROM responses r JOIN companies c ON c.id = r.company_id
+                  WHERE r.listing_id = ? AND r.status = 'sent' AND NOT (? = 'cargo' AND c.kind = 'broker')`, listingId, l.kind);
+  for (const r of rows) {
+    run(`UPDATE responses SET status = 'declined' WHERE id = ?`, r.id);
+    notify(q(`SELECT id FROM users WHERE company_id = ? AND company_role != 'driver'`, r.company_id).map((u) => u.id),
+      { kind: 'response', title: 'Отклик отклонён: {route}', vars: { route: L.j(l.points, []) }, body: 'Все машины по объявлению уже найдены', link: `/listing/${listingId}` });
+  }
+}
+
 const recCache = new Map();
 /** Забыть рекомендации пользователя: после его отклика или отметки карточки на главной должны обновиться сразу. */
 export const forgetRecommendations = (userId) => recCache.delete(userId);
@@ -545,10 +559,13 @@ export default function listingRoutes(app) {
       throw L.tbad('limit', 'Активных объявлений может быть не больше {n}. Закройте неактуальные', { n: cap }, 429);
     if (q1('SELECT COUNT(*) AS n FROM listings WHERE company_id = ? AND created_at > ?', c, new Date(Date.now() - 3600_000).toISOString()).n >= L.LIMITS.perHour)
       throw bad('rate_limit', 'Слишком много объявлений за час — попробуйте позже', 429);
-    if (q1(`SELECT 1 FROM listings WHERE company_id = ? AND status = 'active' AND kind = ? AND points = ? AND date_from = ? AND date_to = ?
-              AND COALESCE(weight, 0) = ? AND COALESCE(body_type, '') = ? AND COALESCE(cargo_type, '') = ? AND COALESCE(adr_class, 0) = ?`,
-              c, b.kind, JSON.stringify(b.points), b.dateFrom, b.dateTo, b.weight ?? 0, b.bodyType ?? '', b.cargoType ?? '', b.adrClass ?? 0))
-      throw bad('duplicate', 'Такое объявление у вас уже размещено', 409);
+    // у перевозчика с парком одинаковые маршрут и даты бывают у разных машин — для них различает марка
+    const dup = q1(`SELECT id FROM listings WHERE company_id = ? AND status = 'active' AND kind = ? AND points = ? AND date_from = ? AND date_to = ?
+              AND COALESCE(weight, 0) = ? AND COALESCE(body_type, '') = ? AND COALESCE(cargo_type, '') = ? AND COALESCE(adr_class, 0) = ?
+              AND (kind != 'truck' OR brand = ?)`,
+              c, b.kind, JSON.stringify(b.points), b.dateFrom, b.dateTo, b.weight ?? 0, b.bodyType ?? '', b.cargoType ?? '', b.adrClass ?? 0, b.brand);
+    // груз тот же, а машин нужно больше — это правка прежнего объявления, а не второе
+    if (dup) throw L.tbad('duplicate', 'Такое объявление у вас уже размещено: №{n}. Если нужно больше машин, измените его', { n: dup.id }, 409);
     // снятое модератором нельзя просто разместить заново
     if (q1(`SELECT 1 FROM listings WHERE company_id = ? AND status = 'removed' AND kind = ? AND from_id = ? AND to_id = ? AND closed_at > ?`,
       c, b.kind, b.points[0], b.points[b.points.length - 1], new Date(Date.now() - 30 * 86400_000).toISOString()))
@@ -585,24 +602,34 @@ export default function listingRoutes(app) {
     // без отзыва о завершённом рейсе нельзя не только разместить новое объявление, но и переделать или вернуть старое
     L.requireNoPendingReviews(req.user);
     if (l.status === 'removed') throw bad('removed', 'Объявление снято модератором', 403);
-    // условия, о которых уже договорились, задним числом не меняются
-    if (q1(`SELECT 1 FROM trips WHERE listing_id = ? AND status = 'active'`, l.id)) throw bad('in_trip', 'По объявлению идёт рейс — изменить его нельзя', 409);
     const b = parse(listingSchema, { ...req.body, kind: l.kind });
-    const booked = q1(`SELECT COUNT(*) AS n FROM trips WHERE listing_id = ? AND status = 'completed'`, l.id).n;
-    if (l.kind !== 'truck' && b.trucks < booked) throw L.tbad('validation', 'По объявлению уже выполнено рейсов: {n} — машин не может быть меньше', { n: booked });
+    const values = await save(b);
+    // условия, о которых уже договорились, задним числом не меняются. Число машин — можно: добавить машины
+    // или закрыть остаток, пока идут рейсы по уже найденным
+    if (q1(`SELECT 1 FROM trips WHERE listing_id = ? AND status = 'active'`, l.id)) {
+      const cols = ['points', 'from_id', 'to_id', 'brand', 'body_type', 'cargo_type', 'weight', 'volume', 'loading', 'date_from', 'date_to', 'pay_terms',
+        'rate', 'currency', 'description', null, 'adr_class', 'flags', 'trucks', 'load_address', 'unload_address', 'load_time', 'vehicle_kind', 'licenses'];
+      const changed = cols.some((col, i) => col && col !== 'trucks' && String(values[i] ?? '') !== String(l[col] ?? ''));
+      if (changed || l.kind === 'truck') throw bad('in_trip', 'По объявлению идёт рейс — сейчас можно изменить только число машин', 409);
+    }
+    const booked = q1(`SELECT ${L.BOOKED('listings')} AS n FROM listings WHERE id = ?`, l.id).n;
+    if (l.kind !== 'truck' && b.trucks < booked) throw L.tbad('validation', 'По объявлению уже найдено машин: {n} — меньше указать нельзя', { n: booked });
     run(
       `UPDATE listings SET points = ?, from_id = ?, to_id = ?, brand = ?, body_type = ?, cargo_type = ?, weight = ?, volume = ?, loading = ?,
          date_from = ?, date_to = ?, pay_terms = ?, rate = ?, currency = ?, description = ?, distance_km = ?, adr_class = ?, flags = ?,
          trucks = ?, load_address = ?, unload_address = ?, load_time = ?, vehicle_kind = ?, licenses = ? WHERE id = ?`,
-      ...(await save(b)), l.id,
+      ...values, l.id,
     );
+    // остаток закрыт — ожидающие отклики больше не нужны
+    if (l.kind !== 'truck' && b.trucks <= booked) declineFullResponses(l.id);
     res.json({ id: l.id });
   });
   app.post('/api/listings/:id/status', auth, staff, (req, res) => {
     const l = own(req);
     if (l.status === 'removed') throw bad('removed', 'Объявление снято модератором — вернуть его нельзя', 403);
     const { status } = parse(z.object({ status: z.enum(['active', 'closed', 'archived']) }), req.body);
-    if (q1(`SELECT 1 FROM trips WHERE listing_id = ? AND status = 'active'`, l.id)) throw bad('in_trip', 'По объявлению идёт рейс — сначала завершите его', 409);
+    // закрыть можно и во время рейса: идущие рейсы продолжаются, новых откликов не будет. В архив — только после рейса
+    if (status !== 'closed' && q1(`SELECT 1 FROM trips WHERE listing_id = ? AND status = 'active'`, l.id)) throw bad('in_trip', 'По объявлению идёт рейс — сначала завершите его', 409);
     if (status === 'active') {
       L.requireActiveCompany(req.user);
       L.requireNoPendingReviews(req.user);

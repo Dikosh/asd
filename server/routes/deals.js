@@ -7,7 +7,7 @@ import { notify, pushOnly } from '../notify.js';
 import { afterChoose, chooseBroker, isBroker, chooseTurnkey, dropTurnkey, finishTurnkey, turnkeyJobOf } from './brokers.js';
 import { rateLimit } from './auth.js';
 import { fileOut, fileSchema, saveFile, sendFile } from '../files.js';
-import { forgetRecommendations } from './listings.js';
+import { declineFullResponses, forgetRecommendations } from './listings.js';
 
 const { bad, parse, auth, staff } = L;
 
@@ -562,6 +562,9 @@ export default function dealRoutes(app) {
         const free = freeTrucks(row.listing_id);
         if (free <= 0 && row.l_trucks > 1) throw bad('in_trip', 'Все машины по объявлению уже найдены', 409);
         if (free <= 0) throw bad('in_trip', 'По объявлению уже идёт рейс', 409);
+        // окно принятия обещает столько рейсов, сколько машин в отклике: молча создать меньше нельзя
+        if ((row.trucks || 1) > free)
+          throw L.tbad('trucks', 'Нужно ещё машин: {n}, а в отклике — {m}. Напишите перевозчику: он отзовёт отклик и отправит новый на {n}', { n: free, m: row.trucks }, 409);
         // заказчик — тот, чей груз; перевозчик — тот, чей транспорт
         const owner = { user: row.owner_user, company: row.owner_company };
         const peer = { user: row.user_id, company: row.company_id };
@@ -603,6 +606,8 @@ export default function dealRoutes(app) {
         }
         // «под ключ»: растаможку берёт тот же перевозчик — оформление привязано к его (первому) рейсу
         if (row.turnkey) brokerJobId = chooseTurnkey(row, customer, carrier, tripId);
+        row.tripsMade = n;
+        declineFullResponses(row.listing_id);
       } else throw bad('forbidden', 'Действие недоступно', 403);
       return row;
     });
@@ -614,7 +619,10 @@ export default function dealRoutes(app) {
       const carrierCompany = r.kind === 'truck' ? r.owner_company : r.company_id;
       notify(staffOf(r.company_id), { kind: 'trip', title: 'Отклик принят — рейс создан: {route}', vars: routeOf(r.listing_id), link: `/trip/${tripId}` });
       const autoConfirmed = r.kind === 'relocation' && q1('SELECT confirmed_at FROM trips WHERE id = ?', tripId)?.confirmed_at;
-      if (carrierCompany === r.company_id && !autoConfirmed) notify(staffOf(carrierCompany), { kind: 'trip', title: 'Подтвердите рейс: {route}', vars: routeOf(r.listing_id), body: 'Укажите машину и водителя', link: `/trip/${tripId}` });
+      // несколько машин — несколько рейсов: ссылка ведёт в список, где видны все, а не только первый
+      if (carrierCompany === r.company_id && !autoConfirmed) notify(staffOf(carrierCompany), r.tripsMade > 1
+        ? { kind: 'trip', title: 'Подтвердите рейс: {route}', vars: { ...routeOf(r.listing_id), n: r.tripsMade }, body: 'Рейсов: {n} — в каждом укажите машину и водителя', link: '/cabinet/trips' }
+        : { kind: 'trip', title: 'Подтвердите рейс: {route}', vars: routeOf(r.listing_id), body: 'Укажите машину и водителя', link: `/trip/${tripId}` });
     }
     if (brokerJobId) afterChoose(brokerJobId);
     L.push(both, 'response', { listingId: r.listing_id });

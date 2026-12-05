@@ -16,7 +16,7 @@ export interface Listing {
   international: boolean; boosted: boolean; boostedUntil?: string | null; createdAt: string; tripId: number | null; company: Company;
   user: { id: number; name: string; phone: string | null; hasPhone?: boolean }; contactLimit?: boolean; mine: boolean; mark: { marked: boolean; note: string; hidden: boolean };
   adrClass: number | null; flags: string[]; views: number; partner: boolean; blocked: boolean; countries: string[];
-  responsesCount: number; myResponse: { id: number; status: string } | null; match?: { score: number; detourKm: number }; detourKm?: number;
+  responsesCount: number; hadTrip?: boolean; myResponse: { id: number; status: string } | null; match?: { score: number; detourKm: number }; detourKm?: number;
   trucks: number; booked: number; full: boolean; loadAddress: string; unloadAddress: string; loadTime: string; vehicleKind: string | null; licenses: string[];
 }
 /** Рейс по объявлению — в карточке объявления (у груза на несколько машин их несколько). */

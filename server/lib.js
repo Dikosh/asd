@@ -78,6 +78,8 @@ function issueOut(i) {
   const field = String(i.path[0] ?? '');
   let rule = 'invalid';
   let n;
+  // у правила задан свой текст по-русски (например, «Укажите пункт погрузки и пункт выгрузки») — он точнее общего
+  if ((i.code === 'too_small' || i.code === 'too_big') && /[а-яё]/i.test(i.message)) return { field, message: i.message };
   if (i.code === 'invalid_type' && (i.received === 'undefined' || i.received === 'null')) rule = 'required';
   else if (i.code === 'too_small') [rule, n] = [i.type === 'string' || i.type === 'array' ? (Number(i.minimum) <= 1 ? 'required' : 'min_len') : 'min', Number(i.minimum)];
   else if (i.code === 'too_big') [rule, n] = [i.type === 'string' || i.type === 'array' ? 'max_len' : 'max', Number(i.maximum)];
@@ -397,6 +399,7 @@ SELECT l.*, u.name AS user_name, u.phone AS user_phone, COALESCE(json_extract(u.
   (SELECT t.id FROM trips t WHERE t.listing_id = l.id AND t.status = 'active' AND (t.customer_company = :viewerCompany OR t.carrier_company = :viewerCompany)
     ORDER BY t.id DESC LIMIT 1) AS trip_id,
   ${BOOKED('l')} AS booked,
+  EXISTS (SELECT 1 FROM trips t WHERE t.listing_id = l.id AND t.status IN ('completed', 'failed')) AS had_trip,
   EXISTS (SELECT 1 FROM partners p WHERE p.company_id = :viewerCompany AND p.partner_id = l.company_id) AS is_partner,
   EXISTS (SELECT 1 FROM blocks b WHERE b.company_id = :viewerCompany AND b.blocked_id = l.company_id) AS is_blocked
 FROM listings l
@@ -581,6 +584,8 @@ export function listingOut(r, viewer, opts = {}) {
     tripId: r.trip_id || null,
     trucks: r.trucks,
     booked: r.booked,
+    // по объявлению уже был рейс: вернуть его в активные нельзя, только «Разместить снова»
+    hadTrip: !!r.had_trip,
     // все машины найдены — отклики больше не принимаются
     full: r.booked >= r.trucks,
     loadAddress: contact ? r.load_address : '',

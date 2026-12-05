@@ -200,3 +200,53 @@ test('модерация: в показателях площадки нет ск
   const m = await mod.get('/api/admin/metrics');
   assert.ok(!m.shippers.some((s) => s.name === 'Скрытый Заказчик'));
 });
+
+test('груз на несколько машин: принятие не создаёт меньше рейсов, чем обещано, остальные отклики отклоняются с причиной', async () => {
+  const customer = await customerOf('Пять Машин');
+  const [a, b, c] = [await carrierOf('Парк Один'), await carrierOf('Парк Два'), await carrierOf('Парк Три')];
+  const cargo = { kind: 'cargo', points: ['almaty', 'astana'], bodyType: 'tent', cargoType: 'food', weight: 100, dateFrom: day(0), dateTo: day(3), rate: 400000, currency: 'KZT', trucks: 5 };
+  const { id } = await customer.post('/api/listings', cargo);
+  const rb = await b.post(`/api/listings/${id}/responses`, { message: 'Три машины', currency: 'KZT', trucks: 3 });
+  const ra = await a.post(`/api/listings/${id}/responses`, { message: 'Три машины', currency: 'KZT', trucks: 3 });
+  await customer.post(`/api/responses/${ra.id}/accept`);
+  // у первого перевозчика три рейса — уведомление ведёт в список, а не в первый рейс
+  const confirm = (await a.get('/api/notifications')).find((x) => x.title === 'Подтвердите рейс: {route}');
+  assert.equal(confirm.link, '/cabinet/trips');
+  // осталось 2 машины, а во втором отклике 3: молча создать 2 рейса нельзя
+  const r = await customer.call('POST', `/api/responses/${rb.id}/accept`);
+  assert.equal(r.status, 409);
+  assert.deepEqual(r.data.vars, { n: 2, m: 3 });
+  const rc = await c.post(`/api/listings/${id}/responses`, { message: 'Две машины', currency: 'KZT', trucks: 2 });
+  await customer.post(`/api/responses/${rc.id}/accept`);
+  // все машины найдены — второй отклик не висит «на рассмотрении», перевозчик знает почему
+  assert.equal((await b.get('/api/responses')).outgoing.find((x) => x.id === rb.id).status, 'declined');
+  assert.ok((await b.get('/api/notifications')).some((x) => x.body === 'Все машины по объявлению уже найдены'));
+
+  // пока идут рейсы, можно изменить только число машин, и не меньше уже найденных
+  const mine = await customer.get(`/api/listings/${id}`);
+  assert.equal(mine.booked, 5);
+  assert.equal((await customer.call('PUT', `/api/listings/${id}`, { ...cargo, rate: 500000 })).status, 409);
+  assert.equal((await customer.call('PUT', `/api/listings/${id}`, { ...cargo, trucks: 4 })).status, 400);
+  await customer.put(`/api/listings/${id}`, { ...cargo, trucks: 7 });
+  assert.equal((await customer.get(`/api/listings/${id}`)).full, false, 'добавили машины — объявление снова принимает отклики');
+  // закрыть остаток можно и во время рейсов
+  await customer.post(`/api/listings/${id}/status`, { status: 'closed' });
+  assert.equal((await customer.get(`/api/listings/${id}`)).status, 'closed');
+});
+
+test('объявления: дубль называет прежнее объявление, у перевозчика с парком разные машины — не дубль', async () => {
+  const customer = await customerOf('Дубль Груз');
+  const cargo = { kind: 'cargo', points: ['almaty', 'taraz'], bodyType: 'tent', cargoType: 'food', weight: 10, dateFrom: day(0), dateTo: day(3), rate: 200000, currency: 'KZT' };
+  const { id } = await customer.post('/api/listings', cargo);
+  const dup = await customer.call('POST', '/api/listings', { ...cargo, trucks: 2 });
+  assert.equal(dup.status, 409);
+  assert.equal(dup.data.vars.n, id);
+  const carrier = await carrierOf('Парк Одинаковых');
+  const truck = { kind: 'truck', points: ['almaty', 'taraz'], bodyType: 'tent', weight: 20, dateFrom: day(0), dateTo: day(3), currency: 'KZT' };
+  await carrier.post('/api/listings', { ...truck, brand: 'MAN TGX' });
+  await carrier.post('/api/listings', { ...truck, brand: 'Volvo FH' });
+  assert.equal((await carrier.call('POST', '/api/listings', { ...truck, brand: 'MAN TGX' })).status, 409);
+  // маршрут из одного пункта — понятный текст про пункты, а не про символы
+  const one = await customer.call('POST', '/api/listings', { ...cargo, points: ['almaty'] });
+  assert.match(JSON.stringify(one.data), /пункт/);
+});

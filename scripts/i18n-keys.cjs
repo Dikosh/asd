@@ -24,6 +24,8 @@ for (const f of files) {
   const s = fs.readFileSync(p, 'utf8');
   for (const m of s.matchAll(/(?:bad|HttpError)\(\s*(?:\d+,\s*)?'[a-z_]+',\s*'((?:[^'\\]|\\.)*)'/g)) keys.add(m[1]);
   for (const m of s.matchAll(/\.refine\([^\n]*?,\s*'([^'\n]*[А-Яа-яЁё][^'\n]*)'\)/g)) keys.add(m[1]);
+  // свой текст у ограничения длины: .min(2, 'Укажите…') — parse() отдаёт его вместо общего
+  for (const m of s.matchAll(/\.(?:min|max)\(\d+,\s*'([^'\n]*[А-Яа-яЁё][^'\n]*)'\)/g)) keys.add(m[1]);
   // текст выбирается условием: bad('code', условие ? 'один' : 'другой')
   for (const m of s.matchAll(/bad\(\s*'[a-z_]+',\s*[^'\n,]+\?\s*'([^'\n]*)'\s*:\s*'([^'\n]*)'/g)) keys.add(m[1]).add(m[2]);
   // свой текст ограничения частоты и ответы общего обработчика ошибок
