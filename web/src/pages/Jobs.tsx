@@ -123,10 +123,10 @@ export default function JobsPage() {
           </Field>
           <div className="grid2">
             <Field label={t('Город')} hint={form.cityId ? undefined : t('Обязательно — по городу ищут работу и водителей')}><CitySelect value={form.cityId} onChange={(v) => set({ cityId: v })} /></Field>
-            <Field label={isVac ? t('Транспорт') : t('На чём работал')}><input value={form.vehicle} onChange={(e) => set({ vehicle: e.target.value })} placeholder="Volvo FH, тент 20 т" /></Field>
+            <Field label={isVac ? t('Транспорт') : t('На чём работал')}><input value={form.vehicle} onChange={(e) => set({ vehicle: e.target.value })} placeholder={t('Volvo FH, тент 20 т')} /></Field>
             <Field label={t('Категории прав')}><input value={form.licenseCats} onChange={(e) => set({ licenseCats: e.target.value })} placeholder="C, CE" /></Field>
             <Field label={isVac ? t('Стаж от, лет') : t('Стаж, лет')}><input inputMode="numeric" value={form.experience} onChange={(e) => set({ experience: e.target.value.replace(/\D/g, '') })} /></Field>
-            <Field label={isVac ? t('Оплата') : t('Ожидания по оплате')}><input value={form.salary} onChange={(e) => set({ salary: e.target.value })} placeholder={t('от 500 000 ₸')} /></Field>
+            <Field label={isVac ? t('Зарплата') : t('Ожидания по оплате')}><input value={form.salary} onChange={(e) => set({ salary: e.target.value })} placeholder={t('от 500 000 ₸')} /></Field>
             <Field label={t('Дата выхода')}><input type="date" value={form.dateFrom} onChange={(e) => set({ dateFrom: e.target.value })} /></Field>
           </div>
           <Field label={isVac ? t('Требования и условия') : t('Опыт и навыки')}><textarea rows={4} value={form.description} onChange={(e) => set({ description: e.target.value })} maxLength={2000} /></Field>

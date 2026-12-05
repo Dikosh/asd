@@ -100,6 +100,8 @@ export default function extraRoutes(app) {
       invites: req.user.company_role === 'driver' ? [] : q('SELECT id, phone, name, role, created_at AS createdAt FROM invites WHERE company_id = ? ORDER BY id DESC', req.user.company_id),
       // приглашение в другую компанию, адресованное мне
       myInvite: q1('SELECT i.id, i.role, c.name AS companyName, c.form AS companyForm FROM invites i JOIN companies c ON c.id = i.company_id WHERE i.phone = ?', req.user.phone) || null,
+      // один ли человек в своей компании: от этого зависит, что станет с его объявлениями при переходе (архив или владельцу)
+      alone: q1('SELECT COUNT(*) AS n FROM users WHERE company_id = ?', req.user.company_id).n === 1,
     });
   });
   // Принять приглашение: человек переходит в другую компанию. Если он был в прежней один, она остаётся в истории пустой;
@@ -147,7 +149,7 @@ export default function extraRoutes(app) {
     res.json({ ok: true });
   });
   app.post('/api/team/invite', auth, L.owner, (req, res) => {
-    const b = parse(z.object({ phone: z.string(), name: z.string().trim().max(100).refine((v) => !v || L.nameOk(v), 'Допустимы только буквы, цифры, пробелы и знаки . , - « » ( ) & № /').default(''), role: z.enum(['manager', 'driver']).default('manager') }), req.body);
+    const b = parse(z.object({ phone: z.string(), name: z.string().trim().max(100).refine((v) => !v || L.nameOk(v), 'Допустимы только буквы, цифры, пробелы и знаки . , - « » ( ) （ ） · & № / +').default(''), role: z.enum(['manager', 'driver']).default('manager') }), req.body);
     // вход в тестовый аккаунт есть у посторонних: приглашение — это уведомление настоящему человеку и дверь в его данные
     if (L.isReviewCompany(req.user.company_id)) throw bad('forbidden', 'В тестовом аккаунте приглашения в команду отключены', 403);
     L.requireActiveCompany(req.user);

@@ -174,7 +174,7 @@ function Profile() {
               {/* пока компания не отправила заявку, документ просто загружен — модератор его ещё не видит */}
               {d.status === 'pending' && (c.verified === 'none' || c.verified === 'rejected') ? t('Загружен, не отправлен') : t(DOC_ST[d.status])}
             </span>
-            <button className="icon-btn" aria-label={t('Удалить')} onClick={async () => confirm(t('Удалить документ?')) && (await act(() => api(`/documents/${d.id}`, 'DELETE'))) && docs.reload()}><Trash2 size={17} /></button>
+            <button className="icon-btn" aria-label={t('Удалить документ')} onClick={async () => confirm(t('Удалить документ?')) && (await act(() => api(`/documents/${d.id}`, 'DELETE'))) && docs.reload()}><Trash2 size={17} /></button>
           </div>
         ))}
         {docs.data?.length === 0 && <p className="muted">{t('Документы ещё не загружены.')}</p>}
@@ -485,7 +485,7 @@ function Vehicles() {
                 <div className="muted small">{[v.bodyType && t(BODY_L[v.bodyType]), v.weight && `${v.weight} ${t('т')}`, v.volume && `${v.volume} ${t('м³')}`, ...v.loading.map((x: string) => t(LOADING_L[x]))].filter(Boolean).join(' · ')}</div>
               </div>
               <button className="icon-btn" aria-label={t('Изменить')} onClick={() => setEdit({ ...v, weight: v.weight ?? '', volume: v.volume ?? '' })}><Pencil size={17} /></button>
-              <button className="icon-btn" aria-label={t('Удалить')} onClick={async () => confirm(t('Удалить машину?')) && (await act(() => api(`/vehicles/${v.id}`, 'DELETE'))) && reload()}><Trash2 size={17} /></button>
+              <button className="icon-btn" aria-label={t('Удалить машину {name}', { name: v.plate || v.brand })} onClick={async () => confirm(t('Удалить машину?')) && (await act(() => api(`/vehicles/${v.id}`, 'DELETE'))) && reload()}><Trash2 size={17} /></button>
             </div>
           ))}
           {data?.length === 0 && <div className="card"><Empty icon={<Truck size={26} />} title={t('Парк пока пуст')} text={t('Добавьте машины — при размещении транспорта характеристики подставятся сами.')} /></div>}
@@ -545,7 +545,7 @@ function Employees() {
               </div>
               <span className={`status ${e.esutd === 'registered' ? 'accepted' : e.esutd === 'missing' ? 'declined' : ''}`}>{t('ЕСУТД')}: {t(ESUTD_L[e.esutd])}</span>
               <button className="icon-btn" aria-label={t('Изменить')} onClick={() => setEdit({ ...e, experience: e.experience ?? '' })}><Pencil size={17} /></button>
-              <button className="icon-btn" aria-label={t('Удалить')} onClick={async () => confirm(t('Удалить сотрудника?')) && (await act(() => api(`/employees/${e.id}`, 'DELETE'))) && reload()}><Trash2 size={17} /></button>
+              <button className="icon-btn" aria-label={t('Удалить сотрудника {name}', { name: e.name })} onClick={async () => confirm(t('Удалить сотрудника?')) && (await act(() => api(`/employees/${e.id}`, 'DELETE'))) && reload()}><Trash2 size={17} /></button>
             </div>
           ))}
           {data?.length === 0 && <div className="card"><Empty icon={<Users size={26} />} title={t('Сотрудников пока нет')} text={t('Добавьте водителей вручную или наймите из вкладки «Работа».')}><Link to="/jobs" className="btn soft">{t('Открыть «Работу»')}</Link></Empty></div>}

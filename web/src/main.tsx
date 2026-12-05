@@ -1,11 +1,11 @@
 import { Component, ReactNode, StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Link, BrowserRouter, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, BrowserRouter, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { Bell, Bookmark, Briefcase, Building, Building2, Calculator, CarFront, Megaphone, ChevronDown, Home as HomeIcon, LifeBuoy, Menu, MessageSquare, Package, Route as RouteIcon, Search as SearchIcon, TrendingUp, Truck, UserRound, Ban } from 'lucide-react';
 import './styles.css';
 import { api, AppCtx, City, claimDrafts, clearDrafts, connectEvents, Ctx, getLang, Lang, loadLang, Me, Meta, placeName, storeLang, t, Trip, useApp, useEvent } from './core';
 import { registerWorker } from './push';
-import { Loading, Logo, LangSwitch, Modal, StarPick } from './ui';
+import { Empty, Loading, Logo, LangSwitch, Modal, StarPick } from './ui';
 import AuthPage from './pages/Auth';
 import HomePage from './pages/Home';
 import MyListings, { ListingForm } from './pages/MyListings';
@@ -221,7 +221,8 @@ function Layout() {
           <Route path="/trip/:id/ttn" element={<TripForm kind="ttn" />} />
           <Route path="/trip/:id/waybill" element={<TripForm kind="waybill" />} />
           <Route path="/company/:id" element={<CompanyPage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          {/* несуществующий адрес — честная страница «не найдено», а не молчаливый переход на главную */}
+          <Route path="*" element={<div className="card"><Empty title={t('Страница не найдена')} text={t('Возможно, ссылка устарела или в ней опечатка.')}><Link to="/" className="btn soft">{t('На главную')}</Link></Empty></div>} />
         </Routes>
       </main>
       <nav className="bottomnav">

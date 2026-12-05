@@ -69,7 +69,7 @@ export const tbad = (code, tpl, vars, status = 400) => {
 const FIELD_RU = {
   name: 'Имя', email: 'Почта', companyName: 'Название компании', phone: 'Телефон', code: 'Код', bin: 'БИН', about: 'О компании', weight: 'Вес', volume: 'Объём',
   rate: 'Ставка', price: 'Цена', description: 'Описание', text: 'Текст', message: 'Сообщение', title: 'Заголовок', body: 'Текст', brand: 'Марка', plate: 'Госномер',
-  points: 'Маршрут', dateFrom: 'Дата начала', dateTo: 'Дата окончания', reason: 'Причина', review: 'Отзыв', note: 'Комментарий', salary: 'Оплата', position: 'Должность',
+  points: 'Маршрут', dateFrom: 'Дата начала', dateTo: 'Дата окончания', reason: 'Причина', review: 'Отзыв', note: 'Комментарий', salary: 'Зарплата', position: 'Должность',
   reply: 'Ответ', vehicle: 'Машина', experience: 'Стаж', rating: 'Оценка', cityId: 'Город', role: 'Роль', kind: 'Тип',
   companyForm: 'Форма компании', trucks: 'Число машин', currency: 'Валюта', licenses: 'Права',
 };
@@ -123,7 +123,7 @@ const reserved = (v) => NAME_RESERVED.test(v) || NAME_RESERVED.test(fold(v, TO_L
 export const nameOk = (v) => NAME_CHARS.test(v) && !reserved(v);
 /** Правила для имени человека и названия компании (см. выше) — добавляются к полю схемы. */
 export const safeName = (field) => field
-  .refine((v) => NAME_CHARS.test(v), 'Допустимы только буквы, цифры, пробелы и знаки . , - « » ( ) & № /')
+  .refine((v) => NAME_CHARS.test(v), 'Допустимы только буквы, цифры, пробелы и знаки . , - « » ( ) （ ） · & № / +')
   .refine((v) => !reserved(v), 'Слова «Ovi», «поддержка», «модератор», «проверено» и похожие в имени и названии использовать нельзя');
 // Ограничение частоты: сколько раз за окно времени. Устаревшие записи вычищаются, чтобы таблица не росла.
 const attempts = new Map();

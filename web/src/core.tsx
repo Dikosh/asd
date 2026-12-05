@@ -80,7 +80,7 @@ export class ApiError extends Error {
 export const FIELD_L: Record<string, string> = {
   name: 'Имя', email: 'Почта', companyName: 'Название компании', phone: 'Телефон', code: 'Код', bin: 'БИН', about: 'О компании', weight: 'Вес', volume: 'Объём',
   rate: 'Ставка', price: 'Цена', description: 'Описание', text: 'Текст', message: 'Сообщение', title: 'Заголовок', body: 'Текст', brand: 'Марка', plate: 'Госномер',
-  points: 'Маршрут', dateFrom: 'Дата начала', dateTo: 'Дата окончания', reason: 'Причина', review: 'Отзыв', note: 'Комментарий', salary: 'Оплата', position: 'Должность',
+  points: 'Маршрут', dateFrom: 'Дата начала', dateTo: 'Дата окончания', reason: 'Причина', review: 'Отзыв', note: 'Комментарий', salary: 'Зарплата', position: 'Должность',
   reply: 'Ответ', vehicle: 'Машина', experience: 'Стаж', rating: 'Оценка', cityId: 'Город', role: 'Роль', kind: 'Тип',
   companyForm: 'Форма компании', trucks: 'Число машин', currency: 'Валюта', licenses: 'Права',
 };
@@ -255,7 +255,16 @@ const read = (k: string) => {
   }
 };
 const stored = read('lang');
-let lang: Lang = stored === 'kz' || stored === 'en' || stored === 'zh' ? stored : 'ru';
+// язык не выбирали — берём язык браузера (казахский, английский, китайский), иначе русский
+const browserLang = (): Lang => {
+  for (const l of (typeof navigator !== 'undefined' && navigator.languages) || []) {
+    const c = l.toLowerCase().slice(0, 2);
+    if (c === 'kk') return 'kz';
+    if (c === 'en' || c === 'zh' || c === 'ru') return c;
+  }
+  return 'ru';
+};
+let lang: Lang = stored === 'kz' || stored === 'en' || stored === 'zh' || stored === 'ru' ? stored : browserLang();
 export const getLang = () => lang;
 // Словари подгружаются по выбранному языку: все три вместе — треть веса сайта, а человеку нужен один.
 const DICT: Partial<Record<Lang, Record<string, string>>> = {};

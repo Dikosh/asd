@@ -72,7 +72,7 @@ function ShipperCard({ s, admin, onEdit, onRemove }: { s: Shipper; admin: boolea
         {admin && (
           <div className="row">
             <button className="icon-btn" aria-label={t('Изменить')} onClick={onEdit}><Pencil size={17} /></button>
-            <button className="icon-btn" aria-label={t('Удалить')} onClick={onRemove}><Trash2 size={17} /></button>
+            <button className="icon-btn" aria-label={t('Удалить карточку заказчика')} onClick={onRemove}><Trash2 size={17} /></button>
           </div>
         )}
       </div>

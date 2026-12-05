@@ -10,10 +10,10 @@ import { ScoreChip } from '../reviews';
 const TEAM_ROLE: Record<string, string> = { owner: 'Владелец', manager: 'Сотрудник', driver: 'Водитель' };
 export function Team() {
   const { me, act } = useApp();
-  const { data, loading, reload } = useLoad(() => api<{ seats: number; members: any[]; invites: any[]; myInvite: { companyName: string; companyForm: string; role: string } | null }>('/team'));
+  const { data, loading, reload } = useLoad(() => api<{ seats: number; members: any[]; invites: any[]; myInvite: { companyName: string; companyForm: string; role: string } | null; alone?: boolean }>('/team'));
   const { setMe } = useApp();
   const answer = async (accept: boolean) => {
-    if (accept && !confirm(t('Перейти в эту компанию? Ваши активные объявления уйдут в архив.'))) return;
+    if (accept && !confirm(data?.alone === false ? t('Перейти в эту компанию? Ваши объявления останутся в прежней компании у её владельца.') : t('Перейти в эту компанию? Ваши активные объявления уйдут в архив.'))) return;
     if (await act(() => api('/team/accept', 'POST', { accept }), accept ? t('Вы присоединились к компании') : t('Приглашение отклонено'))) {
       setMe(await api<Me>('/me'));
       reload();
@@ -259,7 +259,7 @@ export function AdminExtra() {
         {news.data?.map((n) => (
           <div className="line" key={n.id}>
             <div className="grow"><b>{n.title}</b><div className="muted small">{fmtDate(n.createdAt)}</div></div>
-            <button className="icon-btn" aria-label={t('Удалить')} onClick={async () => confirm(t('Удалить новость?')) && (await act(() => api(`/admin/news/${n.id}`, 'DELETE'))) && news.reload()}><Trash2 size={17} /></button>
+            <button className="icon-btn" aria-label={t('Удалить новость')} onClick={async () => confirm(t('Удалить новость?')) && (await act(() => api(`/admin/news/${n.id}`, 'DELETE'))) && news.reload()}><Trash2 size={17} /></button>
           </div>
         ))}
       </div>

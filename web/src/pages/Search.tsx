@@ -379,7 +379,7 @@ export default function SearchPage() {
               <span className="field-label">{t('Показывать только')}</span>
               {flag('verified', t('от проверенных компаний'))}
               {flag('noRed', t('без компаний с плохой репутацией'))}
-              {flag('direct', kind === 'cargo' ? t('от прямых заказчиков') : t('от владельцев машин'))}
+              {flag('direct', kind === 'cargo' ? t('от владельцев груза') : t('от владельцев машин'))}
               {flag('partners', t('от моих партнёров'))}
               {flag('fresh', t('новые за сутки'))}
               {flag('withRate', t('с указанной ставкой'))}
@@ -441,7 +441,7 @@ export default function SearchPage() {
                 <span className="bell-label">{s.notify ? t('Уведомления вкл.') : t('Уведомления выкл.')}</span>
               </button>
               <button onClick={() => setF(clean(s.params))}>{s.name}</button>
-              <button aria-label={t('Удалить')} onClick={async () => (await act(() => api(`/searches/${s.id}`, 'DELETE'))) && saved.reload()}><X size={13} /></button>
+              <button aria-label={t('Удалить поиск «{name}»', { name: s.name })} onClick={async () => (await act(() => api(`/searches/${s.id}`, 'DELETE'))) && saved.reload()}><X size={13} /></button>
             </span>
           ))}
         </div>

@@ -198,3 +198,20 @@ test('удаление аккаунта: отзывы о водителе не �
   assert.equal(q1('SELECT driver_name FROM driver_reviews WHERE trip_id = 999999').driver_name, '');
   assert.equal(q1('SELECT plan FROM companies WHERE id = ?', c.me.company.id).plan, 'free');
 });
+
+test('сайт: несуществующий файл — 404, у главной есть превью для мессенджеров', { skip: !fs.existsSync(path.resolve('web/dist/index.html')) && 'сайт не собран' }, async () => {
+  const ico = await fetch(base + '/favicon.ico');
+  assert.equal(ico.status, 404);
+  const og = await fetch(base + '/og-image.png');
+  assert.equal(og.status, 404);
+  const home = await (await fetch(base + '/')).text();
+  assert.match(home, /og:title" content="Ovi/);
+  assert.equal((home.match(/<title>/g) || []).length, 1);
+});
+
+test('приглашение: экран знает, один ли человек в компании (что будет с объявлениями)', async () => {
+  const owner = await carrierOf('Команда Один');
+  const solo = await customerOf('Один В Компании');
+  await owner.post('/api/team/invite', { phone: solo.phone, role: 'manager' });
+  assert.equal((await solo.get('/api/team')).alone, true);
+});

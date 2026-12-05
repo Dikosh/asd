@@ -1,10 +1,11 @@
 // Заявка на перевозку по рейсу — страница для печати или сохранения в PDF.
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Printer } from 'lucide-react';
-import { api, companyTitle, BODY_L, CARGO_L, LOADING_L, money, num, PAY_L, t, Trip, useApp, useLoad } from '../core';
+import { api, companyTitle, BODY_L, CARGO_L, getLang, LOADING_L, money, num, PAY_L, t, Trip, useApp, useLoad } from '../core';
 import { Empty, Loading } from '../ui';
 
-const day = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString('ru-RU') : '—');
+// дата — в привычном для языка интерфейса виде (у казахского — как у русского: 05.12.2026)
+const day = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString({ ru: 'ru-RU', kz: 'ru-RU', en: 'en-GB', zh: 'zh-CN' }[getLang()]) : '—');
 
 export default function TripDoc() {
   const id = Number(useParams().id);

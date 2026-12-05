@@ -50,7 +50,11 @@ export default function AuthPage() {
   const feed = useLoad(() => api<PublicListing[]>('/public/listings').catch(() => []));
   // гость пришёл по ссылке на объявление (её переслали в WhatsApp или Telegram): показываем, что там, — после входа оно откроется само
   const sharedId = /^\/listing\/(\d+)$/.exec(useLocation().pathname)?.[1];
-  const shared = useLoad(() => (sharedId ? api<PublicListing>(`/public/listings/${sharedId}`).catch(() => null) : Promise.resolve(null)), [sharedId]);
+  // «закрыто» — только когда сервер так и ответил (404); перегрузка или нет связи — другое сообщение
+  const sharedLoad = useLoad(() => (sharedId ? api<PublicListing>(`/public/listings/${sharedId}`).catch((e) => (e instanceof ApiError && e.status === 404 ? null : 'failed' as const)) : Promise.resolve(null)), [sharedId]);
+  const shared = { data: sharedLoad.data === 'failed' ? null : sharedLoad.data, failed: sharedLoad.data === 'failed' };
+  // пришёл по ссылке на груз — скорее всего, он перевозчик; на машину — заказчик (роль по умолчанию)
+  useEffect(() => { if (shared.data?.kind === 'cargo') setReg((r) => ({ ...r, role: 'carrier' })); }, [shared.data?.kind]);
   const toLogin = () => { phoneInput.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }); phoneInput.current?.focus({ preventScroll: true }); };
   // «+7 701…», «8 701…» и «701…» при коде +7 — один и тот же номер
   const local = (() => {
@@ -190,7 +194,7 @@ export default function AuthPage() {
             </li>
           ))}
         </ul>
-        {sharedId && !shared.loading && (
+        {sharedId && !sharedLoad.loading && (
           <div className="feed shared">
             <b>{t('Объявление по вашей ссылке')}</b>
             {shared.data ? (
@@ -203,7 +207,8 @@ export default function AuthPage() {
                 </span>
                 <span className="feed-rate">{money(shared.data.rate, shared.data.currency)} <Lock size={12} /></span>
               </button>
-            ) : <span className="muted small">{t('Это объявление уже закрыто. Войдите — в поиске есть похожие.')}</span>}
+            ) : shared.failed ? <span className="muted small">{t('Не удалось загрузить объявление — обновите страницу через минуту.')}</span>
+            : <span className="muted small">{t('Это объявление уже закрыто. Войдите — в поиске есть похожие.')}</span>}
             {shared.data && <span className="muted small">{t('Войдите, чтобы увидеть контакты и откликнуться')}</span>}
           </div>
         )}

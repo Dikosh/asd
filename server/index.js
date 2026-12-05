@@ -123,6 +123,8 @@ export function createApp() {
     app.use('/assets', express.static(path.join(dist, 'assets'), assets), express.static(path.join(`${dist}.prev`, 'assets'), assets), (_req, res) => res.status(404).type('text/plain').send('Not found'));
     app.use(express.static(dist, { index: false, maxAge: '1h' }));
     const page = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
+    // файла нет (favicon.ico, og-image.png, старая ссылка на картинку) — 404, а не страница сайта вместо картинки
+    app.get(/\.[a-z0-9]{2,5}$/i, (_req, res) => res.status(404).type('text/plain').send('Not found'));
     app.get(/.*/, (req, res) => {
       // ссылка на объявление в мессенджере: в предпросмотре — маршрут и ставка, а не общий заголовок сайта
       const id = /^\/listing\/(\d{1,12})$/.exec(req.path)?.[1];
@@ -134,7 +136,7 @@ export function createApp() {
           [l] = publicListings(Number(id));
         }
       } catch { /* предел исчерпан — страница без предпросмотра */ }
-      res.set('Cache-Control', 'no-cache').type('html').send(l ? withPreview(page, l, req.hostname) : page);
+      res.set('Cache-Control', 'no-cache').type('html').send(l ? withPreview(page, l, req.hostname) : withSiteTags(page, req.hostname));
     });
   }
 
@@ -178,6 +180,18 @@ export function withPreview(page, l, host) {
     `<meta property="og:image" content="https://${esc(host)}/icon-512.png" />`,
   ].join('\n    ');
   return page.replace(/<title>[^<]*<\/title>/, tags);
+}
+
+/** Предпросмотр ссылки на сайт (главная, разделы) в мессенджере: название, описание и значок, а не голый адрес. */
+export function withSiteTags(page, host) {
+  const tags = [
+    `<meta property="og:type" content="website" />`,
+    `<meta property="og:site_name" content="Ovi" />`,
+    `<meta property="og:title" content="Ovi — биржа грузов и транспорта" />`,
+    `<meta property="og:description" content="Грузы и машины по Казахстану и международным направлениям, отклики, GPS-рейсы и проверка компаний" />`,
+    `<meta property="og:image" content="https://${esc(host)}/icon-512.png" />`,
+  ].join('\n    ');
+  return page.replace('</title>', `</title>\n    ${tags}`);
 }
 
 /** Фоновые работы: истёкшие объявления, зависшие рейсы, старые сессии, курсы валют. */

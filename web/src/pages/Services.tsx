@@ -102,7 +102,7 @@ function Catalog({ cat, onAdd }: { cat: string; onAdd: () => void }) {
           ))}
           {data && data.length === 0 && (
             <div className="card">
-              <Empty icon={<Megaphone size={26} />} title={t('Здесь пока никого нет')} text={t('Оказываете такие услуги? Разместите карточку компании — заказчики будут звонить вам напрямую.')}>
+              <Empty icon={<Megaphone size={26} />} title={t('Здесь пока никого нет')} text={t('Оказываете такие услуги? Разместите карточку компании — заказчики увидят ваш телефон и смогут позвонить.')}>
                 <button className="btn primary" onClick={onAdd}>{t('Разместить свою компанию')}</button>
               </Empty>
             </div>

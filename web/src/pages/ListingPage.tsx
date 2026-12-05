@@ -152,7 +152,8 @@ export default function ListingPage() {
 
   return (
     <div className={`stack detail-page ${showBar ? 'has-bar' : ''}`}>
-      <button className="link back" onClick={() => nav(-1)}><ArrowLeft size={16} /> {t('Назад')}</button>
+      {/* открыли по ссылке из мессенджера — «назад» ведёт в поиск, а не из сайта */}
+      <button className="link back" onClick={() => ((window.history.state?.idx ?? 0) > 0 ? nav(-1) : nav(`/search/${l.kind === 'truck' ? 'truck' : 'cargo'}`))}><ArrowLeft size={16} /> {t('Назад')}</button>
       <div className="detail-layout reflow">
         <div className="stack">
           <div className="card d-main">
