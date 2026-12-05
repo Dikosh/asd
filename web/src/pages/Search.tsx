@@ -100,6 +100,9 @@ export default function SearchPage() {
   const [collapsed, setCollapsed] = useState(() => typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 900px)').matches && hasTerms(init.f));
   // удалённый чип быстрого поиска можно вернуть: само удаление — через несколько секунд
   const [undo, setUndo] = useState<{ key: string; label: string } | null>(null);
+  // быстрый поиск: «Изменить» показывает колокольчики и крестики, «Ещё N» — все чипы
+  const [editQuick, setEditQuick] = useState(false);
+  const [allQuick, setAllQuick] = useState(false);
   const undoRun = useRef<(() => void) | null>(null);
   const undoTimer = useRef<number | undefined>(undefined);
   const removeLater = (key: string, label: string, run: () => void) => {
@@ -168,7 +171,8 @@ export default function SearchPage() {
   }, [query, limit]);
   const data = res.data ?? (lastResult?.query === query ? lastResult.data : null);
   const saved = useLoad(() => api<{ id: number; kind: string; name: string; params: Filter; notify: boolean }[]>('/searches'));
-  const mySaved = (saved.data || []).filter((s) => s.kind === kind);
+  // поиски с колокольчиком — первыми: это подписки, их ищут чаще
+  const mySaved = (saved.data || []).filter((s) => s.kind === kind).sort((a, b) => Number(!!b.notify) - Number(!!a.notify));
   const match = mySaved.find((s) => sameQuery(s.params, f));
 
   // ---- быстрый поиск: недавние условия, свежие первыми (не больше 6) ----
@@ -551,11 +555,11 @@ export default function SearchPage() {
       </div>
       )}
 
-      {(mySaved.length > 0 || quick.length > 0 || undo) && (
-        <div className={`saved ${collapsed ? 'hide-s' : ''}`}>
-          <span className="muted small">{t('Быстрый поиск')}:</span>
-          {mySaved.filter((s) => undo?.key !== `s${s.id}`).map((s) => (
-            <span className={`saved-chip ${match?.id === s.id ? 'on' : ''}`} key={s.id}>
+      {(mySaved.length > 0 || quick.length > 0 || undo) && (() => {
+        // чипы в несколько строк: одно нажатие — поиск; видно первые 6, остальное — «Ещё N».
+        // Колокольчик и удаление — в режиме «Изменить», чтобы на каждом чипе не было мелких кнопок.
+        const savedChips = mySaved.filter((s) => undo?.key !== `s${s.id}`).map((s) => editQuick ? (
+            <span className={`saved-chip ${match?.id === s.id ? 'on' : ''}`} key={`s${s.id}`}>
               <button
                 className={s.notify ? 'bell on' : 'bell'}
                 title={s.notify ? t('Уведомления включены — нажмите, чтобы выключить') : t('Сообщать о новых объявлениях по этому поиску')}
@@ -569,23 +573,53 @@ export default function SearchPage() {
               <button className="saved-go" onClick={() => { setF(clean(s.params)); remember(s.params); }}>{s.name}</button>
               <button aria-label={t('Удалить поиск «{name}»', { name: s.name })} onClick={() => removeLater(`s${s.id}`, s.name, async () => { if (await act(() => api(`/searches/${s.id}`, 'DELETE'))) saved.reload(); })}><X size={13} /></button>
             </span>
-          ))}
-          {quick.filter((r) => undo?.key !== `r${new URLSearchParams(r).toString()}`).map((r) => {
-            const label = describe(r);
-            return (
-              <span className={`saved-chip recent ${sameQuery(r, f) ? 'on' : ''}`} key={new URLSearchParams(r).toString()}>
-                <button className="saved-go" onClick={() => { setF(r); remember(r); }} title={t('Недавний поиск')}><History size={13} /> {label}</button>
-                <button aria-label={t('Убрать')} title={t('Убрать')} onClick={() => removeLater(`r${new URLSearchParams(r).toString()}`, label, () => forget(r))}><X size={13} /></button>
-              </span>
-            );
-          })}
-          {undo && (
-            <span className="saved-undo" role="status">
-              {t('Удалено')} · <button type="button" className="link" onClick={cancelRemove}>{t('Вернуть')}</button>
+          ) : (
+            <button type="button" className={`quick-chip ${match?.id === s.id ? 'on' : ''}`} key={`s${s.id}`} onClick={() => { setF(clean(s.params)); remember(s.params); }}
+              title={s.notify ? t('Уведомления включены') : undefined}>
+              {s.notify && <Bell size={13} className="qc-bell" />}<span>{s.name}</span>
+            </button>
+          ));
+        const recentChips = quick.filter((r) => undo?.key !== `r${new URLSearchParams(r).toString()}`).map((r) => {
+          const label = describe(r);
+          const key = new URLSearchParams(r).toString();
+          return editQuick ? (
+            <span className={`saved-chip recent ${sameQuery(r, f) ? 'on' : ''}`} key={`r${key}`}>
+              <button className="saved-go" onClick={() => { setF(r); remember(r); }} title={t('Недавний поиск')}><History size={13} /> {label}</button>
+              <button aria-label={t('Убрать')} title={t('Убрать')} onClick={() => removeLater(`r${key}`, label, () => forget(r))}><X size={13} /></button>
             </span>
-          )}
-        </div>
-      )}
+          ) : (
+            <button type="button" className={`quick-chip recent ${sameQuery(r, f) ? 'on' : ''}`} key={`r${key}`} onClick={() => { setF(r); remember(r); }} title={t('Недавний поиск')}>
+              <History size={13} /><span>{label}</span>
+            </button>
+          );
+        });
+        const chips = [...savedChips, ...recentChips];
+        const LIMIT = 6;
+        const hidden = chips.length - LIMIT;
+        const shownChips = editQuick || allQuick || hidden <= 1 ? chips : chips.slice(0, LIMIT);
+        return (
+          <div className="quick-search">
+            <div className="quick-head">
+              <span className="muted small">{t('Быстрый поиск')}</span>
+              <button type="button" className="link small" onClick={() => setEditQuick(!editQuick)}>{editQuick ? t('Готово') : t('Изменить')}</button>
+            </div>
+            <div className="saved">
+              {shownChips}
+              {!editQuick && hidden > 1 && (
+                <button type="button" className="quick-chip more" onClick={() => setAllQuick(!allQuick)} aria-expanded={allQuick}>
+                  {allQuick ? t('Свернуть') : t('Ещё {n}', { n: hidden })}
+                </button>
+              )}
+              {undo && (
+                <span className="saved-undo" role="status">
+                  {t('Удалено')} · <button type="button" className="link" onClick={cancelRemove}>{t('Вернуть')}</button>
+                </span>
+              )}
+            </div>
+            {editQuick && mySaved.length > 0 && <p className="muted small quick-note">{t('Колокольчик — сообщать о новых объявлениях по этому поиску.')}</p>}
+          </div>
+        );
+      })()}
 
       <div className={`search-layout ${hideFilter ? 'no-filter' : ''}`}>
         <aside className={`filter-panel card fpanel ${panel ? 'open' : ''}`} aria-label={t('Фильтр')}>

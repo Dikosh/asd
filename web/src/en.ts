@@ -2358,4 +2358,8 @@ export const EN: Record<string, string> = {
   "Сфотографировать ТТН": "Photograph the waybill (TTN)",
   "Другой файл": "Other file",
   "Вид документа": "Document type",
+  "Ещё {n}": "{n} more",
+  "Свернуть": "Show less",
+  "Недавние поиски": "Recent searches",
+  "Колокольчик — сообщать о новых объявлениях по этому поиску.": "Bell: notify me about new listings for this search.",
 };

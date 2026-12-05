@@ -1075,3 +1075,17 @@ input[aria-invalid='true']:focus, select[aria-invalid='true']:focus, textarea[ar
 .trip-file-btns { display: flex; flex-wrap: wrap; gap: 8px; }
 .trip-file-btns .btn { flex: 1 1 auto; }
 .trip-file-other { align-self: flex-start; }
+
+/* быстрый поиск: компактные чипы в несколько строк, одно нажатие — поиск; «Изменить» показывает колокольчики и крестики */
+.quick-search { display: flex; flex-direction: column; gap: 6px; }
+.quick-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.quick-head .link { min-height: 32px; padding: 0 4px; }
+.quick-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; max-width: 100%; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: #fff; font-weight: 600; font-size: 13px; color: var(--ink2); cursor: pointer; }
+.quick-chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quick-chip svg { flex: none; color: var(--muted); }
+.quick-chip .qc-bell { color: var(--blue); }
+.quick-chip:hover { border-color: #b9c7e2; }
+.quick-chip.on { border-color: var(--blue); background: var(--blue-l); color: var(--blue-d); }
+.quick-chip.more { border-color: transparent; background: none; color: var(--blue); }
+.quick-note { margin: 0; }
+@media (max-width: 900px) { .quick-chip { min-height: 40px; } }
