@@ -12,6 +12,7 @@ import { ComplaintModal, ContactButtons } from '../listing';
 import { AdminExtra, Partners, PlanCard, Team } from './CabinetExtra';
 import { PushToggle } from './Notifications';
 import MetricsTab from './Metrics';
+import { ReviewForm } from '../reviews';
 
 export default function Cabinet() {
   const { tab, id } = useParams();
@@ -198,11 +199,48 @@ function Responses() {
   const [tab, setTab] = useState('incoming');
   const { data, loading, reload } = useLoad(() => api<{ incoming: any[]; outgoing: any[] }>('/responses'));
   useEvent('response', reload);
-  const list = data?.[tab as 'incoming' | 'outgoing'] || [];
+  const all = data?.[tab as 'incoming' | 'outgoing'] || [];
+  // отклики таможенных брокеров на мои грузы — отдельным блоком: брокера выбирают, а не «принимают» как перевозчика
+  const isBroker = (r: any) => tab === 'incoming' && r.companyKind === 'broker' && r.kind === 'cargo';
+  const list = all.filter((r) => !isBroker(r));
+  const brokers = all.filter(isBroker);
   const decide = async (r: any, action: string, ok: string) => {
-    let tripId: number | null = null;
-    if (await act(async () => { tripId = (await api(`/responses/${r.id}/${action}`, 'POST')).tripId; }, ok)) tripId ? nav(`/trip/${tripId}`) : reload();
+    let res: { tripId?: number | null; brokerJobId?: number | null } = {};
+    if (await act(async () => { res = await api(`/responses/${r.id}/${action}`, 'POST'); }, ok)) {
+      if (res.tripId) nav(`/trip/${res.tripId}`);
+      else if (res.brokerJobId) nav('/cabinet/trips');
+      else reload();
+    }
   };
+  const card = (r: any) => (
+    <div className="card resp" key={r.id}>
+      <div className="row between wrap">
+        <Link to={`/listing/${r.listingId}`} className="lcard-title small">{t(KIND_L[r.kind])}: {cityName(r.fromId)} → {cityName(r.toId)}</Link>
+        <span className={`status ${r.status}`}>{isBroker(r) && r.status === 'accepted' ? t('Брокер выбран') : t(RESP_L[r.status])}</span>
+      </div>
+      <p>{r.message}</p>
+      <div className="row between wrap">
+        <span className="muted small">
+          {tab === 'incoming' ? <><Link to={`/company/${r.companyId}`}>{r.companyName}</Link> · {t(ROLE_L[r.companyKind])}{r.companyVerified === 'verified' ? ` · ${t('Проверена')}` : ''}{r.companyRating != null ? ` · ★ ${r.companyRating.toFixed(1)}` : ''}</> : <Link to={`/company/${r.ownerCompanyId}`}>{r.ownerCompany}</Link>}
+          {' · '}{r.price ? money(r.price, r.currency) : t('Без предложения цены')} · {fmtWhen(r.createdAt)}
+        </span>
+        <div className="row wrap">
+          {r.chatId && <Link to={`/cabinet/messages/${r.chatId}`} className="btn soft"><MessageSquare size={16} /> {t('Чат')}</Link>}
+          {r.tripId && <Link to={`/trip/${r.tripId}`} className="btn soft">{t('Рейс')}</Link>}
+          {r.brokerJobId && <Link to="/cabinet/trips" className="btn soft">{t('Таможенное оформление')}</Link>}
+          {r.status === 'sent' && tab === 'outgoing' && <button className="btn ghost" onClick={() => decide(r, 'withdraw', t('Отклик отозван'))}>{t('Отозвать отклик')}</button>}
+          {r.status === 'sent' && tab === 'incoming' && (
+            <>
+              <button className="btn ghost" onClick={() => confirm(t('Отклонить отклик компании «{name}»?', { name: r.companyName })) && decide(r, 'decline', t('Отклик отклонён'))}>{t('Отклонить')}</button>
+              {isBroker(r)
+                ? <button className="btn primary" onClick={() => confirm(t('Выбрать брокера «{name}»? Остальным брокерам по этому грузу придёт отказ. Перевозчика ищете как обычно.', { name: r.companyName })) && decide(r, 'accept', t('Брокер выбран'))}>{t('Выбрать брокера')}</button>
+                : <button className="btn primary" onClick={() => confirm(t('Создать рейс с компанией «{name}»{price}? Остальные отклики останутся без ответа, объявление скроется из поиска.', { name: r.companyName, price: r.price ? ` — ${money(r.price, r.currency)}` : '' })) && decide(r, 'accept', t('Рейс создан'))}>{t('Принять')}</button>}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
   return (
     <div className="stack">
       <h1 className="page-title">{t('Отклики')}</h1>
@@ -212,35 +250,16 @@ function Responses() {
       ]} />
       {loading ? <Loading /> : (
         <div className="list">
-          {list.map((r) => (
-            <div className="card resp" key={r.id}>
-              <div className="row between wrap">
-                <Link to={`/listing/${r.listingId}`} className="lcard-title small">{t(KIND_L[r.kind])}: {cityName(r.fromId)} → {cityName(r.toId)}</Link>
-                <span className={`status ${r.status}`}>{t(RESP_L[r.status])}</span>
-              </div>
-              <p>{r.message}</p>
-              <div className="row between wrap">
-                <span className="muted small">
-                  {tab === 'incoming' ? <><Link to={`/company/${r.companyId}`}>{r.companyName}</Link> · {t(ROLE_L[r.companyKind])}{r.companyVerified === 'verified' ? ` · ${t('Проверена')}` : ''}{r.companyRating != null ? ` · ★ ${r.companyRating.toFixed(1)}` : ''}</> : <Link to={`/company/${r.ownerCompanyId}`}>{r.ownerCompany}</Link>}
-                  {' · '}{r.price ? money(r.price, r.currency) : t('Без предложения цены')} · {fmtWhen(r.createdAt)}
-                </span>
-                <div className="row wrap">
-                  {r.chatId && <Link to={`/cabinet/messages/${r.chatId}`} className="btn soft"><MessageSquare size={16} /> {t('Чат')}</Link>}
-                  {r.tripId && <Link to={`/trip/${r.tripId}`} className="btn soft">{t('Рейс')}</Link>}
-                  {r.status === 'sent' && tab === 'outgoing' && <button className="btn ghost" onClick={() => decide(r, 'withdraw', t('Отклик отозван'))}>{t('Отозвать отклик')}</button>}
-                  {r.status === 'sent' && tab === 'incoming' && (
-                    <>
-                      <button className="btn ghost" onClick={() => confirm(t('Отклонить отклик компании «{name}»?', { name: r.companyName })) && decide(r, 'decline', t('Отклик отклонён'))}>{t('Отклонить')}</button>
-                      {r.companyKind === 'broker' && r.kind === 'cargo'
-                        ? <span className="muted small">{t('Таможенный брокер: договоритесь об услугах в чате')}</span>
-                        : <button className="btn primary" onClick={() => confirm(t('Создать рейс с компанией «{name}»{price}? Остальные отклики останутся без ответа, объявление скроется из поиска.', { name: r.companyName, price: r.price ? ` — ${money(r.price, r.currency)}` : '' })) && decide(r, 'accept', t('Рейс создан'))}>{t('Принять')}</button>}
-                    </>
-                  )}
-                </div>
-              </div>
-            </div>
-          ))}
-          {list.length === 0 && <div className="card"><Empty icon={<Inbox size={26} />} title={t('Откликов пока нет')} text={tab === 'incoming' ? t('Здесь появятся отклики на ваши грузы и транспорт.') : t('Откликайтесь на объявления из поиска — отклики соберутся здесь.')} /></div>}
+          {brokers.length > 0 && (
+            <>
+              <div className="section-head"><h2>{t('Отклики таможенных брокеров')} <span className="muted">· {brokers.length}</span></h2></div>
+              <p className="muted small">{t('Брокер оформляет документы на таможне. Выберите одного — он отметит, когда таможня пройдена, а вы подтвердите.')}</p>
+              {brokers.map(card)}
+              {list.length > 0 && <div className="section-head"><h2>{t('Отклики на перевозку')} <span className="muted">· {list.length}</span></h2></div>}
+            </>
+          )}
+          {list.map(card)}
+          {all.length === 0 && <div className="card"><Empty icon={<Inbox size={26} />} title={t('Откликов пока нет')} text={tab === 'incoming' ? t('Здесь появятся отклики на ваши грузы и транспорт.') : t('Откликайтесь на объявления из поиска — отклики соберутся здесь.')} /></div>}
         </div>
       )}
     </div>
@@ -299,7 +318,7 @@ function Messages({ chatId }: { chatId: number | null }) {
         {chats.loading && <Loading />}
         {chats.data?.map((c) => (
           <Link key={c.id} to={`/cabinet/messages/${c.id}`} className={`chat-item ${c.id === chatId ? 'on' : ''}`}>
-            <div className="row between"><b>{c.peerCompany}</b>{c.unread > 0 && <span className="badge inline">{c.unread}</span>}</div>
+            <div className="row between"><b>{c.peerCompany}{c.peerKind === 'broker' && <span className="muted small"> · {t('Таможенный брокер')}</span>}</b>{c.unread > 0 && <span className="badge inline">{c.unread}</span>}</div>
             <div className="muted small">{cityName(c.fromId)} → {cityName(c.toId)}{c.peerName ? ` · ${c.peerName}` : ''}</div>
             <div className="chat-last">{c.blocked ? t('Переписка закрыта') : c.lastText}</div>
           </Link>
@@ -313,6 +332,8 @@ function Messages({ chatId }: { chatId: number | null }) {
             {chat && (
               <div className="grow">
                 <Link to={`/company/${chat.peerCompanyId}`}><b>{chat.peerCompany}</b></Link>
+                {/* переписка с брокером: сразу видно, кто это, и где его отклик */}
+                {chat.peerKind === 'broker' && <div className="small"><b>{t('Таможенный брокер')}</b> · <Link to="/cabinet/responses">{t('Отклик брокера')}</Link></div>}
                 <div className="muted small"><Link to={`/listing/${chat.listingId}`}>{t(KIND_L[chat.kind])}: {cityName(chat.fromId)} → {cityName(chat.toId)}</Link></div>
               </div>
             )}
@@ -369,17 +390,63 @@ function Messages({ chatId }: { chatId: number | null }) {
 function Trips() {
   const [tab, setTab] = useState('active');
   const { data, loading, reload } = useLoad(() => api<Trip[]>('/trips'));
+  const jobs = useLoad(() => api<BrokerJob[]>('/broker-jobs'));
   useEvent('trip', reload);
+  useEvent('notify', jobs.reload);
   const list = (data || []).filter((x) => (tab === 'active') === (x.status === 'active'));
+  const open = (j: BrokerJob) => j.status === 'active' || j.status === 'done';
+  // завершённое оформление без отзыва — ещё на виду, с формой отзыва
+  const shown = (j: BrokerJob) => open(j) || (j.status === 'completed' && !j.reviewed);
+  const jobList = (jobs.data || []).filter((j) => (tab === 'active') === shown(j));
   return (
     <div className="stack">
       <h1 className="page-title">{t('Рейсы')}</h1>
-      <Tabs value={tab} onChange={setTab} items={[{ value: 'active', label: t('Активные'), count: data?.filter((x) => x.status === 'active').length }, { value: 'done', label: t('Неактивные') }]} />
+      <Tabs value={tab} onChange={setTab} items={[{ value: 'active', label: t('Активные'), count: (data?.filter((x) => x.status === 'active').length ?? 0) + (jobs.data?.filter(open).length ?? 0) }, { value: 'done', label: t('Неактивные') }]} />
       {loading ? <Loading /> : (
         <div className="list">
+          {jobList.map((j) => <BrokerJobCard key={j.id} j={j} reload={jobs.reload} />)}
           {list.map((x) => <TripSummary key={x.id} trip={x} />)}
-          {list.length === 0 && <div className="card"><Empty icon={<RouteIcon size={26} />} title={tab === 'active' ? t('Активных рейсов нет') : t('Завершённых рейсов пока нет.')} text={t('Рейс появится, когда отклик будет принят. Вся история — во вкладке «Рейсы».')} /></div>}
+          {list.length === 0 && jobList.length === 0 && <div className="card"><Empty icon={<RouteIcon size={26} />} title={tab === 'active' ? t('Активных рейсов нет') : t('Завершённых рейсов пока нет.')} text={t('Рейс появится, когда отклик будет принят. Вся история — во вкладке «Рейсы».')} /></div>}
         </div>
+      )}
+    </div>
+  );
+}
+
+// ---------- таможенное оформление (брокер по грузу) ----------
+interface BrokerJob {
+  id: number; listingId: number; points: string[]; status: 'active' | 'done' | 'completed' | 'cancelled'; myRole: 'broker' | 'customer';
+  price: number | null; currency: string; autoCompleteAt: string | null; other: { companyId: number; name: string }; chatId: number | null; reviewed: boolean;
+}
+const JOB_L: Record<string, string> = { active: 'Брокер оформляет', done: 'Ждёт подтверждения', completed: 'Оформление завершено', cancelled: 'Отменено' };
+function BrokerJobCard({ j, reload }: { j: BrokerJob; reload: () => void }) {
+  const { cityName, act, reloadMe } = useApp();
+  const post = async (action: string, ok: string, body?: object) => {
+    const done = await act(() => api(`/broker-jobs/${j.id}/${action}`, 'POST', body), ok);
+    if (done) { reload(); reloadMe(); }
+    return done;
+  };
+  const broker = j.myRole === 'broker';
+  return (
+    <div className="card stack-s">
+      <div className="row between wrap">
+        <Link to={`/listing/${j.listingId}`} className="lcard-title small">{t('Таможенное оформление')}: {cityName(j.points[0])} → {cityName(j.points[j.points.length - 1])}</Link>
+        <span className={`status ${j.status === 'completed' ? 'accepted' : j.status === 'cancelled' ? 'declined' : 'sent'}`}>{t(JOB_L[j.status])}</span>
+      </div>
+      <span className="muted small">
+        {broker ? t('Заказчик') : t('Таможенный брокер')}: <Link to={`/company/${j.other.companyId}`}>{j.other.name}</Link>
+        {j.price ? ` · ${money(j.price, j.currency)}` : ''}
+      </span>
+      {j.status === 'active' && <p className="muted small">{broker ? t('Оформите документы и отметьте, когда таможня пройдена.') : t('Брокер оформляет документы. Когда он отметит, что таможня пройдена, подтвердите здесь.')}</p>}
+      {j.status === 'done' && <p className="muted small">{broker ? t('Ждём подтверждения заказчика.') : t('Брокер отметил, что таможня пройдена. Проверьте и подтвердите.')}{j.autoCompleteAt && ` ${broker ? t('Без ответа заказчика подтвердится само {d}.', { d: fmtWhen(j.autoCompleteAt) }) : t('Если не ответите, подтвердится само {d}.', { d: fmtWhen(j.autoCompleteAt) })}`}</p>}
+      <div className="row wrap">
+        {broker && j.status === 'active' && <button className="btn primary" onClick={() => confirm(t('Отметить, что таможня пройдена?')) && post('done', t('Отмечено'))}>{t('Таможня пройдена')}</button>}
+        {!broker && j.status === 'done' && <button className="btn primary" onClick={() => post('confirm', t('Оформление подтверждено'))}>{t('Подтвердить оформление')}</button>}
+        {j.chatId && <Link to={`/cabinet/messages/${j.chatId}`} className="btn soft"><MessageSquare size={16} /> {t('Чат')}</Link>}
+        {(j.status === 'active' || j.status === 'done') && <button className="btn ghost" onClick={() => confirm(t('Отменить таможенное оформление?')) && post('cancel', t('Оформление отменено'))}>{t('Отменить')}</button>}
+      </div>
+      {j.status === 'completed' && !j.reviewed && (
+        <ReviewForm title={t('Оцените компанию «{name}»', { name: j.other.name })} onSend={(rating, text) => post('review', t('Спасибо за отзыв!'), { rating, text })} />
       )}
     </div>
   );

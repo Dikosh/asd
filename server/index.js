@@ -13,6 +13,7 @@ import companyRoutes from './routes/company.js';
 import extraRoutes from './routes/extras.js';
 import relocationRoutes from './routes/relocation.js';
 import serviceRoutes from './routes/services.js';
+import brokerRoutes, { autoCompleteBrokerJobs } from './routes/brokers.js';
 import shipperRoutes from './routes/shippers.js';
 import surveyRoutes from './survey.js';
 import { loadRates } from './rates.js';
@@ -99,6 +100,7 @@ export function createApp() {
   extraRoutes(app);
   relocationRoutes(app);
   serviceRoutes(app);
+  brokerRoutes(app);
   shipperRoutes(app);
   surveyRoutes(app);
 
@@ -179,6 +181,7 @@ export function housekeeping() {
   try {
     expireListings();
     autoCompleteTrips();
+    autoCompleteBrokerJobs();
     syncSamples(); // образцам «Пример» продлеваем сроки
     run(`DELETE FROM sessions WHERE COALESCE(used_at, created_at) < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')`);
     run(`DELETE FROM login_codes WHERE created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 days')`);

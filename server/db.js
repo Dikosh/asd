@@ -176,6 +176,19 @@ CREATE TABLE IF NOT EXISTS service_reviews(
   target_company INTEGER NOT NULL, rating INTEGER NOT NULL, text TEXT NOT NULL DEFAULT '', created_at ${TS}, UNIQUE(deal_id, author_company));
 CREATE INDEX IF NOT EXISTS service_reviews_service ON service_reviews(service_id);
 CREATE INDEX IF NOT EXISTS service_reviews_target ON service_reviews(target_company);`);
+// Таможенное оформление по грузу: заказчик выбрал брокера из откликов (статус active). Брокер отмечает «Таможня пройдена» (done),
+// заказчик подтверждает (completed; без ответа — сам через 3 дня), после этого стороны оценивают друг друга. Отменить можно до подтверждения.
+db.exec(`CREATE TABLE IF NOT EXISTS broker_jobs(
+  id INTEGER PRIMARY KEY, listing_id INTEGER NOT NULL, response_id INTEGER NOT NULL UNIQUE, customer_company INTEGER NOT NULL, customer_user INTEGER NOT NULL,
+  broker_company INTEGER NOT NULL, broker_user INTEGER NOT NULL, price REAL, currency TEXT NOT NULL DEFAULT 'KZT', status TEXT NOT NULL DEFAULT 'active',
+  created_at ${TS}, done_at TEXT, completed_at TEXT);
+CREATE INDEX IF NOT EXISTS broker_jobs_customer ON broker_jobs(customer_company, status);
+CREATE INDEX IF NOT EXISTS broker_jobs_broker ON broker_jobs(broker_company, status);
+CREATE INDEX IF NOT EXISTS broker_jobs_listing ON broker_jobs(listing_id);
+CREATE TABLE IF NOT EXISTS broker_reviews(
+  id INTEGER PRIMARY KEY, job_id INTEGER NOT NULL, author_user INTEGER NOT NULL, author_company INTEGER NOT NULL, target_company INTEGER NOT NULL,
+  rating INTEGER NOT NULL, text TEXT NOT NULL DEFAULT '', created_at ${TS}, UNIQUE(job_id, author_company));
+CREATE INDEX IF NOT EXISTS broker_reviews_target ON broker_reviews(target_company);`);
 // ТТН и путевой лист по рейсу: Ovi заполняет бланк из рейса, компания правит поля перед печатью.
 // У каждой стороны рейса своя копия правок: заказчик и перевозчик не переписывают бланк друг другу.
 db.exec(`CREATE TABLE IF NOT EXISTS trip_docs(
@@ -292,6 +305,11 @@ DROP VIEW IF EXISTS company_stats;
 DROP VIEW IF EXISTS rated_reviews;
 DROP VIEW IF EXISTS visible_reviews;
 DROP VIEW IF EXISTS visible_service_reviews;
+DROP VIEW IF EXISTS visible_broker_reviews;
+-- Отзыв по таможенному оформлению — по тому же правилу: оба оставили или прошло 7 дней.
+CREATE VIEW visible_broker_reviews AS SELECT r.* FROM broker_reviews r
+WHERE EXISTS (SELECT 1 FROM broker_reviews o WHERE o.job_id = r.job_id AND o.author_company = r.target_company)
+   OR r.created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days');
 -- Отзыв по услуге виден, когда отзыв оставили обе стороны или прошло 7 дней — так же, как по рейсу.
 CREATE VIEW visible_service_reviews AS SELECT r.* FROM service_reviews r
 WHERE EXISTS (SELECT 1 FROM service_reviews o WHERE o.deal_id = r.deal_id AND o.author_company = r.target_company)

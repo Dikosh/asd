@@ -469,7 +469,7 @@ export function ListingForm() {
   const inv = (k: FieldKey) => ({ 'aria-invalid': shown(k) ? true : undefined, 'aria-describedby': shown(k) ? `lf-${k}-err` : undefined, onBlur: touch(k) });
   const intl = pts.some((p) => city(p)?.country !== 'KZ');
   const docFlags = meta.flags.filter((x) => x !== 'customs');
-  const extraCount = (f.adrClass ? 1 : 0) + f.flags.length;
+  const extraCount = (f.adrClass ? 1 : 0) + f.flags.filter((x) => x !== 'customs').length;
   const extraIsOpen = extraOpen ?? (extraCount > 0 || intl || f.cargoType === 'adr');
 
   return (
@@ -610,14 +610,18 @@ export function ListingForm() {
                   <Chips options={opts(docFlags, FLAG_L)} value={f.flags.filter((x) => x !== 'customs')} onChange={(v: string[]) => set({ flags: [...v, ...f.flags.filter((x) => x === 'customs')] })} />
                   <span className="field-hint">{t('Для международных рейсов: CMR — накладная, TIR — книжка МДП, ЕКМТ — разрешение, T1 — транзитная декларация.')}</span>
                 </div>
-                {meta.flags.includes('customs') && (
-                  <label className="switch">
-                    <input type="checkbox" checked={f.flags.includes('customs')} onChange={(e) => set({ flags: e.target.checked ? [...f.flags, 'customs'] : f.flags.filter((x) => x !== 'customs') })} />
-                    <span>{t(FLAG_L.customs)}</span>
-                  </label>
-                )}
               </div>
             </details>
+            {/* брокер — отдельная услуга, а не про опасный груз: отметка всегда на виду, по ней брокерам приходит уведомление */}
+            {kind === 'cargo' && meta.flags.includes('customs') && (
+              <label className="switch customs-switch">
+                <input type="checkbox" checked={f.flags.includes('customs')} onChange={(e) => set({ flags: e.target.checked ? [...f.flags, 'customs'] : f.flags.filter((x) => x !== 'customs') })} />
+                <span>
+                  <b>{t(FLAG_L.customs)}</b>
+                  <span className="field-hint">{t('Таможенные брокеры получат уведомление и смогут откликнуться. Перевозчика это не меняет.')}</span>
+                </span>
+              </label>
+            )}
           </>
         )}
 

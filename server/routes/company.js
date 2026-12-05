@@ -70,8 +70,13 @@ export default function companyRoutes(app) {
       // отзывы по каталогу услуг (после подтверждённой «совместной работы»): в звёздный рейтинг компании не входят — он по рейсам
       serviceReviews: q(
         `SELECT v.rating, v.text, v.created_at AS createdAt, a.name AS author, a.id AS authorId, a.verified = 'verified' AS counted, s.category
-         FROM visible_service_reviews v JOIN companies a ON a.id = v.author_company JOIN services s ON s.id = v.service_id WHERE v.target_company = ? ORDER BY v.id DESC LIMIT 50`,
-        c.id,
+         FROM visible_service_reviews v JOIN companies a ON a.id = v.author_company JOIN services s ON s.id = v.service_id WHERE v.target_company = :c
+         UNION ALL
+         -- и по таможенному оформлению груза (брокер ↔ заказчик)
+         SELECT v.rating, v.text, v.created_at AS createdAt, a.name AS author, a.id AS authorId, a.verified = 'verified' AS counted, 'broker' AS category
+         FROM visible_broker_reviews v JOIN companies a ON a.id = v.author_company WHERE v.target_company = :c
+         ORDER BY createdAt DESC LIMIT 50`,
+        { c: c.id },
       ).map((r) => ({ ...r, counted: !!r.counted })),
       blacklist: q(
         `SELECT b.id, b.reason, b.review, b.reply, b.created_at AS createdAt, a.name AS author, a.id AS authorId, a.verified = 'verified' AS counted

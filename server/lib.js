@@ -637,7 +637,10 @@ export function meOut(user) {
       // водителю из команды — только рейсы, на которые его назначили
       trips: user.company_role === 'driver'
         ? q1(`SELECT COUNT(*) AS n FROM trips WHERE status = 'active' AND driver_user = ?`, user.id).n
-        : q1(`SELECT COUNT(*) AS n FROM trips WHERE status = 'active' AND (customer_company = :c OR carrier_company = :c)`, { c: user.company_id }).n,
+        : q1(`SELECT COUNT(*) AS n FROM trips WHERE status = 'active' AND (customer_company = :c OR carrier_company = :c)`, { c: user.company_id }).n
+          // и таможенные оформления, которые ждут этой компании: брокер не отметил, заказчик не подтвердил
+          + q1(`SELECT (SELECT COUNT(*) FROM broker_jobs WHERE broker_company = :c AND status = 'active')
+              + (SELECT COUNT(*) FROM broker_jobs WHERE customer_company = :c AND status = 'done') AS n`, { c: user.company_id }).n,
     },
     // отзыв о партнёре оставляет тот, кто ведёт сделки, — водителя из команды не блокируем
     pendingReviews: user.company_role === 'driver' ? [] : pendingReviews(user),

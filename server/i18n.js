@@ -96,6 +96,17 @@ const T = {
   'Машина доставлена: {route}': ['Көлік жеткізілді: {route}', 'Vehicle delivered: {route}', '车辆已送达：{route}'],
   'Проверьте машину и подтвердите приёмку': ['Көлікті тексеріп, қабылдауды растаңыз', 'Check the vehicle and confirm receipt', '请检查车辆并确认接收'],
   'Вас назначили на рейс: {route}': ['Сізді рейске тағайындады: {route}', 'You were assigned to a trip: {route}', '您已被指派到行程：{route}'],
+  'Нужен таможенный брокер: {route}': ['Кеден брокері керек: {route}', 'Customs broker needed: {route}', '需要报关行：{route}'],
+  'Новый груз — откликнитесь, если оформите документы': ['Жаңа жүк — құжаттарды рәсімдей алсаңыз, өтінім қалдырыңыз', 'New load — respond if you can handle the paperwork', '新货源——如能办理报关手续，请报价'],
+  'Вас выбрали брокером: {route}': ['Сізді брокер етіп таңдады: {route}', 'You were chosen as the broker: {route}', '您被选为报关行：{route}'],
+  'Оформите документы и отметьте «Таможня пройдена»': ['Құжаттарды рәсімдеп, «Кеден өтті» деп белгілеңіз', 'Handle the paperwork and mark “Customs cleared”', '请办理手续并标记“已清关”'],
+  'Заказчик выбрал другого брокера: {route}': ['Тапсырыс беруші басқа брокерді таңдады: {route}', 'The shipper chose another broker: {route}', '货主选择了其他报关行：{route}'],
+  'Оформление подтверждено: {route}': ['Рәсімдеу расталды: {route}', 'Clearance confirmed: {route}', '清关已确认：{route}'],
+  'Таможня пройдена: {route}': ['Кеден өтті: {route}', 'Customs cleared: {route}', '已清关：{route}'],
+  'Брокер отметил оформление — проверьте и подтвердите': ['Брокер рәсімдеуді белгіледі — тексеріп, растаңыз', 'The broker marked the clearance — check and confirm', '报关行已标记清关——请检查并确认'],
+  'Таможенное оформление отменено: {route}': ['Кедендік рәсімдеуден бас тартылды: {route}', 'Customs clearance cancelled: {route}', '清关已取消：{route}'],
+  'Отклик таможенного брокера: {route}': ['Кеден брокерінің өтінімі: {route}', 'Customs broker response: {route}', '报关行报价：{route}'],
+  'Брокер «{name}» предлагает оформить таможню': ['«{name}» брокері кеденді рәсімдеуді ұсынады', 'Broker “{name}” offers to handle customs', '报关行“{name}”提出办理清关'],
 };
 export const TEMPLATES = Object.keys(T);
 

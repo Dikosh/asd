@@ -4,6 +4,7 @@ import { q, q1, run, insert, tx } from '../db.js';
 import { cityById, haversine, ROAD_FACTOR } from '../geo.js';
 import * as L from '../lib.js';
 import { notify, pushOnly } from '../notify.js';
+import { afterChoose, chooseBroker, isBroker } from './brokers.js';
 import { rateLimit } from './auth.js';
 import { fileOut, fileSchema, saveFile, sendFile } from '../files.js';
 import { forgetRecommendations } from './listings.js';
@@ -441,10 +442,18 @@ export default function dealRoutes(app) {
       rateLimit('resp-day:' + req.user.company_id, 30, 86400_000, 'Новые и непроверенные компании отправляют не больше 30 откликов в сутки. Пройдите проверку компании, чтобы снять предел');
     if (q1('SELECT COUNT(*) AS n FROM responses WHERE listing_id = ? AND company_id = ?', l.id, req.user.company_id).n >= 3)
       throw bad('limit', 'На это объявление вы уже откликались несколько раз — продолжите разговор в чате', 409);
-    const free = freeTrucks(l.id);
-    if (free <= 0 && l.trucks > 1) throw bad('in_trip', 'Все машины по объявлению уже найдены', 409);
-    if (free <= 0) throw bad('in_trip', 'По объявлению уже идёт рейс', 409);
-    if (b.trucks > free) throw L.tbad('trucks', 'По объявлению осталось машин: {n}', { n: free }, 409);
+    // брокер оформляет документы, а не занимает машину: свободные машины по объявлению для него не важны
+    const broker = l.kind === 'cargo' && isBroker(req.user.company_id);
+    if (broker) {
+      b.trucks = 1;
+      b.vehicleId = null;
+      if (q1(`SELECT 1 FROM broker_jobs WHERE listing_id = ? AND status != 'cancelled'`, l.id)) throw bad('broker_chosen', 'Брокер по этому грузу уже выбран', 409);
+    } else {
+      const free = freeTrucks(l.id);
+      if (free <= 0 && l.trucks > 1) throw bad('in_trip', 'Все машины по объявлению уже найдены', 409);
+      if (free <= 0) throw bad('in_trip', 'По объявлению уже идёт рейс', 409);
+      if (b.trucks > free) throw L.tbad('trucks', 'По объявлению осталось машин: {n}', { n: free }, 409);
+    }
     if (b.vehicleId && !q1('SELECT 1 FROM vehicles WHERE id = ? AND company_id = ?', b.vehicleId, req.user.company_id)) throw bad('vehicle', 'Машина не найдена в вашем парке', 404);
     if (q1(`SELECT 1 FROM responses WHERE listing_id = ? AND company_id = ? AND status = 'sent'`, l.id, req.user.company_id)) throw bad('duplicate', 'Вы уже откликнулись', 409);
     const out = tx(() => {
@@ -464,7 +473,11 @@ export default function dealRoutes(app) {
     postMessage(out.chatId, req.user, [b.message, ...extra].join('\n'), null, { silent: true });
     forgetRecommendations(req.user.id);
     L.push(staffOf(l.company_id), 'response', { listingId: l.id });
-    notify(staffOf(l.company_id), { kind: 'response', title: 'Новый отклик: {route}', vars: routeOf(l.id), body: b.message.slice(0, 140), link: `/listing/${l.id}` });
+    // отклик брокера сразу видно: кто он и куда смотреть — в «Откликах», где брокеры собраны отдельно
+    if (broker) {
+      const who = q1('SELECT name FROM companies WHERE id = ?', req.user.company_id).name;
+      notify(staffOf(l.company_id), { kind: 'response', title: 'Отклик таможенного брокера: {route}', vars: { ...routeOf(l.id), name: who }, body: 'Брокер «{name}» предлагает оформить таможню', link: '/cabinet/responses' });
+    } else notify(staffOf(l.company_id), { kind: 'response', title: 'Новый отклик: {route}', vars: routeOf(l.id), body: b.message.slice(0, 140), link: `/listing/${l.id}` });
     res.json(out);
   });
 
@@ -476,7 +489,8 @@ export default function dealRoutes(app) {
            lc.name AS ownerCompany, lc.id AS ownerCompanyId, c.kind AS companyKind, c.verified AS companyVerified,
            (SELECT rating FROM company_stats cs WHERE cs.id = r.company_id) AS companyRating,
            (SELECT id FROM chats ch WHERE ch.listing_id = r.listing_id AND ch.peer_company = r.company_id) AS chatId,
-           (SELECT id FROM trips t WHERE t.response_id = r.id ORDER BY t.id LIMIT 1) AS tripId
+           (SELECT id FROM trips t WHERE t.response_id = r.id ORDER BY t.id LIMIT 1) AS tripId,
+           (SELECT id FROM broker_jobs bj WHERE bj.response_id = r.id) AS brokerJobId
          FROM responses r JOIN listings l ON l.id = r.listing_id JOIN users u ON u.id = r.user_id
          JOIN companies c ON c.id = r.company_id JOIN companies lc ON lc.id = l.company_id
          WHERE ${where} ORDER BY r.id DESC LIMIT 200`,
@@ -492,6 +506,7 @@ export default function dealRoutes(app) {
   app.post('/api/responses/:id/:action', auth, staff, (req, res) => {
     const { action } = req.params;
     let tripId = null;
+    let brokerJobId = null;
     // проверка состояния и запись — одной транзакцией, чтобы два одновременных «принять» не создали два рейса
     const r = tx(() => {
       const row = q1(
@@ -510,6 +525,11 @@ export default function dealRoutes(app) {
         // заблокированная компания рейсов не начинает — ни своим решением, ни по своему отклику
         L.requireActiveCompany(req.user);
         if (q1('SELECT banned FROM companies WHERE id = ?', row.company_id)?.banned) throw bad('banned', 'Эта компания заблокирована модератором — принять её отклик нельзя', 409);
+        // брокер по грузу: не рейс, а таможенное оформление; машины по объявлению он не занимает
+        if (row.kind === 'cargo' && isBroker(row.company_id)) {
+          brokerJobId = chooseBroker(row, { user: row.owner_user, company: row.owner_company }, { user: row.user_id, company: row.company_id });
+          return row;
+        }
         if (row.l_status !== 'active') throw bad('state', 'Объявление уже закрыто', 409);
         const free = freeTrucks(row.listing_id);
         if (free <= 0 && row.l_trucks > 1) throw bad('in_trip', 'Все машины по объявлению уже найдены', 409);
@@ -566,8 +586,9 @@ export default function dealRoutes(app) {
       const autoConfirmed = r.kind === 'relocation' && q1('SELECT confirmed_at FROM trips WHERE id = ?', tripId)?.confirmed_at;
       if (carrierCompany === r.company_id && !autoConfirmed) notify(staffOf(carrierCompany), { kind: 'trip', title: 'Подтвердите рейс: {route}', vars: routeOf(r.listing_id), body: 'Укажите машину и водителя', link: `/trip/${tripId}` });
     }
+    if (brokerJobId) afterChoose(brokerJobId);
     L.push(both, 'response', { listingId: r.listing_id });
-    res.json({ ok: true, tripId });
+    res.json({ ok: true, tripId, brokerJobId });
   });
 
   // ---------- чат ----------
@@ -575,7 +596,7 @@ export default function dealRoutes(app) {
     const same = L.sameSide(req.user);
     res.json(
       q(
-        `SELECT c.id, c.listing_id AS listingId, l.kind, l.from_id AS fromId, l.to_id AS toId, pc.name AS peerCompany, pc.id AS peerCompanyId,
+        `SELECT c.id, c.listing_id AS listingId, l.kind, l.from_id AS fromId, l.to_id AS toId, pc.name AS peerCompany, pc.id AS peerCompanyId, pc.kind AS peerKind,
            (SELECT text FROM messages m WHERE m.chat_id = c.id ORDER BY m.id DESC LIMIT 1) AS lastText,
            (SELECT created_at FROM messages m WHERE m.chat_id = c.id ORDER BY m.id DESC LIMIT 1) AS lastAt,
            (SELECT u.name FROM messages m JOIN users u ON u.id = m.sender_id WHERE m.chat_id = c.id AND u.company_id != :c ORDER BY m.id DESC LIMIT 1) AS peerName,

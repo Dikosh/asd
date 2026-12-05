@@ -4,6 +4,7 @@ import { dataVersion, q, q1, run, insert, tx } from '../db.js';
 import { cityById, haversine, routeFit } from '../geo.js';
 import { route } from '../routing.js';
 import { notify } from '../notify.js';
+import { alertBrokers } from './brokers.js';
 import { toKzt } from '../rates.js';
 import { contactAllowed } from '../contacts.js';
 import * as L from '../lib.js';
@@ -563,6 +564,8 @@ export default function listingRoutes(app) {
       alertSubscribers(id, req.user);
       if (b.kind === 'relocation') alertRelocators(id, req.user);
       if (b.kind === 'cargo') alertDrivers(id, req.user);
+      if (b.kind === 'cargo' && b.flags?.includes('customs'))
+        alertBrokers(id, req.user, (u, listingId) => L.listings({ id: u.id, company_id: u.company_id }, `l.id = :id AND ${VISIBLE}`, { id: listingId }).length > 0);
     } catch (e) {
       console.error('[alerts]', e); // сбой рассылки не должен ломать размещение
     }

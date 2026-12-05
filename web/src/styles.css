@@ -633,6 +633,8 @@ div.line:not(.card) { padding: 10px 0; border-top: 1px solid var(--line); }
 .auth-more > * { position: relative; z-index: 1; }
 .auth-panel { grid-area: panel; }
 .consent input { width: 22px; height: 22px; flex: none; }
+.customs-switch { align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.customs-switch > span { display: flex; flex-direction: column; gap: 2px; }
 @media (max-width: 900px) {
   .auth { grid-template-areas: 'hero' 'panel' 'more'; grid-template-rows: auto; background: var(--bg); }
   .auth-hero { background: linear-gradient(155deg, #2d5bb9 0%, #24488f 100%); padding-bottom: 20px; }
