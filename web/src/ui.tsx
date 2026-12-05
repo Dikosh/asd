@@ -78,7 +78,7 @@ export function Chips<T extends string>({ options, value, onChange }: { options:
   );
 }
 
-type Opt = { value: string; label: string };
+type Opt = { value: string; label: string; search?: string }; // search — по каким ещё словам находить пункт (русское название и т. п.)
 export function Select({ value, onChange, options = [], groups, placeholder }: { value: string; onChange: (v: string) => void; options?: Opt[]; groups?: { label: string; options: Opt[] }[]; placeholder?: string }) {
   const item = (o: Opt) => <option key={o.value} value={o.value}>{o.label}</option>;
   return (
@@ -277,6 +277,103 @@ export function CitySelect({ value, onChange, placeholder, error }: { value: str
         </ul>
       )}
       {hint && <span className="city-hint" id={hintId.current} role="alert">{hint}</span>}
+    </div>
+  );
+}
+
+/** Выбор из длинного списка с поиском: начинаете печатать — список сразу сужается до подходящих пунктов (тип груза и т. п.).
+ *  Без текста — весь список по разделам. Совпадение ищется в начале любого слова названия, без регистра, «ё» = «е». */
+export function SearchSelect({ value, onChange, groups, placeholder }: { value: string; onChange: (v: string) => void; groups: { label: string; options: Opt[] }[]; placeholder: string }) {
+  const all = useMemo(() => groups.flatMap((g) => g.options.map((o) => ({ ...o, group: g.label }))), [groups]);
+  const current = all.find((o) => o.value === value);
+  const [text, setText] = useState('');
+  const [typing, setTyping] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [hi, setHi] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  const q = typing ? fold(text) : '';
+  // без текста — пункт «не выбран» и весь список; с текстом — сначала названия, которые начинаются с набранного
+  const list = useMemo(() => {
+    if (!q) return [{ value: '', label: placeholder, group: '' }, ...all];
+    const words = (o: { label: string; search?: string }) => fold(`${o.label} ${o.search || ''}`).split(' ');
+    const hit = all.filter((o) => words(o).some((w) => w.startsWith(q)) || fold(o.label).includes(q));
+    return hit.sort((a, b) => Number(!fold(b.label).startsWith(q)) - Number(!fold(a.label).startsWith(q)));
+  }, [q, all, placeholder]);
+  const choose = (v: string) => {
+    onChange(v);
+    setTyping(false);
+    setText('');
+    setOpen(false);
+  };
+  const shown = typing ? text : current?.label || '';
+  return (
+    <div className="city-select search-select">
+      <input
+        ref={input}
+        value={shown}
+        placeholder={open ? t('Начните печатать') : current ? undefined : placeholder}
+        onFocus={(e) => {
+          setOpen(true);
+          setHi(all.findIndex((o) => o.value === value) + 1); // подсвечен уже выбранный пункт (0 — «не выбран»)
+          e.target.select();
+        }}
+        onBlur={() => {
+          // набрали текст и ушли из поля — берём первый подходящий пункт; ничего не подошло — остаётся прежний выбор
+          if (typing && q && list[0]) onChange(list[0].value);
+          else if (typing && !q) onChange('');
+          setTyping(false);
+          setText('');
+          setOpen(false);
+        }}
+        onChange={(e) => {
+          setText(e.target.value);
+          setTyping(true);
+          setOpen(true);
+          setHi(0);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            if (open) setHi((h) => Math.min(h + 1, list.length - 1));
+            else setOpen(true);
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setHi((h) => Math.max(h - 1, 0));
+          } else if (e.key === 'Enter' && open && list[hi]) {
+            e.preventDefault();
+            choose(list[hi].value);
+            input.current?.blur();
+          } else if (e.key === 'Escape') {
+            setTyping(false);
+            setText('');
+            setOpen(false);
+          }
+        }}
+        role="combobox"
+        aria-expanded={open}
+        aria-autocomplete="list"
+        autoComplete="off"
+      />
+      {value ? (
+        <button type="button" className="city-clear" tabIndex={-1} aria-label={t('Очистить')} onMouseDown={(e) => e.preventDefault()} onClick={() => choose('')}>
+          <X size={14} />
+        </button>
+      ) : (
+        <ChevronDown size={16} className="search-select-chev" aria-hidden="true" />
+      )}
+      {open && (
+        <ul className="city-list" role="listbox" onMouseDown={(e) => e.preventDefault()}>
+          {list.length === 0 && <li className="muted">{t('Ничего не найдено')}</li>}
+          {list.map((o, i) => (
+            <li key={o.value || '-'} role="option" aria-selected={o.value === value} className={`${i === hi ? 'hi' : ''} ${o.value === value ? 'on' : ''}`} onMouseEnter={() => setHi(i)} onMouseDown={(e) => { e.preventDefault(); choose(o.value); input.current?.blur(); }}>
+              {/* без поиска — заголовок раздела над первым его пунктом; при поиске раздел подписан рядом */}
+              {!q && o.group && o.group !== list[i - 1]?.group && <span className="search-select-group">{o.group}</span>}
+              <span className={o.value ? '' : 'muted'}>{o.label}</span>
+              {q && <span className="muted small"> · {o.group}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

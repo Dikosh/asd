@@ -140,6 +140,12 @@ input[type='checkbox'] { width: 18px; height: 18px; min-height: 0; accent-color:
 .city-list { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: 5px; list-style: none; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px rgba(15, 27, 51, 0.16); max-height: 260px; overflow: auto; }
 .city-list li { padding: 8px 10px; border-radius: 8px; cursor: pointer; }
 .city-list li.hi { background: var(--blue-l); }
+/* выбор с поиском (тип груза): заголовок раздела внутри списка, стрелка справа, выбранный пункт жирным */
+.search-select input { padding-left: 12px; }
+.search-select-chev { position: absolute; right: 11px; top: 14px; color: var(--muted); pointer-events: none; }
+.city-list li.on > span:not(.search-select-group):not(.small) { font-weight: 700; }
+.search-select-group { display: block; margin: 6px -10px 6px; padding: 6px 10px 0; border-top: 1px solid var(--line); font-size: 11.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); cursor: default; }
+.city-list li:nth-child(2) .search-select-group { border-top: 0; margin-top: 0; padding-top: 0; }
 
 .tabs { display: inline-flex; background: #e6ebf4; border-radius: 12px; padding: 4px; gap: 2px; max-width: 100%; overflow-x: auto; }
 .tabs button { border: 0; background: none; padding: 8px 14px; border-radius: 9px; font-weight: 600; font-size: 14px; color: var(--ink2); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
@@ -408,8 +414,11 @@ div.line:not(.card) { padding: 10px 0; border-top: 1px solid var(--line); }
 .chat-item.on { background: var(--blue-l); }
 .chat-last { font-size: 13px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chat-box { padding: 0; gap: 0; height: calc(100vh - 150px); min-height: 420px; }
-.chat-box > header { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
-.chat-box > header > .grow { min-width: 0; }
+.chat-box > header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+/* узкая колонка чата (1024 px с меню и списком): название не сжимается в столбик букв, кнопки звонка уходят на следующую строку */
+.chat-box > header > .grow { flex: 1 1 180px; min-width: 0; }
+/* длинная подпись цены переносится — поля цены и валюты всё равно стоят на одной линии */
+.price-row { align-items: end; }
 .chat-box > header > .icon-btn { flex: none; }
 @media (max-width: 640px) {
   .chat-box > header { gap: 2px; padding: 10px 8px; }

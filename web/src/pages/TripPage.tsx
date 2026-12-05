@@ -330,7 +330,10 @@ function AssignModal({ trip, onClose, onDone }: { trip: Trip; onClose: () => voi
   const staffL = useLoad(() => api<Employee[]>('/employees').catch(() => []), []);
   const park = parkL.data || [];
   const team = (teamL.data || []).filter((m) => m.companyRole === 'driver').concat((teamL.data || []).filter((m) => m.companyRole !== 'driver'));
-  const people = staffL.data || [];
+  // водитель из команды часто записан и в «Водители и персонал» — второй раз в списке его не показываем
+  const digits = (x?: string) => (x || '').replace(/\D/g, '').slice(-10);
+  const teamPhones = new Set(team.map((m) => digits(m.phone)).filter(Boolean));
+  const people = (staffL.data || []).filter((e) => !teamPhones.has(digits(e.phone)));
   const [vehicle, setVehicle] = useState(''); // id машины из парка или '' — вручную
   const [brand, setBrand] = useState(trip.vehicle.brand || trip.brand || '');
   const [plate, setPlate] = useState(trip.vehicle.plate || '');
@@ -508,7 +511,7 @@ export default function TripPage() {
             </div>
             <div className="muted">
               {t('Рейс №{n}', { n: trip.id })} · {num(trip.distanceKm)} {t('км')}{trip.price != null ? ` · ${money(trip.price, trip.currency)}` : ''}
-              {trip.cargoType ? ` · ${t(CARGO_L[trip.cargoType])}` : ''}{trip.weight ? ` · ${trip.weight} ${t('т')}` : ''}
+              {trip.cargoType ? ` · ${t(CARGO_L[trip.cargoType])}` : ''}{trip.weight ? ` · ${num(trip.weight)} ${t('т')}` : ''}
             </div>
             <Eta trip={trip} />
             <Addresses trip={trip} />
@@ -795,7 +798,7 @@ export function DrivePage() {
             <h1 className="detail-title"><RouteTitle points={trip.points} /></h1>
             <div className="muted">
               {num(trip.distanceKm)} {t('км')}{trip.dateFrom && trip.dateTo ? ` · ${fmtDates(trip.dateFrom, trip.dateTo)}` : ''}
-              {trip.cargoType ? ` · ${t(CARGO_L[trip.cargoType])}` : ''}{trip.weight ? ` · ${trip.weight} ${t('т')}` : ''}
+              {trip.cargoType ? ` · ${t(CARGO_L[trip.cargoType])}` : ''}{trip.weight ? ` · ${num(trip.weight)} ${t('т')}` : ''}
               {trip.loading?.length ? ` · ${trip.loading.map((x) => t(LOADING_L[x])).join(', ')}` : ''}
             </div>
             {trip.description && <p className="desc full">{trip.description}</p>}

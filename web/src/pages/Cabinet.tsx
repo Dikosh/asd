@@ -40,8 +40,8 @@ export default function Cabinet() {
   // водителю-одиночке не показываем то, что нужно только компаниям
   const visible = me!.user.companyRole === 'driver' ? items.filter((i) => ['profile', 'trips', 'team', 'catalog', 'settings'].includes(i.key))
     : me!.user.role === 'driver' ? items.filter((i) => !['employees', 'partners'].includes(i.key))
-    // заказчику парк машин и список водителей не нужны; деньги и тариф — у владельца компании
-    : items.filter((i) => !(me!.user.role === 'customer' && ['vehicles', 'employees'].includes(i.key)) && !(me!.user.companyRole !== 'owner' && i.key === 'balance'));
+    // заказчику и таможенному брокеру парк машин и список водителей не нужны; деньги и тариф — у владельца компании
+    : items.filter((i) => !((me!.user.role === 'customer' || me!.company.kind === 'broker') && ['vehicles', 'employees'].includes(i.key)) && !(me!.user.companyRole !== 'owner' && i.key === 'balance'));
   const current = visible.find((i) => i.key === tab);
   // закрытый для роли раздел по прямой ссылке — объясняем, а не молча показываем профиль
   if (tab && !current)

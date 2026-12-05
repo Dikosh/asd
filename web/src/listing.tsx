@@ -22,7 +22,7 @@ export function RouteTitle({ points }: { points: string[] }) {
   );
 }
 
-export function SpecChips({ l }: { l: Pick<Listing, 'kind' | 'cargoType' | 'bodyType' | 'weight' | 'volume' | 'loading' | 'brand'> & Partial<Pick<Listing, 'adrClass' | 'flags' | 'vehicleKind' | 'licenses'>> }) {
+export function SpecChips({ l, hideCustoms }: { l: Pick<Listing, 'kind' | 'cargoType' | 'bodyType' | 'weight' | 'volume' | 'loading' | 'brand'> & Partial<Pick<Listing, 'adrClass' | 'flags' | 'vehicleKind' | 'licenses'>>; hideCustoms?: boolean }) {
   return (
     <div className="chips">
       {l.kind === 'relocation' && l.vehicleKind && <span className="chip strong">{t(RELOC_VEHICLE_L[l.vehicleKind])}</span>}
@@ -33,7 +33,8 @@ export function SpecChips({ l }: { l: Pick<Listing, 'kind' | 'cargoType' | 'body
       {l.weight != null && <span className="chip">{num(l.weight)} {t('т')}</span>}
       {l.volume != null && <span className="chip">{num(l.volume)} {t('м³')}</span>}
       {l.adrClass != null && <span className="chip adr"><TriangleAlert size={12} /> ADR {l.adrClass}</span>}
-      {l.flags?.map((x) => <span className="chip docflag" key={x}>{t(FLAG_L[x])}</span>)}
+      {/* «Нужен таможенный брокер» брокеру уже показан меткой вверху карточки — второй раз не повторяем */}
+      {l.flags?.filter((x) => !(hideCustoms && x === 'customs')).map((x) => <span className="chip docflag" key={x}>{t(FLAG_L[x])}</span>)}
       {l.loading.map((x) => (
         <span className="chip light" key={x}>{t(LOADING_L[x])}</span>
       ))}
@@ -343,7 +344,7 @@ export function ListingCard({ l, onChange, footer }: { l: Listing; onChange: () 
         </div>
         <RateBlock l={l} />
       </div>
-      <SpecChips l={l} />
+      <SpecChips l={l} hideCustoms={customs && broker} />
       {l.payTerms.length > 0 && <div className="muted small">{l.payTerms.map((p) => t(PAY_L[p])).join(' · ')}</div>}
       {l.description && <p className="desc">{l.description}</p>}
       {l.mark.note && <p className="note"><StickyNote size={14} /> {l.mark.note}</p>}

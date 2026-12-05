@@ -29,7 +29,7 @@ import TripForm from './pages/TripForm';
 /** Платформа требует отзыв после завершения рейса: три дня можно отложить, потом без отзыва работа блокируется. */
 const REVIEW_GRACE_MS = 72 * 3600_000;
 function ReviewGate() {
-  const { me, reloadMe, act } = useApp();
+  const { me, reloadMe, act, routeName } = useApp();
   const [rating, setRating] = useState(0);
   const [text, setText] = useState('');
   const [later, setLater] = useState<number[]>([]);
@@ -40,6 +40,8 @@ function ReviewGate() {
   const canDefer = Date.now() - Date.parse(p.finishedAt) < REVIEW_GRACE_MS;
   return (
     <Modal title={t('Как прошёл рейс?')} onClose={canDefer ? () => setLater((x) => [...x, p.tripId]) : undefined}>
+      {/* о каком рейсе речь — окно может появиться поверх другого, ещё идущего рейса */}
+      <p className="muted small">{t('Рейс №{n}', { n: p.tripId })}{p.points?.length ? ` · ${routeName(p.points)}` : ''}</p>
       <p><b>{t('Оцените компанию «{name}»', { name: p.companyName })}</b></p>
       <StarPick value={rating} onChange={setRating} />
       <textarea rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder={t('Комментарий — по желанию')} maxLength={1000} />

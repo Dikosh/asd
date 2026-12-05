@@ -3,7 +3,7 @@ import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Archive, ArrowLeft, ArrowRight, Check, ChevronDown, Copy, Package, Pencil, Plus, RotateCcw, Trash2, Truck, Undo2, Users, Zap } from 'lucide-react';
 import { api, BODY_L, CARGO_L, cargoGroups, CUR, FLAG_L, fmtDates, fmtWhen, Listing, LOADING_L, money, num, opts, PAY_L, t, todayStr, Trip, useApp, useLoad } from '../core';
-import { Chips, CitySelect, Empty, Field, Loading, Select, Tabs } from '../ui';
+import { Chips, CitySelect, Empty, Field, Loading, SearchSelect, Select, Tabs } from '../ui';
 import { ListingCard } from '../listing';
 
 type Kind = 'cargo' | 'truck';
@@ -570,7 +570,7 @@ export function ListingForm() {
             )}
             {kind === 'cargo' && (
               <F label={t('Тип груза')} opt>
-                <Select value={f.cargoType || ''} onChange={(v) => set({ cargoType: v || null })} placeholder={t('Не выбран')} groups={cargoGroups(meta.cargo)} />
+                <SearchSelect value={f.cargoType || ''} onChange={(v) => set({ cargoType: v || null })} placeholder={t('Не выбран')} groups={cargoGroups(meta.cargo)} />
               </F>
             )}
             <F label={kind === 'cargo' ? t('Нужный тип кузова') : t('Тип кузова')} req={kind === 'truck'} opt={kind === 'cargo'} error={shown('bodyType')} errId="lf-bodyType-err">
@@ -677,7 +677,7 @@ export function ListingForm() {
               <span>{num(km)} {t('км')} · {fmtDates(f.dateFrom, f.dateTo)}{kind === 'cargo' && Number(f.trucks) > 1 ? ` · ${t('Нужно машин: {n}', { n: f.trucks })}` : ''}</span>
               {kind === 'cargo' && (f.loadAddress || f.unloadAddress) && <span>{[f.loadAddress, f.unloadAddress].filter(Boolean).join(' → ')}{f.loadTime ? ` · ${f.loadTime}` : ''}</span>}
               <span>
-                {[kind === 'truck' ? f.brand : f.cargoType && t(CARGO_L[f.cargoType]), f.bodyType && t(BODY_L[f.bodyType]), f.weight && `${f.weight} ${t('т')}`, f.volume && `${f.volume} ${t('м³')}`,
+                {[kind === 'truck' ? f.brand : f.cargoType && t(CARGO_L[f.cargoType]), f.bodyType && t(BODY_L[f.bodyType]), f.weight && `${Number.isFinite(+f.weight.replace(',', '.')) ? num(+f.weight.replace(',', '.')) : f.weight} ${t('т')}`, f.volume && `${f.volume} ${t('м³')}`,
                   ...f.loading.map((x) => t(LOADING_L[x])), f.adrClass && `ADR ${f.adrClass}`, ...f.flags.map((x) => t(FLAG_L[x] || x))].filter(Boolean).join(' · ')}
               </span>
               <span>{money(f.withRate ? Number(f.rate.replace(/\s+/g, '')) : null, f.currency)}{f.payTerms.length ? ` · ${f.payTerms.map((p) => t(PAY_L[p])).join(', ')}` : ''}</span>

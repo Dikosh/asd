@@ -27,7 +27,7 @@ export interface Me {
   user: { id: number; name: string; phone: string; email: string; role: string; isAdmin: boolean; companyRole: string; settings: Record<string, any> };
   company: Company & { bin: string | null; binValid: boolean; about: string; cityId: string | null; balance: number; planUntil: string | null; verifyNote: string; banned?: boolean; banReason?: string };
   counters: { notifications: number; unread: number; responses: number; trips: number };
-  pendingReviews: { tripId: number; companyName: string; finishedAt: string }[];
+  pendingReviews: { tripId: number; companyName: string; finishedAt: string; points?: string[] }[];
 }
 /** Вид объявления: груз, транспорт или заявка на перегон машины своим ходом. */
 export type Kind = 'cargo' | 'truck' | 'relocation';
@@ -266,6 +266,13 @@ const LOADERS: Record<Exclude<Lang, 'ru'>, () => Promise<Record<string, string>>
 /** Загрузить словарь языка (русский — исходный, ему словарь не нужен). До загрузки `t` отдаёт русский текст. */
 export async function loadLang(l: Lang) {
   if (l !== 'ru' && !DICT[l]) DICT[l] = await LOADERS[l]();
+  applyTitle();
+}
+/** Название вкладки на языке интерфейса. Заголовок карточки объявления (его подставляет сервер) не трогаем. */
+const TITLE = 'Ovi — грузы и транспорт';
+function applyTitle() {
+  const known = [TITLE, ...Object.values(DICT).map((d) => d?.[TITLE])];
+  if (known.includes(document.title)) document.title = t('Ovi — грузы и транспорт');
 }
 export function storeLang(l: Lang) {
   lang = l;
@@ -275,6 +282,7 @@ export function storeLang(l: Lang) {
     /* хранилище недоступно — язык действует до перезагрузки */
   }
   document.documentElement.lang = l === 'kz' ? 'kk' : l === 'zh' ? 'zh-CN' : l;
+  applyTitle();
 }
 /** Перевод: ключ — русская строка; для казахского берётся словарь, иначе остаётся русский текст. */
 export function t(s: string, vars?: Record<string, string | number>): string {
@@ -306,16 +314,17 @@ export const CARGO_L: Record<string, string> = {
   consumer: 'Товары народного потребления', appliances: 'Бытовая техника и электроника', furniture: 'Мебель', textile: 'Одежда, обувь, текстиль', household: 'Бытовая химия и косметика', medicine: 'Медикаменты', paper: 'Бумага и картон', packaging: 'Тара и упаковка', plastic: 'Пластик и полимеры', chemicals: 'Химия (неопасная)',
   equipment: 'Оборудование', machinery: 'Спецтехника и сельхозтехника', cars: 'Автомобили', parts: 'Запчасти и шины', cable: 'Кабель и электротехника',
   groupage: 'Сборный груз', container: 'Контейнер', oversize: 'Негабарит', adr: 'Опасный груз (ADR)', fuel: 'ГСМ и наливные', moving: 'Переезд и личные вещи', other: 'Другое',
+  meat: 'Мясо и птица', fish: 'Рыба и морепродукты', dairy: 'Молочная продукция', eggs: 'Яйца', confectionery: 'Кондитерские изделия', canned: 'Консервы', salt: 'Соль', vegoil: 'Растительное масло', seeds: 'Семена', oilseeds: 'Масличные культуры', plants: 'Цветы и растения', precast: 'Ж/б изделия и плиты', drywall: 'Гипсокартон', insulation: 'Утеплитель и минвата', roofing: 'Кровля и профнастил', tiles: 'Плитка и сантехника', windows: 'Окна и двери', boards: 'ДСП, МДФ, фанера', pallets: 'Поддоны', nonferrous: 'Цветной металл', rebar: 'Арматура', wastepaper: 'Макулатура', recycling: 'Отходы и вторсырьё', toys: 'Игрушки', sport: 'Спорттовары', books: 'Книги и печатная продукция', dishes: 'Посуда', marketplace: 'Товары для маркетплейсов', trucks: 'Грузовики и прицепы', motorcycles: 'Мототехника', boats: 'Лодки и катера', solar: 'Солнечные панели', palletized: 'Груз на паллетах', bigbag: 'Груз в биг-бэгах', valuables: 'Ценный груз', humanitarian: 'Гуманитарный груз', parcels: 'Посылки и почта',
 };
 /** Группы типов груза для выбора в форме и фильтре: длинный список читается по разделам. */
 export const CARGO_GROUPS: [string, string[]][] = [
-  ['Продукты', ['food', 'frozen', 'chilled', 'fruit', 'drinks', 'alcohol', 'sugar']],
-  ['Сельское хозяйство', ['agro', 'feed', 'fertilizer', 'hay', 'cotton', 'livestock']],
-  ['Стройматериалы и лес', ['building', 'cement', 'brick', 'bulk', 'timber', 'glass']],
-  ['Металл и сырьё', ['metal', 'rolled', 'pipes', 'scrap', 'coal', 'ore']],
-  ['Товары', ['consumer', 'appliances', 'furniture', 'textile', 'household', 'medicine', 'paper', 'packaging', 'plastic', 'chemicals']],
-  ['Техника', ['equipment', 'machinery', 'cars', 'parts', 'cable']],
-  ['Особые грузы', ['groupage', 'container', 'oversize', 'adr', 'fuel', 'moving', 'other']],
+  ['Продукты', ['food', 'frozen', 'chilled', 'fruit', 'drinks', 'alcohol', 'sugar', 'meat', 'fish', 'dairy', 'eggs', 'confectionery', 'canned', 'salt', 'vegoil']],
+  ['Сельское хозяйство', ['agro', 'feed', 'fertilizer', 'hay', 'cotton', 'livestock', 'seeds', 'oilseeds', 'plants']],
+  ['Стройматериалы и лес', ['building', 'cement', 'brick', 'bulk', 'timber', 'glass', 'precast', 'drywall', 'insulation', 'roofing', 'tiles', 'windows', 'boards', 'pallets']],
+  ['Металл и сырьё', ['metal', 'rolled', 'pipes', 'scrap', 'coal', 'ore', 'nonferrous', 'rebar', 'wastepaper', 'recycling']],
+  ['Товары', ['consumer', 'appliances', 'furniture', 'textile', 'household', 'medicine', 'paper', 'packaging', 'plastic', 'chemicals', 'toys', 'sport', 'books', 'dishes', 'marketplace']],
+  ['Техника', ['equipment', 'machinery', 'cars', 'parts', 'cable', 'trucks', 'motorcycles', 'boats', 'solar']],
+  ['Особые грузы', ['groupage', 'container', 'oversize', 'adr', 'fuel', 'moving', 'palletized', 'bigbag', 'valuables', 'humanitarian', 'parcels', 'other']],
 ];
 export const LOADING_L: Record<string, string> = { top: 'Верхняя', rear: 'Задняя', full: 'С полной растентовкой', side: 'Боковая' };
 export const PAY_L: Record<string, string> = { prepay: 'С предоплатой', cash: 'Наличными', card: 'На карту', cashless_vat: 'Безнал с НДС', cashless_novat: 'Безнал без НДС' };
@@ -378,10 +387,12 @@ export async function prepareUpload(f: File): Promise<{ filename: string; mime: 
 export const opts = (keys: string[], labels: Record<string, string>) => keys.map((k) => ({ value: k, label: t(labels[k] || k) }));
 /** Типы груза по группам; тип, которого нет в группах (новый с сервера), — в конце «Другое». */
 export const cargoGroups = (keys: string[]) => {
-  const grouped = CARGO_GROUPS.map(([label, ids]) => ({ label: t(label), options: opts(ids.filter((k) => keys.includes(k)), CARGO_L) }));
+  // ищется и по русскому названию: на казахском или английском интерфейсе «мука» тоже находит свой пункт
+  const o = (ks: string[]) => opts(ks, CARGO_L).map((x) => ({ ...x, search: CARGO_L[x.value] || x.value }));
+  const grouped = CARGO_GROUPS.map(([label, ids]) => ({ label: t(label), options: o(ids.filter((k) => keys.includes(k))) }));
   const known = new Set(CARGO_GROUPS.flatMap(([, ids]) => ids));
   const rest = keys.filter((k) => !known.has(k));
-  if (rest.length) grouped[grouped.length - 1].options.push(...opts(rest, CARGO_L));
+  if (rest.length) grouped[grouped.length - 1].options.push(...o(rest));
   return grouped.filter((x) => x.options.length);
 };
 

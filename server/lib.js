@@ -26,7 +26,7 @@ export const FLAGS = ['tir', 'cmr', 'ekmt', 't1', 'customs'];
 // Тариф Pro оплачивается с баланса компании на 30 дней.
 export const PLAN = { price: 9900, days: 30, free: { seats: 2, alerts: 3 }, pro: { seats: 10, alerts: 50 } };
 // типы груза — по группам, как в форме (web/src/core.tsx CARGO_GROUPS); новые — только в конец группы, старые не убирать: они есть в объявлениях
-export const CARGO = ['food', 'frozen', 'chilled', 'fruit', 'drinks', 'alcohol', 'sugar', 'agro', 'feed', 'fertilizer', 'hay', 'cotton', 'livestock', 'building', 'cement', 'brick', 'bulk', 'timber', 'glass', 'metal', 'rolled', 'pipes', 'scrap', 'coal', 'ore', 'consumer', 'appliances', 'furniture', 'textile', 'household', 'medicine', 'paper', 'packaging', 'plastic', 'chemicals', 'equipment', 'machinery', 'cars', 'parts', 'cable', 'groupage', 'container', 'oversize', 'adr', 'fuel', 'moving', 'other'];
+export const CARGO = ['food', 'frozen', 'chilled', 'fruit', 'drinks', 'alcohol', 'sugar', 'meat', 'fish', 'dairy', 'eggs', 'confectionery', 'canned', 'salt', 'vegoil', 'agro', 'feed', 'fertilizer', 'hay', 'cotton', 'livestock', 'seeds', 'oilseeds', 'plants', 'building', 'cement', 'brick', 'bulk', 'timber', 'glass', 'precast', 'drywall', 'insulation', 'roofing', 'tiles', 'windows', 'boards', 'pallets', 'metal', 'rolled', 'pipes', 'scrap', 'coal', 'ore', 'nonferrous', 'rebar', 'wastepaper', 'recycling', 'consumer', 'appliances', 'furniture', 'textile', 'household', 'medicine', 'paper', 'packaging', 'plastic', 'chemicals', 'toys', 'sport', 'books', 'dishes', 'marketplace', 'equipment', 'machinery', 'cars', 'parts', 'cable', 'trucks', 'motorcycles', 'boats', 'solar', 'groupage', 'container', 'oversize', 'adr', 'fuel', 'moving', 'palletized', 'bigbag', 'valuables', 'humanitarian', 'parcels', 'other'];
 export const LOADING = ['top', 'rear', 'full', 'side'];
 export const KINDS = ['cargo', 'truck', 'relocation'];
 // Платный каталог услуг: исполнитель платит за показ своей карточки, заказчики звонят ему напрямую
@@ -598,12 +598,13 @@ export function listingOut(r, viewer, opts = {}) {
 export const REVIEW_GRACE_HOURS = 72;
 export function pendingReviews(user) {
   return q(
-    `SELECT t.id AS tripId, c.name AS companyName, t.finished_at AS finishedAt FROM trips t
+    `SELECT t.id AS tripId, c.name AS companyName, t.finished_at AS finishedAt, l.points FROM trips t
      JOIN companies c ON c.id = CASE WHEN t.customer_company = :c THEN t.carrier_company ELSE t.customer_company END
+     LEFT JOIN listings l ON l.id = t.listing_id
      WHERE t.status = 'completed' AND (t.customer_company = :c OR t.carrier_company = :c)
        AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.trip_id = t.id AND r.author_company = :c)`,
     { c: user.company_id },
-  );
+  ).map((r) => ({ ...r, points: j(r.points, []) })); // маршрут — чтобы в окне отзыва было видно, о каком рейсе речь
 }
 export function requireNoPendingReviews(user) {
   if (user.company_role === 'driver') return;

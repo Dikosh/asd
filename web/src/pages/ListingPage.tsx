@@ -388,7 +388,7 @@ export default function ListingPage() {
                       <span><b>{t('Возьмём и растаможку')}</b><span className="field-hint">{t('Цена — за перевозку и таможенное оформление вместе. Отдельный брокер заказчику не понадобится.')}</span></span>
                     </label>
                   )}
-                  <div className="grid2">
+                  <div className="grid2 price-row">
                     <Field label={broker ? t('Стоимость ваших услуг (необязательно)') : free > 1 && trucks > 1 ? t('Цена за одну машину (необязательно)') : turnkey && customs && offersTruck && !l.customsChosen && !(free > 1 && trucks > 1) ? t('Цена за перевозку и растаможку (необязательно)') : t('Ваша цена (необязательно)')}>
                       <input inputMode="numeric" value={price} maxLength={10} onChange={(e) => setPrice(e.target.value.replace(/[^\d\s.,-]/g, ''))} aria-invalid={!priceOk} />
                       {!priceOk && <span className="field-error">{t('Сумма — целое число без копеек, например 350000')}</span>}
