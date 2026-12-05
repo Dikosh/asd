@@ -220,6 +220,7 @@ function Responses() {
       </div>
       {!!r.turnkey && <div className="chips"><span className="chip strong"><FileCheck2 size={12} /> {t('Перевозка + растаможка')}</span></div>}
       <p>{r.message}</p>
+      {r.vehicleBrand && <p className="muted small"><Truck size={13} /> {[r.vehicleBrand, r.vehiclePlate].filter(Boolean).join(', ')}</p>}
       <div className="row between wrap">
         <span className="muted small">
           {tab === 'incoming' ? <><Link to={`/company/${r.companyId}`}>{r.companyName}</Link> · {t(ROLE_L[r.companyKind])}{r.companyVerified === 'verified' ? ` · ${t('Проверена')}` : ''}{r.companyRating != null ? ` · ★ ${r.companyRating.toFixed(1)}` : ''}</> : <Link to={`/company/${r.ownerCompanyId}`}>{r.ownerCompany}</Link>}

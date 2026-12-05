@@ -2328,4 +2328,10 @@ export const EN: Record<string, string> = {
   "Удалить сотрудника {name}": "Delete employee {name}",
   "Удалить поиск «{name}»": "Delete search «{name}»",
   "Удалить карточку заказчика": "Delete shipper card",
+  "Подтвердить, что груз получен? Рейс завершится, отменить это нельзя.": "Confirm that the cargo has been received? The trip will be completed; this cannot be undone.",
+  "Позиция уходит с другого телефона": "Location is being sent from another phone",
+  "Позиция не приходит — включите здесь, если этот телефон едет в машине": "No location is coming in — turn it on here if this phone is in the truck",
+  "Ставка {r} ₸ — это {p} ₸ за километр, намного ниже обычной для такого рейса (от {low} ₸). Проверьте сумму: возможно, пропущен ноль.": "The rate of {r} ₸ is {p} ₸ per km, far below the usual for such a trip (from {low} ₸). Check the amount: a zero may be missing.",
+  "Ставка {r} ₸ — это всего {p} ₸ за километр. Проверьте сумму: возможно, пропущен ноль.": "The rate of {r} ₸ is only {p} ₸ per km. Check the amount: a zero may be missing.",
+  "Ставка {r} ₸ за {km} км — это меньше 1 ₸ за километр. Проверьте сумму: возможно, пропущены нули.": "The rate of {r} ₸ for {km} km is less than 1 ₸ per km. Check the amount: some zeros may be missing.",
 };

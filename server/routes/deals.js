@@ -554,8 +554,10 @@ export default function dealRoutes(app) {
            (SELECT rating FROM company_stats cs WHERE cs.id = r.company_id) AS companyRating,
            (SELECT id FROM chats ch WHERE ch.listing_id = r.listing_id AND ch.peer_company = r.company_id) AS chatId,
            (SELECT id FROM trips t WHERE t.response_id = r.id ORDER BY t.id LIMIT 1) AS tripId,
-           (SELECT id FROM broker_jobs bj WHERE bj.response_id = r.id) AS brokerJobId
+           (SELECT id FROM broker_jobs bj WHERE bj.response_id = r.id) AS brokerJobId,
+           v.brand AS vehicleBrand, v.plate AS vehiclePlate
          FROM responses r JOIN listings l ON l.id = r.listing_id JOIN users u ON u.id = r.user_id
+         LEFT JOIN vehicles v ON v.id = r.vehicle_id AND v.company_id = r.company_id
          JOIN companies c ON c.id = r.company_id JOIN companies lc ON lc.id = l.company_id
          WHERE ${where} ORDER BY r.id DESC LIMIT 200`,
         p,
@@ -658,6 +660,9 @@ export default function dealRoutes(app) {
       // подтвердить рейс — машину и водителя — должен перевозчик
       const carrierCompany = r.kind === 'truck' ? r.owner_company : r.company_id;
       notify(staffOf(r.company_id), { kind: 'trip', title: 'Отклик принят — рейс создан: {route}', vars: routeOf(r.listing_id), link: `/trip/${tripId}` });
+      // отметка в переписке: видно, с какого сообщения началась сделка (о ней уже ушло уведомление — без push)
+      const chat = q1('SELECT id FROM chats WHERE listing_id = ? AND peer_company = ?', r.listing_id, r.company_id);
+      if (chat) postMessage(chat.id, req.user, r.tripsMade > 1 ? `Отклик принят — создано рейсов: ${r.tripsMade}` : `Отклик принят — создан рейс №${tripId}`, null, { silent: true });
       const autoConfirmed = r.kind === 'relocation' && q1('SELECT confirmed_at FROM trips WHERE id = ?', tripId)?.confirmed_at;
       // несколько машин — несколько рейсов: ссылка ведёт в список, где видны все, а не только первый
       if (carrierCompany === r.company_id && !autoConfirmed) notify(staffOf(carrierCompany), r.tripsMade > 1

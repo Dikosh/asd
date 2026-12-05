@@ -419,6 +419,29 @@ export function ListingForm() {
     go(0);
   };
 
+  // ставка намного ниже обычной для такого рейса (часто — пропущен ноль): переспросить, прежде чем размещать
+  const rateLooksOk = async (body: { rate: number | null; currency: string; points: string[]; bodyType: unknown; weight: unknown }) => {
+    if (body.rate == null || body.currency !== 'KZT' || body.points.length < 2) return true;
+    let r: any;
+    try {
+      r = await api(`/tools/route?${new URLSearchParams({ points: body.points.join(','), kind, body: String(body.bodyType || ''), weight: body.weight == null ? '' : String(body.weight) })}`);
+    } catch {
+      return true; // нет связи или предел запросов — размещению не мешаем
+    }
+    const km = Number(r?.km) || 0;
+    if (km <= 0) return true;
+    const low = Number(r?.cost?.low) || 0;
+    if (low > 0 ? body.rate >= low / 2 : body.rate / km >= 50) return true;
+    const perKm = Math.round(body.rate / km);
+    const vars = { r: num(body.rate), p: num(perKm), low: num(Math.round(low)), km: num(Math.round(km)) };
+    // меньше 1 ₸ за километр: «это 0 ₸ за километр» звучало бы как ошибка самого сайта
+    return confirm(perKm < 1
+      ? t('Ставка {r} ₸ за {km} км — это меньше 1 ₸ за километр. Проверьте сумму: возможно, пропущены нули.', vars)
+      : low > 0
+      ? t('Ставка {r} ₸ — это {p} ₸ за километр, намного ниже обычной для такого рейса (от {low} ₸). Проверьте сумму: возможно, пропущен ноль.', vars)
+      : t('Ставка {r} ₸ — это всего {p} ₸ за километр. Проверьте сумму: возможно, пропущен ноль.', vars));
+  };
+
   const save = async () => {
     if (busy) return;
     setBusy(true);
@@ -431,6 +454,10 @@ export function ListingForm() {
       loadAddress: kind === 'cargo' ? f.loadAddress.trim() : '', unloadAddress: kind === 'cargo' ? f.unloadAddress.trim() : '', loadTime: kind === 'cargo' ? f.loadTime.trim() : '',
       ...(tripId ? { parentTripId: tripId, trucks: 1 } : {}),
     };
+    if (!(await rateLooksOk(body))) {
+      setBusy(false);
+      return;
+    }
     try {
       await (editId ? api(`/listings/${editId}`, 'PUT', body) : api('/listings', 'POST', body));
     } catch (e: any) {
@@ -653,7 +680,7 @@ export function ListingForm() {
                   req
                   error={shown('rate')}
                   errId="lf-rate-err"
-                  hint={km > 0 && !errs.rate && f.currency === 'KZT' ? `≈ ${num(Math.round(Number(f.rate.replace(/\s+/g, '')) / km))} ₸/${t('км')}` : t('Целое число, без копеек')}
+                  hint={km > 0 && !errs.rate && f.currency === 'KZT' ? `${Number(f.rate.replace(/\s+/g, '')) / km < 0.5 ? '< 1' : `≈ ${num(Math.round(Number(f.rate.replace(/\s+/g, '')) / km))}`} ₸/${t('км')}` : t('Целое число, без копеек')}
                 >
                   <input inputMode="numeric" value={f.rate} onChange={(e) => set({ rate: e.target.value.replace(/[^\d\s.,-]/g, '') })} placeholder="350000" maxLength={14} aria-required="true" {...inv('rate')} />
                 </F>

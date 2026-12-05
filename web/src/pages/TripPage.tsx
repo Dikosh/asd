@@ -113,7 +113,8 @@ type GeoPoint = { lat: number; lon: number; speed: number | null };
 function useGeoSender(active: boolean, send: (body: GeoPoint) => Promise<unknown>, sendMany?: (points: (GeoPoint & { at: string })[]) => Promise<unknown>) {
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const [jump, setJump] = useState(false);
+  // когда сервер отклонил точку как скачок (0 — не было); принятая позиция новее снимает предупреждение
+  const [jump, setJump] = useState(0);
   const sendRef = useRef(send);
   sendRef.current = send;
   const manyRef = useRef(sendMany);
@@ -137,7 +138,7 @@ function useGeoSender(active: boolean, send: (body: GeoPoint) => Promise<unknown
       busy = true;
       // одна точка уходит с временем сервера; несколько (копились без связи) — пачкой со своим временем
       const one = batch.length === 1 || !manyRef.current;
-      (one ? sendRef.current(batch[batch.length - 1]).then((r: any) => setJump(r?.reason === 'jump')) : manyRef.current!(batch))
+      (one ? sendRef.current(batch[batch.length - 1]).then((r: any) => setJump((was) => (r?.reason === 'jump' ? was || Date.now() : 0))) : manyRef.current!(batch))
         .then(() => true, (e: any) => {
           // не достучались — точки возвращаются в начало очереди; сервер отказал (рейс закрыт, GPS выключен) — копить нечего
           if (manyRef.current && (e?.code === 'offline' || e?.status >= 500)) queue.current = [...batch, ...queue.current].slice(-300);
@@ -583,9 +584,11 @@ export default function TripPage() {
                 <input type="checkbox" checked={trip.shareGps && onDevice} onChange={(e) => toggleGps(e.target.checked)} />
                 <span>{t('Делиться GPS с этого устройства')}</span>
               </label>
-              <div className={`small ${trip.shareGps ? 'ok-text' : 'muted'}`}>
-                {trip.shareGps ? (onDevice ? t('Позиция уходит с этого телефона') : t('Позиция уходит с другого телефона или у водителя по ссылке')) : t('Передача GPS по рейсу выключена')}
-              </div>
+              {/* «уходит с другого телефона» — только когда позиция действительно приходит; иначе прямо просим включить */}
+              {!trip.shareGps ? <div className="small muted">{t('Передача GPS по рейсу выключена')}</div>
+                : onDevice ? <div className="small ok-text">{t('Позиция уходит с этого телефона')}</div>
+                : trip.position && !trip.signalLost ? <div className="small ok-text">{isDriver ? t('Позиция уходит с другого телефона') : t('Позиция уходит с другого телефона или у водителя по ссылке')}</div>
+                : <div className="small lost">{t('Позиция не приходит — включите здесь, если этот телефон едет в машине')}</div>}
               {trip.noGps === 'agreed' && <div className="info-line">{t('Рейс без GPS — по согласию с заказчиком. Этапы отмечаются без проверки по карте, GPS можно включить по желанию.')}</div>}
               {trip.noGps === 'asked' && <div className="info-line">{t('Ждём ответа заказчика на рейс без GPS. Пока ответа нет, для выезда нужен GPS.')}</div>}
               <div className="gps-how">
@@ -651,7 +654,7 @@ export default function TripPage() {
               {trip.stage === 'delivered' ? (
                 <>
                   <p>{t('Перевозчик отметил доставку. Проверьте груз и подтвердите завершение.')}</p>
-                  <button className="btn primary block" onClick={() => post('complete', undefined, t('Рейс завершён'))}><Check size={16} /> {t('Подтвердить доставку')}</button>
+                  <button className="btn primary block" onClick={() => confirm(t('Подтвердить, что груз получен? Рейс завершится, отменить это нельзя.')) && post('complete', undefined, t('Рейс завершён'))}><Check size={16} /> {t('Подтвердить доставку')}</button>
                   {trip.autoCompleteAt && <p className="muted small">{t('Без вашего ответа рейс завершится сам {d}.', { d: fmtWhen(trip.autoCompleteAt) })}</p>}
                 </>
               ) : (
@@ -848,7 +851,7 @@ export function DrivePage() {
                     </div>
                   </div>
                   {geoError && <GpsHelp error={geoError} retry={geo.retry} />}
-                  {!geoError && geo.jump && <div className="form-error">{t('Новая точка не принята: она слишком далеко от предыдущей. Так бывает при сбое GPS — позиция обновится сама через несколько минут.')}</div>}
+                  {!geoError && geo.jump > 0 && !(trip.position && Date.parse(trip.position.at) > geo.jump) && <div className="form-error">{t('Новая точка не принята: она слишком далеко от предыдущей. Так бывает при сбое GPS — позиция обновится сама через несколько минут.')}</div>}
                   <p className="muted small">{t('Не закрывайте эту страницу до конца рейса: пока она открыта, экран не погаснет и позиция будет уходить заказчику.')}</p>
                   {next ? (
                     <>

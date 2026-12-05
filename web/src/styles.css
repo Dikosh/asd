@@ -555,6 +555,7 @@ div.line:not(.card) { padding: 10px 0; border-top: 1px solid var(--line); }
 .gps-state.ok { background: var(--green-l); color: #0d6b36; }
 .gps-state.bad { background: var(--red-l); color: #a61d20; }
 .eta .lost { color: #a61d20; font-weight: 600; display: inline-flex; align-items: center; gap: 5px; }
+.t-ctl .lost { color: #a61d20; }
 .drive { max-width: 560px; }
 .card > .status { align-self: flex-start; }
 .msg-author { display: block; font-size: 12px; color: var(--blue-d); }
