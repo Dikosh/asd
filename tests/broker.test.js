@@ -60,6 +60,12 @@ test('брокер: уведомление о грузе, выбор, тамож
   const { id } = await customer.post('/api/listings', cargo({ flags: ['customs'] }));
   assert.ok((await titles(broker)).includes('Нужен таможенный брокер: {route}'));
 
+  // внутренний маршрут: отметка «Нужен таможенный брокер» молча снимается, брокерам не рассылается
+  const before = (await titles(broker)).length;
+  const { id: inner } = await customer.post('/api/listings', cargo({ flags: ['customs', 'cmr'], points: ['almaty', 'karaganda'] }));
+  assert.deepEqual((await customer.get(`/api/listings/${inner}`)).flags, ['cmr']);
+  assert.equal((await titles(broker)).length, before);
+
   // отклик брокера заказчик видит как отклик брокера, со ссылкой на «Отклики»
   await broker.post(`/api/listings/${id}/responses`, { message: 'Оформлю экспорт за день', price: 80000, currency: 'KZT' });
   await broker2.post(`/api/listings/${id}/responses`, { message: 'Сделаю декларацию', currency: 'KZT' });

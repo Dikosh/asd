@@ -23,6 +23,8 @@ export const BODY = [
   'crane', 'tow', 'concrete', 'pickup', 'minibus', 'bus', 'tractor',
 ];
 export const FLAGS = ['tir', 'cmr', 'ekmt', 't1', 'customs'];
+/** «Нужен таможенный брокер» имеет смысл только у международного груза: у внутреннего маршрута отметка не показывается и не сохраняется. */
+export const customsOnlyIntl = (flags, international) => (international ? flags : flags.filter((f) => f !== 'customs'));
 // Тариф Pro оплачивается с баланса компании на 30 дней.
 export const PLAN = { price: 9900, days: 30, free: { seats: 2, alerts: 3 }, pro: { seats: 10, alerts: 50 } };
 // типы груза — по группам, как в форме (web/src/core.tsx CARGO_GROUPS); новые — только в конец группы, старые не убирать: они есть в объявлениях
@@ -534,12 +536,13 @@ function activePool() {
       ver, at: Date.now(),
       rows: rows.filter((r) => r.booked < r.trucks).map((r) => {
         const points = j(r.points, []);
+        const international = new Set(points.map((id) => cityById.get(id)?.country)).size > 1;
         return {
           id: r.id, kind: r.kind, points, bodyType: r.body_type, cargoType: r.cargo_type, weight: r.weight, volume: r.volume, loading: j(r.loading, []),
-          dateFrom: r.date_from, dateTo: r.date_to, payTerms: j(r.pay_terms, []), adrClass: r.adr_class, flags: j(r.flags, []), rate: r.rate, currency: r.currency,
+          dateFrom: r.date_from, dateTo: r.date_to, payTerms: j(r.pay_terms, []), adrClass: r.adr_class, flags: customsOnlyIntl(j(r.flags, []), international), rate: r.rate, currency: r.currency,
           distanceKm: r.distance_km, createdAt: r.created_at, boostedUntil: r.boosted_until, companyId: r.company_id,
           vehicleKind: r.vehicle_kind, licenses: j(r.licenses, []), review: !!r.review, sample: !!r.sample, hideFrom: r.hide_from,
-          international: new Set(points.map((id) => cityById.get(id)?.country)).size > 1,
+          international,
         };
       }),
     };
@@ -600,7 +603,7 @@ export function listingOut(r, viewer, opts = {}) {
     dateTo: r.date_to,
     payTerms: j(r.pay_terms, []),
     adrClass: r.adr_class,
-    flags: j(r.flags, []),
+    flags: customsOnlyIntl(j(r.flags, []), countries.size > 1),
     views: r.views,
     partner: !!r.is_partner,
     blocked: !!r.is_blocked,

@@ -72,7 +72,7 @@ function Requests({ profile }: { profile: Profile | null }) {
       {loading && !data ? <Loading /> : (
         <div className="list">
           <b>{t('Найдено заявок: {n}', { n: data?.total ?? 0 })}</b>
-          {data?.items.map((l) => <ListingCard key={l.id} l={l} onChange={reload} />)}
+          {data?.items.map((l) => <ListingCard key={l.id} l={l} onChange={reload} hideKind />)}
           {data && data.total === 0 && (
             <div className="card">
               <Empty icon={<CarFront size={26} />} title={t('Заявок пока нет')}

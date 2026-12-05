@@ -3,7 +3,7 @@
 // а после возврата из объявления поиск остаётся тем же и на том же месте.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeftRight, ArrowUpDown, BadgeCheck, Bell, BellOff, BellRing, ChevronDown, FileCheck2, HelpCircle, History, List, Map as MapIcon, PanelLeftClose, Plus, Save, Search, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowLeftRight, ArrowUpDown, BadgeCheck, Bell, BellOff, BellRing, Check, ChevronDown, FileCheck2, HelpCircle, History, List, Map as MapIcon, PanelLeftClose, Plus, Save, Search, SlidersHorizontal, X } from 'lucide-react';
 import { api, BODY_L, CARGO_L, cargoGroups, COUNTRY_L, FLAG_L, fmtDates, Listing, LOADING_L, money, num, opts, PAY_L, t, useApp, useLoad } from '../core';
 import { Chips, CitySelect, Empty, Field, Loading, MapView, Modal, SearchSelect, Select, Tabs } from '../ui';
 import { ListingCard, RouteTitle } from '../listing';
@@ -96,6 +96,32 @@ export default function SearchPage() {
   const [viaOpen, setViaOpen] = useState(false);
   const [saveName, setSaveName] = useState<string | null>(null);
   const [sel, setSel] = useState<string | null>(null); // город, выбранный на карте
+  // на телефоне после поиска форма сворачивается в строку «Откуда → Куда · Фильтр N» — результаты сразу на экране
+  const [collapsed, setCollapsed] = useState(() => typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 900px)').matches && hasTerms(init.f));
+  // удалённый чип быстрого поиска можно вернуть: само удаление — через несколько секунд
+  const [undo, setUndo] = useState<{ key: string; label: string } | null>(null);
+  const undoRun = useRef<(() => void) | null>(null);
+  const undoTimer = useRef<number | undefined>(undefined);
+  const removeLater = (key: string, label: string, run: () => void) => {
+    undoRun.current?.(); // прежнее удаление, которое ещё ждало, выполняется сразу
+    undoRun.current = run;
+    setUndo({ key, label });
+    clearTimeout(undoTimer.current);
+    undoTimer.current = window.setTimeout(() => {
+      undoRun.current?.();
+      undoRun.current = null;
+      setUndo(null);
+    }, 6000);
+  };
+  const cancelRemove = () => {
+    clearTimeout(undoTimer.current);
+    undoRun.current = null;
+    setUndo(null);
+  };
+  useEffect(() => () => {
+    clearTimeout(undoTimer.current);
+    undoRun.current?.();
+  }, []);
   const set = (k: string, v: string | null) => setF((x) => clean({ ...x, [k]: v ?? '' }));
   const broker = me?.company.kind === 'broker';
 
@@ -156,7 +182,7 @@ export default function SearchPage() {
     setRecent(next);
   };
   const forget = (x: Filter) => {
-    const next = recent.filter((r) => !sameQuery(r, x));
+    const next = readRecent(kind).filter((r) => !sameQuery(r, x));
     writeRecent(kind, next);
     setRecent(next);
   };
@@ -219,6 +245,8 @@ export default function SearchPage() {
   }, [extraActive > 0]); // eslint-disable-line react-hooks/exhaustive-deps
   const foundLabel = kind === 'cargo' ? t('Найдено грузов: {n}', { n: data?.total ?? '…' }) : t('Найдено машин: {n}', { n: data?.total ?? '…' });
   const flags = f.flags ? f.flags.split(',') : [];
+  // кроме маршрута задана только таможня (ссылка брокера ?flags=customs&intl=1)
+  const onlyCustoms = f.flags === 'customs' && Object.keys(f).every((k) => ['flags', 'intl', 'from', 'to', 'sort'].includes(k));
   const toggleFlag = (x: string) => set('flags', (flags.includes(x) ? flags.filter((y) => y !== x) : [...flags, x]).join(','));
 
   // ---- карта: одна точка на город, по нажатию — объявления этого города ----
@@ -239,7 +267,8 @@ export default function SearchPage() {
       kind: (g.from.length ? 'a' : 'b') as 'a' | 'b',
       label: [cityName(g.id), g.from.length ? `${t('погрузка')}: ${g.from.length}` : '', g.to.length ? `${t('разгрузка')}: ${g.to.length}` : ''].filter(Boolean).join(' · '),
     }));
-    const routes = items.map((l) => ({ pts: l.points.map(pos), color: l.kind === 'cargo' ? '#2d5bb9' : '#7c3aed', weight: 2 }));
+    // маршрут груза — синий, транспорта — серый пунктир (цвета палитры)
+    const routes = items.map((l) => ({ pts: l.points.map(pos), color: l.kind === 'cargo' ? '#2d5bb9' : '#44506a', dashed: l.kind !== 'cargo', weight: 2 }));
     // карту наводим на места погрузки, отбросив далёкие одиночные точки, — иначе видна вся Евразия
     let focus = groups.filter((g) => g.from.length);
     if (focus.length > 4) {
@@ -262,6 +291,7 @@ export default function SearchPage() {
   }, [view, map, fitted]);
   const mapFull = fitted === map.fitKey;
   const narrow = typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 900px)').matches; // на телефоне карта ниже: под ней сразу видны легенда и объявления города
+  const wide = typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 1280px)').matches; // широкий экран: карта рядом со списком
   const selGroup = sel ? map.groups.find((g) => g.id === sel) : null;
   const onMapPick = (e: React.MouseEvent | React.KeyboardEvent) => {
     if ('key' in e && e.key !== 'Enter') return;
@@ -345,7 +375,10 @@ export default function SearchPage() {
     setDebounced(f);
     remember();
     setPanel(false);
-    if (narrow) document.querySelector('.results')?.scrollIntoView({ behavior: 'smooth' });
+    if (narrow) {
+      setCollapsed(true);
+      requestAnimationFrame(() => document.querySelector('.results')?.scrollIntoView({ behavior: 'smooth' }));
+    }
   };
 
   const filters = (
@@ -405,7 +438,7 @@ export default function SearchPage() {
         <label className="switch small" title={t('Размещены за последние 3 дня или подняты в топ')}>
           <input type="checkbox" checked={f.actual === '1'} onChange={(e) => set('actual', e.target.checked ? '1' : '')} /><span>{t('Только актуальные заявки')}</span>
         </label>
-        <button className="btn primary block hide-s" onClick={runSearch}><Search size={16} /> {kind === 'cargo' ? t('Искать груз') : t('Искать транспорт')}</button>
+        <button className="btn primary block hide-s" onClick={runSearch}><Search size={16} /> {kind === 'cargo' ? t('Найти груз') : t('Найти транспорт')}</button>
 
         <button className={`more-toggle ${more ? 'open' : ''}`} onClick={() => setMore(!more)} aria-expanded={more} aria-controls="more-filters">
           <span>{t('Расширенный поиск')}{extraActive > 0 && <span className="badge inline">{extraActive}</span>}</span>
@@ -460,9 +493,10 @@ export default function SearchPage() {
       </div>
       {rangeErrors.length > 0 && <div className="form-error fpanel-err" role="alert">{rangeErrors.join('. ')}</div>}
       <div className="fpanel-foot">
-        <button className="btn ghost" onClick={() => setF({})} disabled={!active && !f.sort}><X size={16} /> {t('Сбросить')}</button>
+        {/* не «отключённая»: бледная кнопка читалась как недоступная; сброс пустого фильтра ничего не меняет */}
+        <button className="btn ghost" onClick={() => setF({})}><X size={16} /> {t('Сбросить')}</button>
         <button className="btn soft hide-s" onClick={() => setSaveName(defaultName)}><Save size={16} /> {t('Сохранить поиск')}</button>
-        <button className="btn primary only-s fpanel-show" onClick={runSearch}><Search size={16} /> {kind === 'cargo' ? t('Искать груз') : t('Искать транспорт')} · {data?.total ?? '…'}</button>
+        <button className="btn primary only-s fpanel-show" onClick={runSearch}><Search size={16} /> {kind === 'cargo' ? t('Найти груз') : t('Найти транспорт')} · {data?.total ?? '…'}</button>
       </div>
     </>
   );
@@ -494,6 +528,17 @@ export default function SearchPage() {
       </div>
 
       {/* на телефоне главное — откуда, куда и большая кнопка поиска; на компьютере то же в панели фильтра слева */}
+      {collapsed ? (
+        <button type="button" className="card msearch-line only-s" onClick={() => setCollapsed(false)} aria-expanded={false}>
+          <Search size={17} />
+          {/* число условий видно на кнопке «Фильтр» рядом — здесь только маршрут, а поиск брокера по таможне называем словами */}
+          <span className="grow">{[
+            f.from || f.to || !onlyCustoms ? `${f.from ? cityName(f.from) : t('Любой город')} → ${f.to ? cityName(f.to) : t('Любой город')}` : '',
+            onlyCustoms ? t('Грузы с таможней') : '',
+          ].filter(Boolean).join(' · ')}</span>
+          <ChevronDown size={17} />
+        </button>
+      ) : (
       <div className="card msearch only-s">
         <div className="msearch-route">
           <div className="msearch-cities">
@@ -504,11 +549,12 @@ export default function SearchPage() {
         </div>
         <button className="btn primary block big" onClick={runSearch}><Search size={18} /> {kind === 'cargo' ? t('Найти груз') : t('Найти транспорт')}</button>
       </div>
+      )}
 
-      {(mySaved.length > 0 || quick.length > 0) && (
-        <div className="saved">
+      {(mySaved.length > 0 || quick.length > 0 || undo) && (
+        <div className={`saved ${collapsed ? 'hide-s' : ''}`}>
           <span className="muted small">{t('Быстрый поиск')}:</span>
-          {mySaved.map((s) => (
+          {mySaved.filter((s) => undo?.key !== `s${s.id}`).map((s) => (
             <span className={`saved-chip ${match?.id === s.id ? 'on' : ''}`} key={s.id}>
               <button
                 className={s.notify ? 'bell on' : 'bell'}
@@ -520,19 +566,24 @@ export default function SearchPage() {
                 {s.notify ? <Bell size={13} /> : <BellOff size={13} />}
                 <span className="bell-label">{s.notify ? t('Уведомления вкл.') : t('Уведомления выкл.')}</span>
               </button>
-              <button onClick={() => { setF(clean(s.params)); remember(s.params); }}>{s.name}</button>
-              <button aria-label={t('Удалить поиск «{name}»', { name: s.name })} onClick={async () => (await act(() => api(`/searches/${s.id}`, 'DELETE'))) && saved.reload()}><X size={13} /></button>
+              <button className="saved-go" onClick={() => { setF(clean(s.params)); remember(s.params); }}>{s.name}</button>
+              <button aria-label={t('Удалить поиск «{name}»', { name: s.name })} onClick={() => removeLater(`s${s.id}`, s.name, async () => { if (await act(() => api(`/searches/${s.id}`, 'DELETE'))) saved.reload(); })}><X size={13} /></button>
             </span>
           ))}
-          {quick.map((r) => {
+          {quick.filter((r) => undo?.key !== `r${new URLSearchParams(r).toString()}`).map((r) => {
             const label = describe(r);
             return (
               <span className={`saved-chip recent ${sameQuery(r, f) ? 'on' : ''}`} key={new URLSearchParams(r).toString()}>
-                <button onClick={() => { setF(r); remember(r); }} title={t('Недавний поиск')}><History size={13} /> {label}</button>
-                <button aria-label={t('Убрать')} title={t('Убрать')} onClick={() => forget(r)}><X size={13} /></button>
+                <button className="saved-go" onClick={() => { setF(r); remember(r); }} title={t('Недавний поиск')}><History size={13} /> {label}</button>
+                <button aria-label={t('Убрать')} title={t('Убрать')} onClick={() => removeLater(`r${new URLSearchParams(r).toString()}`, label, () => forget(r))}><X size={13} /></button>
               </span>
             );
           })}
+          {undo && (
+            <span className="saved-undo" role="status">
+              {t('Удалено')} · <button type="button" className="link" onClick={cancelRemove}>{t('Вернуть')}</button>
+            </span>
+          )}
         </div>
       )}
 
@@ -540,35 +591,33 @@ export default function SearchPage() {
         <aside className={`filter-panel card fpanel ${panel ? 'open' : ''}`} aria-label={t('Фильтр')}>
           {filters}
         </aside>
-        <section className="results">
+        <section className={`results ${view === 'map' && wide ? 'with-map' : ''}`}>
           <div className="results-head">
             <b>{foundLabel}</b>
             {data && data.total > data.items.length && <span className="muted small">{t('показаны первые {n}', { n: data.items.length })}</span>}
-            <div className="quick-filters">
+            {/* обычные переключаемые чипы в один ряд; включённый — светлый с галочкой, а не большая синяя кнопка */}
+            <div className={`quick-filters ${broker ? 'two' : ''}`}>
               <button className={`chip-btn ${f.verified === '1' ? 'on' : ''}`} aria-pressed={f.verified === '1'} onClick={() => set('verified', f.verified === '1' ? '' : '1')}>
-                <BadgeCheck size={15} /> {t('Только проверенные')}
+                {f.verified === '1' ? <Check size={15} /> : <BadgeCheck size={15} />} {t('Только проверенные')}
               </button>
               {broker && (
                 <button className={`chip-btn ${flags.includes('customs') ? 'on' : ''}`} aria-pressed={flags.includes('customs')} onClick={() => toggleFlag('customs')}>
-                  <FileCheck2 size={15} /> {t(FLAG_L.customs)}
+                  {flags.includes('customs') ? <Check size={15} /> : <FileCheck2 size={15} />} {t(FLAG_L.customs)}
                 </button>
               )}
             </div>
           </div>
           {hasTerms(f) && saved.data && (
             <label className={`card notify-card ${match?.notify ? 'on' : ''}`}>
-              {match?.notify ? <BellRing size={20} /> : <Bell size={20} />}
-              <span className="notify-text">
-                <b>{kind === 'cargo' ? t('Сообщать о новых грузах по этому поиску') : t('Сообщать о новых машинах по этому поиску')}</b>
-                <span className="muted small">{t('Уведомление в Ovi и push на телефон')}</span>
-              </span>
+              {match?.notify ? <BellRing size={18} /> : <Bell size={18} />}
+              <span className="notify-text">{kind === 'cargo' ? t('Сообщать о новых грузах по этому поиску') : t('Сообщать о новых машинах по этому поиску')}</span>
               <span className="switch"><input type="checkbox" checked={!!match?.notify} onChange={(e) => notify(e.target.checked)} /></span>
             </label>
           )}
           {view === 'map' && (
             <div className="card map-card search-map">
               <div className="map-click" onClick={onMapPick} onKeyDown={onMapPick}>
-                <MapView routes={mapFull ? map.routes : []} markers={mapFull ? map.markers : map.fit} height={narrow ? 320 : 420} fitKey={map.fitKey} />
+                <MapView routes={mapFull ? map.routes : []} markers={mapFull ? map.markers : map.fit} height={narrow ? 320 : wide ? 560 : 420} fitKey={map.fitKey} />
               </div>
               {data?.total !== 0 && <div className="map-legend">
                 <span><i className="lg-dot a" /> {t('Погрузка')}</span>
@@ -592,7 +641,7 @@ export default function SearchPage() {
           )}
           {res.loading && !data ? <Loading /> : (
             <div className="list">
-              {data?.items.map((l) => <ListingCard key={l.id} l={l} onChange={res.reload} />)}
+              {data?.items.map((l) => <ListingCard key={l.id} l={l} onChange={res.reload} hideKind />)}
               {data && data.items.length < Math.min(data.total, PAGE_MAX) && (
                 <button className="btn soft" disabled={res.loading} onClick={() => setShown({ query, limit: Math.min(limit + PAGE, PAGE_MAX) })}>{t('Показать ещё')}</button>
               )}
@@ -627,7 +676,7 @@ export default function SearchPage() {
         <Modal title={t('Сохранить поиск')} onClose={() => setSaveName(null)}>
           <Field label={t('Название')}><input autoFocus value={saveName} onChange={(e) => setSaveName(e.target.value)} maxLength={80} /></Field>
           <label className="switch"><input type="checkbox" checked={notifyNew} onChange={(e) => setNotifyNew(e.target.checked)} /><span>{t('Сообщать о новых объявлениях по этому поиску')}</span></label>
-          <p className="muted small">{t('Уведомление придёт в уведомления Ovi и push-сообщением на телефон, если разрешить их в разделе «Уведомления».')} <Link to="/notifications">{t('Открыть уведомления')}</Link></p>
+          <p className="muted small">{t('Уведомление придёт в уведомления Ovi и сообщением на телефон, если разрешить их в разделе «Уведомления».')} <Link to="/notifications">{t('Открыть уведомления')}</Link></p>
           <p className="muted small">{t('Условий в фильтре: {n}', { n: num(active) })}</p>
           <div className="row end">
             <button className="btn ghost" onClick={() => setSaveName(null)}>{t('Отмена')}</button>

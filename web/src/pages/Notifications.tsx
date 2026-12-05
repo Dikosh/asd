@@ -38,7 +38,7 @@ export function PushToggle() {
     );
   return (
     <button className="btn primary" onClick={() => act(async () => setState(await enablePush()), t('Готово'))}>
-      <BellRing size={16} /> {t('Включить уведомления на этом устройстве')}
+      <BellRing size={16} /> {t('Включить уведомления')}
     </button>
   );
 }
@@ -50,10 +50,25 @@ export default function NotificationsPage() {
   const text = (s: string, vars: Record<string, any>) => t(s, Object.fromEntries(Object.entries(vars || {}).map(([k, v]) => [k, Array.isArray(v) ? routeName(v) : v])));
   const { data, loading, reload } = useLoad(() => api<any[]>('/notifications'));
   useEvent('notify', reload);
-  const open = async (n: any) => {
-    if (!n.isRead) await api('/notifications/read', 'POST', { id: n.id }).catch(() => {});
+  // этапы одного рейса — одна строка с последним статусом: новый отклик не тонет среди уведомлений про рейс
+  const rows: { n: any; ids: number[]; unread: boolean; more: number }[] = [];
+  const byTrip = new Map<string, (typeof rows)[number]>();
+  for (const n of data || []) {
+    const g = n.kind === 'trip' && n.link ? byTrip.get(n.link) : undefined;
+    if (g) {
+      g.ids.push(n.id);
+      g.more++;
+      if (!n.isRead) g.unread = true;
+      continue;
+    }
+    const row = { n, ids: [n.id], unread: !n.isRead, more: 0 };
+    rows.push(row);
+    if (n.kind === 'trip' && n.link) byTrip.set(n.link, row);
+  }
+  const open = async (r: (typeof rows)[number]) => {
+    if (r.unread) await Promise.all(r.ids.map((id) => api('/notifications/read', 'POST', { id }).catch(() => {})));
     reloadMe();
-    if (n.link) nav(n.link);
+    if (r.n.link) nav(r.n.link);
     else reload();
   };
   return (
@@ -65,18 +80,18 @@ export default function NotificationsPage() {
         )}
       </div>
       <div className="card">
-        <b>{t('На телефон, даже когда платформа закрыта')}</b>
+        <b>{t('На телефон, даже когда Ovi закрыта')}</b>
         <PushToggle />
       </div>
       {loading ? <Loading /> : (
         <div className="list">
-          {data?.map((n) => (
-            <button key={n.id} className={`card notif ${n.isRead ? '' : 'unread'}`} onClick={() => open(n)}>
+          {rows.map(({ n, unread, more, ids }) => (
+            <button key={ids[0]} className={`card notif ${unread ? 'unread' : ''}`} onClick={() => open({ n, ids, unread, more })}>
               <span className={`notif-icon ${n.kind}`}>{ICON[n.kind] || <Bell size={18} />}</span>
               <span className="grow">
-                <b>{text(n.title, n.vars)}</b>
+                <span className="notif-head"><b>{text(n.title, n.vars)}</b>{unread && <span className="notif-dot" aria-label={t('Новое')} />}</span>
                 {n.body && <span className="notif-body">{text(n.body, n.vars)}</span>}
-                <span className="muted small">{fmtWhen(n.createdAt)}</span>
+                <span className="muted small">{fmtWhen(n.createdAt)}{more > 0 ? ` · ${t('ещё обновлений по рейсу: {n}', { n: more })}` : ''}</span>
               </span>
             </button>
           ))}

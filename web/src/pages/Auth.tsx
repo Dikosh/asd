@@ -64,6 +64,15 @@ export default function AuthPage() {
   const phone = prefix + local;
   const [phoneLen, phoneEx] = PHONE_LEN[prefix] || [10, '701 123 45 67'];
   const phoneOk = local.length === phoneLen;
+  // кнопки входа не бледнеют: при нажатии с неполным номером говорим, чего не хватает
+  const needPhone = t('Введите номер полностью: {n} цифр, например {ex}', { n: phoneLen, ex: phoneEx });
+  const [phoneTried, setPhoneTried] = useState(false);
+  const withPhone = (fn: () => unknown) => () => {
+    if (phoneOk) return fn();
+    setPhoneTried(true);
+    toast(needPhone, 'error');
+    phoneInput.current?.focus();
+  };
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
     await act(fn);
@@ -230,29 +239,29 @@ export default function AuthPage() {
       </section>
 
       <section className="auth-panel">
-        <form className="card auth-card" onSubmit={(e) => { e.preventDefault(); step === 'phone' ? (smsButton ? requestCode('sms') : canTelegram ? requestCode('telegram') : requestWhatsapp()) : step === 'code' ? verify() : step === 'reg' && register(); }}>
+        <form className="card auth-card" onSubmit={(e) => { e.preventDefault(); step === 'phone' ? withPhone(() => (smsButton ? requestCode('sms') : canTelegram ? requestCode('telegram') : requestWhatsapp()))() : step === 'code' ? verify() : step === 'reg' && register(); }}>
           {step === 'phone' && (
             <>
               <h2>{t('Вход и регистрация')}</h2>
               <p className="muted">{t('Введите номер — пришлём код. Если аккаунта нет, создадим его за минуту.')}</p>
               <Field label={t('Номер телефона')}>
                 <div className="phone-row">
-                  <Select value={prefix} onChange={setPrefix} options={CODES} />
+                  <Select value={prefix} onChange={setPrefix} options={CODES} label={t('Код страны')} />
                   <input ref={phoneInput} type="tel" inputMode="tel" autoFocus placeholder={phoneEx} value={number} onChange={(e) => setNumber(e.target.value)} autoComplete="tel-national" />
                 </div>
               </Field>
-              {smsButton && <button className="btn primary block" disabled={busy || !phoneOk}>{t('Получить код')}</button>}
+              {smsButton && <button className="btn primary block" disabled={busy}>{t('Получить код')}</button>}
               {canTelegram && (
-                <button type={canSms ? 'button' : 'submit'} className={`btn ${canSms ? 'soft' : 'primary'} block`} disabled={busy || !phoneOk} onClick={canSms ? () => requestCode('telegram') : undefined}>
+                <button type={canSms ? 'button' : 'submit'} className={`btn ${canSms ? 'soft' : 'primary'} block`} disabled={busy} onClick={canSms ? withPhone(() => requestCode('telegram')) : undefined}>
                   <Send size={16} /> {t('Получить код в Telegram')}
                 </button>
               )}
               {canWhatsapp && (
-                <button type={smsButton || canTelegram ? 'button' : 'submit'} className={`btn ${smsButton || canTelegram ? 'soft' : 'primary'} block`} disabled={busy || !phoneOk} onClick={smsButton || canTelegram ? requestWhatsapp : undefined}>
+                <button type={smsButton || canTelegram ? 'button' : 'submit'} className={`btn ${smsButton || canTelegram ? 'soft' : 'primary'} block`} disabled={busy} onClick={smsButton || canTelegram ? withPhone(requestWhatsapp) : undefined}>
                   <MessageCircle size={16} /> {t('Войти через WhatsApp')}
                 </button>
               )}
-              {!phoneOk && number.replace(/\D/g, '').length > 0 && <p className="muted small">{t('Введите номер полностью: {n} цифр, например {ex}', { n: phoneLen, ex: phoneEx })}</p>}
+              {!phoneOk && (phoneTried || number.replace(/\D/g, '').length > 0) && <p className={phoneTried ? 'field-error' : 'muted small'}>{needPhone}</p>}
             </>
           )}
           {step === 'code' && (
@@ -310,9 +319,10 @@ export default function AuthPage() {
               {invite ? (
                 <div className="invite-box">
                   <b>{t('Вас пригласили в компанию «{name}»', { name: `${invite.companyForm ? `${invite.companyForm} ` : ''}${invite.companyName}` })}</b>
-                  <div className="chips-select">
-                    <button type="button" className={`chip-btn ${join ? 'on' : ''}`} aria-pressed={join} onClick={() => setJoin(true)}>{t('Присоединиться')}</button>
-                    <button type="button" className={`chip-btn ${!join ? 'on' : ''}`} aria-pressed={!join} onClick={() => setJoin(false)}>{t('Создать свою компанию')}</button>
+                  {/* выбор из двух — вкладками того же вида, что везде */}
+                  <div className="tabs">
+                    <button type="button" className={join ? 'on' : ''} aria-pressed={join} onClick={() => setJoin(true)}>{t('Присоединиться')}</button>
+                    <button type="button" className={!join ? 'on' : ''} aria-pressed={!join} onClick={() => setJoin(false)}>{t('Создать свою компанию')}</button>
                   </div>
                 </div>
               ) : (

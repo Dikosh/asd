@@ -1,7 +1,7 @@
-import { Component, ReactNode, StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, lazy, ReactNode, StrictMode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Link, BrowserRouter, NavLink, Route, Routes, useLocation } from 'react-router-dom';
-import { Bell, Bookmark, Briefcase, Building, Building2, Calculator, CarFront, Megaphone, ChevronDown, Home as HomeIcon, LifeBuoy, Menu, MessageSquare, Package, Route as RouteIcon, Search as SearchIcon, TrendingUp, Truck, UserRound, Ban } from 'lucide-react';
+import { Bell, Bookmark, Briefcase, Building, Building2, Calculator, CarFront, Megaphone, ChevronDown, Home as HomeIcon, Inbox, LifeBuoy, MessageSquare, Package, Route as RouteIcon, Search as SearchIcon, TrendingUp, Truck, UserRound, Ban } from 'lucide-react';
 import './styles.css';
 import { api, AppCtx, City, claimDrafts, clearDrafts, connectEvents, Ctx, getLang, Lang, loadLang, Me, Meta, placeName, storeLang, t, Trip, useApp, useEvent } from './core';
 import { registerWorker } from './push';
@@ -11,20 +11,26 @@ import HomePage from './pages/Home';
 import MyListings, { ListingForm } from './pages/MyListings';
 import SearchPage from './pages/Search';
 import ListingPage from './pages/ListingPage';
-import MarkedPage from './pages/Marked';
 import Cabinet from './pages/Cabinet';
 import TripPage, { DrivePage, PublicTrack, sharesFromThisDevice, TripBeacon } from './pages/TripPage';
-import CompanyPage from './pages/CompanyPage';
-import JobsPage from './pages/Jobs';
-import RelocationPage, { RelocationForm } from './pages/Relocation';
-import ServicesPage from './pages/Services';
-import ShippersPage from './pages/Shippers';
-import ToolsPage from './pages/Tools';
-import PricesPage from './pages/Prices';
-import HelpPage, { DeleteAccountPage, PrivacyPage, PublicHelp, RulesPage } from './pages/Help';
 import NotificationsPage from './pages/Notifications';
-import TripDoc from './pages/TripDoc';
-import TripForm from './pages/TripForm';
+// редкие страницы грузятся отдельными файлами, когда их открыли: первый экран на слабой связи легче
+const MarkedPage = lazy(() => import('./pages/Marked'));
+const CompanyPage = lazy(() => import('./pages/CompanyPage'));
+const JobsPage = lazy(() => import('./pages/Jobs'));
+const RelocationPage = lazy(() => import('./pages/Relocation'));
+const RelocationForm = lazy(() => import('./pages/Relocation').then((m) => ({ default: m.RelocationForm })));
+const ServicesPage = lazy(() => import('./pages/Services'));
+const ShippersPage = lazy(() => import('./pages/Shippers'));
+const ToolsPage = lazy(() => import('./pages/Tools'));
+const PricesPage = lazy(() => import('./pages/Prices'));
+const HelpPage = lazy(() => import('./pages/Help'));
+const DeleteAccountPage = lazy(() => import('./pages/Help').then((m) => ({ default: m.DeleteAccountPage })));
+const PrivacyPage = lazy(() => import('./pages/Help').then((m) => ({ default: m.PrivacyPage })));
+const PublicHelp = lazy(() => import('./pages/Help').then((m) => ({ default: m.PublicHelp })));
+const RulesPage = lazy(() => import('./pages/Help').then((m) => ({ default: m.RulesPage })));
+const TripDoc = lazy(() => import('./pages/TripDoc'));
+const TripForm = lazy(() => import('./pages/TripForm'));
 
 /** Платформа требует отзыв после завершения рейса: три дня можно отложить, потом без отзыва работа блокируется. */
 const REVIEW_GRACE_MS = 72 * 3600_000;
@@ -97,20 +103,41 @@ function Layout() {
   useEffect(() => {
     window.scrollTo(0, 0); // в новых браузерах возвращает Promise — эффект не должен его возвращать
   }, [loc.pathname]);
-  const mineKind = me!.user.role === 'carrier' || me!.user.role === 'driver' ? 'truck' : 'cargo';
+  const role = me!.user.role;
+  const mineKind = role === 'carrier' || role === 'driver' ? 'truck' : 'cargo';
   // водитель из команды не размещает объявления и не ищет грузы — у него рейсы, работа и помощь
   const teamDriver = me!.user.companyRole === 'driver';
-  const nav = teamDriver ? [
-    { to: '/', icon: <HomeIcon size={20} />, label: t('Главная'), end: true },
-    { to: '/cabinet/trips', icon: <RouteIcon size={20} />, label: t('Мои рейсы') },
+  // нижнее меню телефона — по роли и с теми же названиями, что в приложении (jolda_app/lib/features/shell/tabs.dart);
+  // кабинет у ролей без «Ещё» открывается значком профиля в шапке
+  type Tab = { to: string; icon: ReactNode; label: string; end?: boolean; match?: string; n?: number };
+  const home: Tab = { to: '/', icon: <HomeIcon size={20} />, label: t('Главная'), end: true };
+  const messagesTab: Tab = { to: '/cabinet/messages', icon: <MessageSquare size={20} />, label: t('Сообщения'), n: me!.counters.unread };
+  const tripsTab: Tab = { to: '/cabinet/trips', icon: <RouteIcon size={20} />, label: t('Рейсы'), n: me!.counters.trips, match: '/trip/' };
+  const moreTab: Tab = { to: '/cabinet', icon: <UserRound size={20} />, label: t('Кабинет'), match: '/cabinet' };
+  const findCargo: Tab = { to: '/search/cargo', icon: <SearchIcon size={20} />, label: t('Найти груз'), match: '/search' };
+  const tabs: Tab[] = teamDriver ? [
+    { ...home, label: t('Мой рейс') },
+    // «Все рейсы», чтобы не путать с «Мой рейс» на главной
+    { to: '/cabinet/trips', icon: <RouteIcon size={20} />, label: t('Все рейсы'), n: me!.counters.trips, match: '/trip/' },
     { to: '/jobs', icon: <Briefcase size={20} />, label: t('Работа') },
     { to: '/help', icon: <LifeBuoy size={20} />, label: t('Помощь') },
-  ] : [
-    { to: '/', icon: <HomeIcon size={20} />, label: t('Главная'), end: true },
-    { to: `/my/${mineKind}`, match: '/my', icon: <Package size={20} />, label: t('Мои объявления') },
-    { to: '/search/cargo', icon: <SearchIcon size={20} />, label: t('Найти груз') },
-    { to: '/search/truck', icon: <Truck size={20} />, label: t('Найти транспорт') },
-    { to: '/jobs', label: t('Работа') },
+    moreTab,
+  ] : role === 'customer' ? [home, { to: '/my/cargo', match: '/my', icon: <Package size={20} />, label: t('Мои грузы') }, { to: '/search/truck', match: '/search', icon: <Truck size={20} />, label: t('Транспорт') }, messagesTab, tripsTab]
+    : role === 'carrier' ? [home, findCargo, { to: '/my/truck', match: '/my', icon: <Truck size={20} />, label: t('Машины') }, messagesTab, tripsTab]
+    : role === 'logist' ? [home, { ...findCargo, label: t('Поиск') }, { to: '/my/cargo', match: '/my', icon: <Package size={20} />, label: t('Объявления') }, messagesTab, tripsTab]
+    : role === 'broker' ? [home, findCargo, { to: '/cabinet/responses', icon: <Inbox size={20} />, label: t('Отклики'), n: me!.counters.responses }, messagesTab, moreTab]
+    : role === 'driver' ? [home, findCargo, messagesTab, { ...tripsTab, label: t('Мои рейсы') }, moreTab]
+    : [home, { to: `/my/${mineKind}`, match: '/my', icon: <Package size={20} />, label: t('Объявления') }, findCargo, messagesTab, tripsTab];
+  const tabOn = (n: Tab, isActive: boolean) => {
+    if (n.to === '/cabinet') return isActive && !tabs.some((x) => x !== n && x.to.startsWith('/cabinet/') && loc.pathname.startsWith(x.to));
+    return isActive || (!!n.match && loc.pathname.startsWith(n.match));
+  };
+  const messagesInTabs = tabs.includes(messagesTab);
+  // верхнее меню компьютера — те же разделы и названия, что внизу на телефоне; сообщения и кабинет — значками справа.
+  // Второй вид поиска открывается переключателем «Найти груз / Найти транспорт» на странице поиска
+  const nav: Tab[] = [
+    ...tabs.filter((x) => x !== messagesTab && x !== moreTab),
+    ...(tabs.some((x) => x.to === '/jobs') ? [] : [{ to: '/jobs', icon: <Briefcase size={20} />, label: t('Работа') }]),
   ];
   // остальные разделы собраны в одно меню, чтобы шапка не переполнялась на любом языке
   const more = [
@@ -141,7 +168,6 @@ function Layout() {
       document.removeEventListener('keydown', esc);
     };
   }, [menu]);
-  const badge = me!.counters.unread + me!.counters.responses;
   return (
     <div className="app">
       <header className="topbar">
@@ -155,7 +181,7 @@ function Layout() {
             ))}
             <div className="menu-wrap" ref={menuBox}>
               <button className={`nav-more ${more.some((m) => loc.pathname.startsWith(m.to)) ? 'on' : ''}`} onClick={() => setMenu(!menu)} aria-haspopup="menu" aria-expanded={menu}>
-                {t('Сервисы')} <ChevronDown size={15} />
+                {t('Ещё')} <ChevronDown size={15} />
               </button>
               {menu && (
                 <div className="menu down" role="menu">
@@ -167,21 +193,22 @@ function Layout() {
             </div>
           </nav>
           <div className="topbar-right">
-            <span className="hide-s"><LangSwitch /></span>
+            <span className="hide-s lang-top"><LangSwitch /></span>
             <NavLink to="/notifications" className="icon-btn" aria-label={t('Уведомления')} title={t('Уведомления')}>
               <Bell size={20} />
               {me!.counters.notifications > 0 && <span className="badge">{me!.counters.notifications}</span>}
             </NavLink>
+            {/* на телефоне сообщения — во вкладке нижнего меню, второй значок со счётчиком не нужен */}
             {!teamDriver && (
-              <NavLink to="/cabinet/messages" className="icon-btn" aria-label={t('Сообщения')} title={t('Сообщения')}>
+              <NavLink to="/cabinet/messages" className={`icon-btn ${messagesInTabs ? 'hide-s' : ''}`} aria-label={t('Сообщения')} title={t('Сообщения')}>
                 <MessageSquare size={20} />
                 {me!.counters.unread > 0 && <span className="badge">{me!.counters.unread}</span>}
               </NavLink>
             )}
-            <NavLink to="/cabinet" className="user-chip">
+            {/* одно событие — один счётчик: новый отклик уже виден в уведомлениях и в «Откликах» кабинета */}
+            <NavLink to="/cabinet" end className="user-chip" aria-label={t('Кабинет')} title={t('Кабинет')}>
               <UserRound size={18} />
               <span className="hide-s">{me!.user.name.split(' ')[0]}</span>
-              {me!.counters.responses > 0 && <span className="badge">{me!.counters.responses}</span>}
             </NavLink>
           </div>
         </div>
@@ -193,6 +220,7 @@ function Layout() {
             <div><b>{t('Компания заблокирована модератором')}</b><span>{me!.company.banReason ? `${t('Причина')}: ${me!.company.banReason}. ` : ''}{t('Размещать объявления и откликаться нельзя. Не согласны — напишите в поддержку.')}</span></div>
           </Link>
         )}
+        <Suspense fallback={<Loading />}>
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/my/:kind" element={<MyListings />} />
@@ -224,13 +252,15 @@ function Layout() {
           {/* несуществующий адрес — честная страница «не найдено», а не молчаливый переход на главную */}
           <Route path="*" element={<div className="card"><Empty title={t('Страница не найдена')} text={t('Возможно, ссылка устарела или в ней опечатка.')}><Link to="/" className="btn soft">{t('На главную')}</Link></Empty></div>} />
         </Routes>
+        </Suspense>
       </main>
       <nav className="bottomnav">
-        {[nav[0], nav[1], nav[2], nav[3], { to: '/cabinet', icon: <Menu size={20} />, label: t('Ещё'), match: '/cabinet' }].map((n: any) => (
-          <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => (isActive || (n.match && loc.pathname.startsWith(n.match)) ? 'on' : '')}>
+        {tabs.map((n) => (
+          <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => (tabOn(n, isActive) ? 'on' : '')}
+            aria-label={n.n ? `${n.label}: ${n.n}` : undefined}>
             {n.icon}
             <span>{n.label}</span>
-            {n.to === '/cabinet' && badge > 0 && <span className="badge">{badge}</span>}
+            {!!n.n && <span className="badge" aria-hidden="true">{n.n > 99 ? '99+' : n.n}</span>}
           </NavLink>
         ))}
       </nav>
@@ -332,6 +362,7 @@ function App() {
   return (
     <Ctx.Provider value={ctx}>
       <div key={lang} className="root">
+        <Suspense fallback={<div className="splash"><Logo /><Loading /></div>}>
         <Routes>
           <Route path="/t/:token" element={<PublicTrack />} />
           <Route path="/d/:token" element={<DrivePage />} />
@@ -343,6 +374,7 @@ function App() {
           {!ctx.me && <Route path="/help/:tab" element={<PublicHelp />} />}
           <Route path="*" element={ctx.me ? <Layout /> : <AuthPage />} />
         </Routes>
+        </Suspense>
       </div>
       <div className="toasts" aria-live="polite">
         {toasts.map((x) => (

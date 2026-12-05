@@ -55,7 +55,7 @@ export default function ListingPage() {
   const [navH, setNavH] = useState(60);
   const share = useShare();
   const broker = me?.company.kind === 'broker';
-  const canRespond = !!l && canRespondTo(l);
+  const canRespond = !!l && canRespondTo(l, broker);
   // перевозчик может сразу указать машину из своего парка
   const offersTruck = !!l && l.kind === 'cargo' && !broker && canRespond;
   const vehicles = useLoad(() => (offersTruck ? api<Vehicle[]>('/vehicles').catch(() => []) : Promise.resolve([] as Vehicle[])), [offersTruck]);
@@ -100,7 +100,7 @@ export default function ListingPage() {
 
   // ставка объявления в ₸/км считается на сервере — с пересчётом валюты по курсу Нацбанка
   const perKm = l.market?.perKm ?? null;
-  const customs = l.flags.includes('customs');
+  const customs = l.flags.includes('customs') && !!l.international;
   const unknown = l.company.verified !== 'verified' && l.company.trips === 0;
   const prepay = l.payTerms.includes('prepay');
   const free = Math.max(0, l.trucks - l.booked);
@@ -400,7 +400,7 @@ export default function ListingPage() {
                   <p className="muted small">{t('После отправки откроется чат с владельцем объявления.')}{l.responsesLeft != null && l.responsesLeft < 3 ? ` ${t('Осталось откликов на это объявление: {n}', { n: l.responsesLeft })}` : ''}</p>
                 </form>
               )}
-              {!canRespond && !l.myResponse && !l.company.sample && <p className="muted">{t('Объявление больше не принимает отклики.')}</p>}
+              {!canRespond && !l.myResponse && !l.company.sample && !(broker && l.kind !== 'cargo') && <p className="muted">{t('Объявление больше не принимает отклики.')}</p>}
               <div className="row wrap">
                 <button className="btn soft" onClick={async () => (await act(() => api(`/listings/${l.id}/mark`, 'POST', { marked: !l.mark.marked }))) && reload()}>
                   {l.mark.marked ? <BookmarkCheck size={16} /> : <Bookmark size={16} />} {l.mark.marked ? t('Отмечено') : t('Отметить')}

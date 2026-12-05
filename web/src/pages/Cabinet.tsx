@@ -21,11 +21,13 @@ export default function Cabinet() {
   const items: { key: string; label: string; icon: ReactNode; badge?: number; el: ReactNode }[] = [
     { key: 'profile', label: t('Профиль'), icon: <UserRound size={19} />, el: <Profile /> },
     { key: 'responses', label: t('Отклики'), icon: <Inbox size={19} />, badge: me!.counters.responses, el: <Responses /> },
-    { key: 'messages', label: t('Сообщения'), icon: <MessageSquare size={19} />, badge: me!.counters.unread, el: <Messages chatId={id ? Number(id) : null} /> },
+    // счётчик непрочитанных — у значка сообщений в шапке (на телефоне — во вкладке нижнего меню), здесь не повторяем
+    { key: 'messages', label: t('Сообщения'), icon: <MessageSquare size={19} />, el: <Messages chatId={id ? Number(id) : null} /> },
     { key: 'trips', label: t('Рейсы'), icon: <RouteIcon size={19} />, badge: me!.counters.trips, el: <Trips /> },
     { key: 'vehicles', label: t('Машины'), icon: <Truck size={19} />, el: <Vehicles /> },
-    { key: 'team', label: t('Команда'), icon: <UsersRound size={19} />, el: <Team /> },
-    { key: 'employees', label: t('Водители и персонал'), icon: <Users size={19} />, el: <Employees /> },
+    // «Команда» и «Водители и персонал» — один пункт с двумя вкладками; /cabinet/employees открывает вторую
+    { key: 'team', label: t('Команда'), icon: <UsersRound size={19} />, el: <People tab="team" /> },
+    { key: 'employees', label: t('Водители и персонал'), icon: <Users size={19} />, el: <People tab="employees" /> },
     { key: 'balance', label: t('Баланс и тариф'), icon: <Wallet size={19} />, el: <Balance /> },
     { key: 'catalog', label: t('Каталог компаний'), icon: <Building2 size={19} />, el: <Catalog /> },
     { key: 'partners', label: t('Партнёры'), icon: <Handshake size={19} />, el: <Partners /> },
@@ -43,6 +45,7 @@ export default function Cabinet() {
     // заказчику и таможенному брокеру парк машин и список водителей не нужны; деньги и тариф — у владельца компании
     : items.filter((i) => !((me!.user.role === 'customer' || me!.company.kind === 'broker') && ['vehicles', 'employees'].includes(i.key)) && !(me!.user.companyRole !== 'owner' && i.key === 'balance'));
   const current = visible.find((i) => i.key === tab);
+  const menuKey = current?.key === 'employees' ? 'team' : current?.key ?? 'profile';
   // закрытый для роли раздел по прямой ссылке — объясняем, а не молча показываем профиль
   if (tab && !current)
     return (
@@ -59,17 +62,17 @@ export default function Cabinet() {
           <b>{me!.user.name}</b>
           <span className="muted small">{t(ROLE_L[me!.user.role])} · {companyTitle(me!.company)}</span>
         </div>
-        {visible.map((i) => (
-          <Link key={i.key} to={`/cabinet/${i.key}`} className={(current?.key ?? 'profile') === i.key ? 'on' : ''}>
+        {visible.filter((i) => i.key !== 'employees' || !visible.some((x) => x.key === 'team')).map((i) => (
+          <Link key={i.key} to={`/cabinet/${i.key}`} className={menuKey === i.key ? 'on' : ''}>
             {i.icon}<span>{i.label}</span>
-            {!!i.badge && <span className="badge inline">{i.badge}</span>}
+            {!!i.badge && <i className="new-dot" role="img" aria-label={t('Есть новое')} />}
             <ChevronRight size={16} className="only-s chev" />
           </Link>
         ))}
         <div className="cab-more only-s">
           <Link to="/marked"><Bookmark size={19} /><span>{t('Отмеченные')}</span><ChevronRight size={16} className="chev" /></Link>
           <Link to="/jobs"><Briefcase size={19} /><span>{t('Работа')}</span><ChevronRight size={16} className="chev" /></Link>
-          {/* на телефоне верхнее меню «Сервисы» скрыто — эти разделы открываются отсюда */}
+          {/* на телефоне верхнее меню «Ещё» скрыто — эти разделы открываются отсюда */}
           {!driver && <Link to="/relocation"><CarFront size={19} /><span>{t('Перегон')}</span><ChevronRight size={16} className="chev" /></Link>}
           {!driver && <Link to="/services"><Megaphone size={19} /><span>{t('Услуги')}</span><ChevronRight size={16} className="chev" /></Link>}
           {(meta.stats.shippers > 0 || me!.user.isAdmin) && <Link to="/shippers"><Building size={19} /><span>{t('Заказчики')}</span><ChevronRight size={16} className="chev" /></Link>}
@@ -181,7 +184,7 @@ function Profile() {
       </div>
 
       <div className="card form">
-        <h3>{t('Мои посылки')}</h3>
+        <h3>{t('История рейсов')}</h3>
         <p className="muted small">{t('История грузов и рейсов компании.')}</p>
         {history.data?.filter((x) => x.status !== 'active').slice(0, 5).map((x) => <TripSummary key={x.id} trip={x} />)}
         {history.data?.filter((x) => x.status !== 'active').length === 0 && <p className="muted">{t('Завершённых рейсов пока нет.')}</p>}
@@ -215,7 +218,7 @@ function Responses() {
   const card = (r: any) => (
     <div className="card resp" key={r.id}>
       <div className="row between wrap">
-        <Link to={`/listing/${r.listingId}`} className="lcard-title small">{t(KIND_L[r.kind])}: {cityName(r.fromId)} → {cityName(r.toId)}</Link>
+        <Link to={`/listing/${r.listingId}`} className="lcard-title small">{t(KIND_L[r.kind])}: {cityName(r.fromId)} → {cityName(r.toId)}<ChevronRight size={16} className="lcard-chev" aria-hidden="true" /></Link>
         <span className={`status ${r.status}`}>{isBroker(r) && r.status === 'accepted' ? t('Брокер выбран') : t(RESP_L[r.status])}</span>
       </div>
       {!!r.turnkey && <div className="chips"><span className="chip strong"><FileCheck2 size={12} /> {t('Перевозка + растаможка')}</span></div>}
@@ -388,6 +391,20 @@ function Messages({ chatId }: { chatId: number | null }) {
   );
 }
 
+/** Команда (вход в Ovi) и водители с персоналом (без входа) — один раздел с вкладками. */
+function People({ tab }: { tab: 'team' | 'employees' }) {
+  const { me } = useApp();
+  const nav = useNavigate();
+  // водителю из команды, заказчику и брокеру список водителей не нужен — у них только «Команда»
+  const staff = me!.user.companyRole !== 'driver' && me!.user.role !== 'driver' && me!.user.role !== 'customer' && me!.company.kind !== 'broker';
+  return (
+    <div className="stack">
+      {staff && <Tabs value={tab} onChange={(v) => nav(`/cabinet/${v}`)} items={[{ value: 'team', label: t('Команда') }, { value: 'employees', label: t('Водители и персонал') }]} />}
+      {tab === 'employees' && staff ? <Employees /> : <Team />}
+    </div>
+  );
+}
+
 // ---------- рейсы ----------
 function Trips() {
   const [tab, setTab] = useState('active');
@@ -400,7 +417,14 @@ function Trips() {
   const open = (j: BrokerJob) => j.status === 'active' || j.status === 'done';
   // завершённое оформление без отзыва — ещё на виду, с формой отзыва
   const shown = (j: BrokerJob) => open(j) || (j.status === 'completed' && !j.reviewed && !j.turnkey);
-  const jobList = (jobs.data || []).filter((j) => (tab === 'active') === shown(j));
+  // растаможка «под ключ» уже видна в карточке своего рейса — отдельной карточкой её не повторяем
+  const tripIds = new Set((data || []).map((x) => x.id));
+  const inTrip = (j: BrokerJob) => !!j.turnkey && !!j.tripId && tripIds.has(j.tripId);
+  const jobList = (jobs.data || []).filter((j) => (tab === 'active') === shown(j) && !inTrip(j));
+  const turnkeyOf = (tripId: number) => (jobs.data || []).find((j) => inTrip(j) && j.tripId === tripId);
+  const { me } = useApp();
+  const role = me!.user.role;
+  const teamDriver = me!.user.companyRole === 'driver';
   return (
     <div className="stack">
       <h1 className="page-title">{t('Рейсы')}</h1>
@@ -408,8 +432,21 @@ function Trips() {
       {loading ? <Loading /> : (
         <div className="list">
           {jobList.map((j) => <BrokerJobCard key={j.id} j={j} reload={jobs.reload} />)}
-          {list.map((x) => <TripSummary key={x.id} trip={x} />)}
-          {list.length === 0 && jobList.length === 0 && <div className="card"><Empty icon={<RouteIcon size={26} />} title={tab === 'active' ? t('Активных рейсов нет') : t('Завершённых рейсов пока нет.')} text={t('Рейс появится, когда отклик будет принят. Вся история — во вкладке «Рейсы».')} /></div>}
+          {list.map((x) => {
+            const j = turnkeyOf(x.id);
+            return <TripSummary key={x.id} trip={x} note={j ? `${t('Растаможка входит в рейс')}${j.status === 'done' ? ` · ${t('Ждёт подтверждения')}` : ''}` : undefined} />;
+          })}
+          {list.length === 0 && jobList.length === 0 && (
+            <div className="card">
+              <Empty icon={<RouteIcon size={26} />} title={tab === 'active' ? t('Активных рейсов нет') : t('Завершённых рейсов пока нет.')}
+                text={teamDriver ? t('Рейс появится здесь, когда компания назначит вас водителем.') : t('Рейс появится, когда вы примете отклик на своё объявление или примут ваш отклик.')}>
+                {/* кнопка по роли — туда, откуда появляется рейс */}
+                {!teamDriver && (role === 'broker' ? <Link to="/search/cargo?flags=customs&intl=1" className="btn soft">{t('Грузы, где нужен брокер')}</Link>
+                  : role === 'customer' || role === 'logist' ? <Link to="/my/cargo/new" className="btn soft"><Plus size={16} /> {t('Разместить груз')}</Link>
+                  : <Link to="/search/cargo" className="btn soft"><Search size={16} /> {t('Найти груз')}</Link>)}
+              </Empty>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -432,17 +469,27 @@ function BrokerJobCard({ j, reload }: { j: BrokerJob; reload: () => void }) {
     return done;
   };
   const broker = j.myRole === 'broker';
+  // растаможка «под ключ», рейса нет в списке: всё делается в рейсе — карточка целиком ведёт туда, без ссылок внутри текста
+  if (j.turnkey && j.tripId)
+    return (
+      <Link to={`/trip/${j.tripId}`} className="card stack-s trip-card">
+        <div className="row between wrap">
+          <b className="lcard-title small">{t('Таможенное оформление')}: {cityName(j.points[0])} → {cityName(j.points[j.points.length - 1])}</b>
+          <span className={`status ${j.status === 'completed' ? 'accepted' : j.status === 'cancelled' ? 'declined' : 'sent'}`}>{j.status === 'active' ? t('Перевозчик оформляет') : t(JOB_L[j.status])}</span>
+        </div>
+        <span className="muted small">{t('Растаможка входит в рейс')} №{j.tripId} · {t('цена — в рейсе')}</span>
+      </Link>
+    );
   return (
     <div className="card stack-s">
       <div className="row between wrap">
-        <Link to={`/listing/${j.listingId}`} className="lcard-title small">{t('Таможенное оформление')}: {cityName(j.points[0])} → {cityName(j.points[j.points.length - 1])}</Link>
+        <Link to={`/listing/${j.listingId}`} className="lcard-title small">{t('Таможенное оформление')}: {cityName(j.points[0])} → {cityName(j.points[j.points.length - 1])}<ChevronRight size={16} className="lcard-chev" aria-hidden="true" /></Link>
         <span className={`status ${j.status === 'completed' ? 'accepted' : j.status === 'cancelled' ? 'declined' : 'sent'}`}>{j.turnkey && j.status === 'active' ? t('Перевозчик оформляет') : t(JOB_L[j.status])}</span>
       </div>
       <span className="muted small">
         {broker ? t('Заказчик') : j.turnkey ? t('Перевозчик') : t('Таможенный брокер')}: <Link to={`/company/${j.other.companyId}`}>{j.other.name}</Link>
         {j.price ? ` · ${money(j.price, j.currency)}` : ''}
       </span>
-      {j.turnkey && j.tripId && <span className="muted small">{t('Растаможка входит в рейс')} <Link to={`/trip/${j.tripId}`}>№{j.tripId}</Link> · {t('цена — в рейсе')}</span>}
       {j.status === 'active' && <p className="muted small">{broker ? t('Оформите документы и отметьте, когда таможня пройдена.') : j.turnkey ? t('Перевозчик оформляет документы. Когда он отметит, что таможня пройдена, подтвердите здесь.') : t('Брокер оформляет документы. Когда он отметит, что таможня пройдена, подтвердите здесь.')}</p>}
       {j.status === 'done' && <p className="muted small">{broker ? t('Ждём подтверждения заказчика.') : j.turnkey ? t('Перевозчик отметил, что таможня пройдена. Проверьте и подтвердите.') : t('Брокер отметил, что таможня пройдена. Проверьте и подтвердите.')}{j.autoCompleteAt && ` ${broker ? t('Без ответа заказчика подтвердится само {d}.', { d: fmtWhen(j.autoCompleteAt) }) : t('Если не ответите, подтвердится само {d}.', { d: fmtWhen(j.autoCompleteAt) })}`}</p>}
       <div className="row wrap">

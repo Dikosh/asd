@@ -1,10 +1,10 @@
 // «Мои грузы» и «Мои машины»: списки по статусам и размещение в 4 шага.
 import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Archive, ArrowLeft, ArrowRight, Check, Copy, Package, Pencil, Plus, RotateCcw, Trash2, Truck, Undo2, Users, Zap } from 'lucide-react';
+import { Archive, ArrowLeft, ArrowRight, Check, Copy, History, Package, Pencil, Plus, Route as RouteIcon, RotateCcw, Trash2, Truck, Undo2, Users, Zap } from 'lucide-react';
 import { api, BODY_L, bodyGroups, CARGO_L, cargoGroups, CUR, FLAG_L, fmtDates, fmtWhen, Listing, LOADING_L, money, num, opts, PAY_L, t, todayStr, Trip, useApp, useLoad } from '../core';
 import { Chips, CitySelect, Empty, Field, Loading, SearchSelect, Select, Tabs } from '../ui';
-import { ListingCard } from '../listing';
+import { ListingCard, MenuButton, MenuItem, RouteTitle } from '../listing';
 
 type Kind = 'cargo' | 'truck';
 
@@ -38,6 +38,46 @@ export default function MyListings() {
     setSt(l, 'closed', t('Объявление закрыто'));
   };
   const repeat = (l: Listing) => nav(`${newUrl}?copy=${l.id}`);
+  // на виду — «Отклики» и «Изменить» (или рейс, если менять уже нельзя), остальное — в меню «⋯»
+  const myActions = (l: Listing) => {
+    const canEdit = !l.tripId || (l.kind !== 'truck' && l.trucks > 1);
+    const tripLink = l.tripId ? (l.booked > 1 ? '/cabinet/trips' : `/trip/${l.tripId}`) : null;
+    const tripLabel = l.booked > 1 ? t('Рейсы: {n}', { n: l.booked }) : t('Открыть рейс');
+    if (l.status === 'active') {
+      const more: MenuItem[] = [
+        ...(tripLink && canEdit ? [{ label: tripLabel, icon: <RouteIcon size={16} />, onClick: () => nav(tripLink) }] : []),
+        ...(!l.tripId && !l.boosted ? [{ label: `${t('В топ')} · ${pro ? 'Pro' : `${num(meta.boostPrice)} ₸`}`, icon: <Zap size={16} />, onClick: () => boost(l) }] : []),
+        { label: t('Разместить снова'), icon: <Copy size={16} />, onClick: () => repeat(l) },
+        { label: t('Закрыть'), icon: <Check size={16} />, onClick: () => close(l) },
+      ];
+      return (
+        <div className="my-actions">
+          {l.boostedUntil && <span className="muted small"><Zap size={13} /> {t('В топе до {d}', { d: fmtWhen(l.boostedUntil) })}</span>}
+          <Link to={`/listing/${l.id}`} className="btn soft"><Users size={16} /> {t('Отклики')}{l.responsesCount > 0 && <span className="badge inline">{l.responsesCount}</span>}</Link>
+          {/* у груза на несколько машин рейсов несколько — ведём в список, где видны все */}
+          {canEdit ? <Link to={editUrl(l.id)} className="btn soft"><Pencil size={16} /> {t('Изменить')}</Link>
+            : tripLink && <Link to={tripLink} className="btn primary">{tripLabel}</Link>}
+          <MenuButton label={t('Ещё')} items={more} />
+        </div>
+      );
+    }
+    return (
+      <div className="my-actions">
+        {l.status === 'closed' && (
+          <>
+            {/* сервер не вернёт в активные объявление с истёкшим сроком — для него остаётся «Разместить снова» */}
+            {l.dateTo >= todayStr() && !l.hadTrip && (
+              <button type="button" className="btn soft" onClick={() => setSt(l, 'active', t('Объявление снова активно'))}><Undo2 size={16} /> {t('Вернуть в активные')}</button>
+            )}
+            <button type="button" className="btn soft" onClick={() => repeat(l)}><RotateCcw size={16} /> {t('Разместить снова')}</button>
+            <MenuButton label={t('Ещё')} items={[{ label: t('В архив'), icon: <Archive size={16} />, onClick: () => setSt(l, 'archived', t('Перенесено в архив')) }]} />
+          </>
+        )}
+        {l.status === 'archived' && <button type="button" className="btn soft" onClick={() => repeat(l)}><RotateCcw size={16} /> {t('Разместить снова')}</button>}
+        {l.status === 'removed' && <span className="status declined">{t('Снято модератором')}</span>}
+      </div>
+    );
+  };
 
   return (
     <div className="stack">
@@ -65,41 +105,8 @@ export default function MyListings() {
               key={l.id}
               l={l}
               onChange={reload}
-              footer={
-                <div className="my-actions">
-                  {l.status === 'active' && (
-                    <>
-                      <Link to={`/listing/${l.id}`} className="btn soft"><Users size={16} /> {t('Отклики')}{l.responsesCount > 0 && <span className="badge inline">{l.responsesCount}</span>}</Link>
-                      {/* у груза на несколько машин рейсов несколько — ведём в список, где видны все */}
-                      {l.tripId && (l.booked > 1
-                        ? <Link to="/cabinet/trips" className="btn primary">{t('Рейсы: {n}', { n: l.booked })}</Link>
-                        : <Link to={`/trip/${l.tripId}`} className="btn primary">{t('Открыть рейс')}</Link>)}
-                      {/* пока идут рейсы, у груза на несколько машин можно изменить число машин */}
-                      {(!l.tripId || (l.kind !== 'truck' && l.trucks > 1)) && <Link to={editUrl(l.id)} className="btn soft"><Pencil size={16} /> {t('Изменить')}</Link>}
-                      <button type="button" className="btn soft" onClick={() => repeat(l)}><Copy size={16} /> {t('Разместить снова')}</button>
-                      <button type="button" className="btn ghost" onClick={() => close(l)}><Check size={16} /> {t('Закрыть')}</button>
-                      {!l.tripId && !l.boosted && (
-                        <button type="button" className="btn boost" onClick={() => boost(l)}>
-                          <Zap size={16} /> {t('В топ')} <span className="boost-price">{pro ? 'Pro' : `${num(meta.boostPrice)} ₸`}</span>
-                        </button>
-                      )}
-                      {l.boostedUntil && <span className="muted small"><Zap size={13} /> {t('В топе до {d}', { d: fmtWhen(l.boostedUntil) })}</span>}
-                    </>
-                  )}
-                  {l.status === 'closed' && (
-                    <>
-                      {/* сервер не вернёт в активные объявление с истёкшим сроком — для него остаётся «Разместить снова» */}
-                      {l.dateTo >= todayStr() && !l.hadTrip && (
-                        <button type="button" className="btn soft" onClick={() => setSt(l, 'active', t('Объявление снова активно'))}><Undo2 size={16} /> {t('Вернуть в активные')}</button>
-                      )}
-                      <button type="button" className="btn soft" onClick={() => repeat(l)}><RotateCcw size={16} /> {t('Разместить снова')}</button>
-                      <button type="button" className="btn ghost" onClick={() => setSt(l, 'archived', t('Перенесено в архив'))}><Archive size={16} /> {t('В архив')}</button>
-                    </>
-                  )}
-                  {l.status === 'archived' && <button type="button" className="btn soft" onClick={() => repeat(l)}><RotateCcw size={16} /> {t('Разместить снова')}</button>}
-                  {l.status === 'removed' && <span className="status declined">{t('Снято модератором')}</span>}
-                </div>
-              }
+              hideKind
+              footer={myActions(l)}
             />
           ))}
           {(status === 'archived' ? by('archived').length + by('removed').length : by(status).length) === 0 && (
@@ -276,6 +283,21 @@ export function ListingForm() {
   const formRef = useRef<HTMLFormElement>(null);
   const gone = useRef(false); // форму покидают — черновик больше не пишем
   const vehicles = useLoad(() => (kind === 'truck' ? api<any[]>('/vehicles') : Promise.resolve([])), [kind]);
+  // «Последние маршруты»: 2–3 маршрута из своих прошлых объявлений — подставляются одним нажатием
+  const fresh = !editId && !copyId && !tripId;
+  const mine = useLoad(() => (fresh ? api<Listing[]>(`/listings/mine?kind=${kind}`).catch(() => [] as Listing[]) : Promise.resolve([] as Listing[])), [kind, fresh]);
+  const lastRoutes = (() => {
+    const seen = new Set<string>();
+    const out: string[][] = [];
+    for (const l of mine.data || []) {
+      const key = l.points.join('>');
+      if (seen.has(key) || !l.points.every((p) => city(p))) continue;
+      seen.add(key);
+      out.push(l.points);
+      if (out.length === 3) break;
+    }
+    return out;
+  })();
   const set = (patch: Partial<Form>) => {
     setF((x) => ({ ...x, ...patch }));
     setServerErr(null);
@@ -490,6 +512,11 @@ export function ListingForm() {
     else if (!stepBad.some(Boolean)) save();
   };
 
+  // таможенный брокер нужен только на международном маршруте (точки в разных странах)
+  const intlRoute = new Set(f.points.filter(Boolean).map((p) => city(p!)?.country)).size > 1;
+  useEffect(() => {
+    if (!intlRoute && f.flags.includes('customs')) setF((x) => ({ ...x, flags: x.flags.filter((y) => y !== 'customs') }));
+  }, [intlRoute]); // eslint-disable-line react-hooks/exhaustive-deps
   const steps = [t('Маршрут'), kind === 'cargo' ? t('Груз') : t('Машина'), t('Даты и оплата'), t('Описание')];
   if (!base) return <Loading />;
 
@@ -516,6 +543,8 @@ export function ListingForm() {
           </li>
         ))}
       </ol>
+      {/* на телефоне под полосками — одна строка, как в приложении */}
+      <p className="step-cap only-s" aria-hidden="true">{t('Шаг {n} из 4: {s}', { n: step + 1, s: steps[step] })}</p>
 
       {restored && (
         <div className="info-line draft-note">
@@ -532,6 +561,18 @@ export function ListingForm() {
                 ? t('Откуда и куда везти груз. «Добавить пункт» — город, где водителю нужно оставить часть груза.')
                 : t('Откуда и куда едет машина. «Добавить пункт» — промежуточный город, где водитель будет останавливаться.')}
             </p>
+            {lastRoutes.length > 0 && (
+              <div className="field">
+                <span className="field-label">{t('Последние маршруты')}</span>
+                <div className="chips-select">
+                  {lastRoutes.map((pts) => (
+                    <button type="button" key={pts.join('>')} className={`chip-btn ${f.points.join('>') === pts.join('>') ? 'on' : ''}`} onClick={() => set({ points: [...pts] })}>
+                      <History size={14} /> <RouteTitle points={pts} />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             {f.points.map((p, i) => (
               <Field key={i} label={i === 0 ? t('Откуда') : i === f.points.length - 1 ? t('Куда') : t('Промежуточный пункт')}>
                 <div className="row">
@@ -638,7 +679,7 @@ export function ListingForm() {
               </div>
             </details>
             {/* брокер — отдельная услуга, а не про опасный груз: отметка всегда на виду, по ней брокерам приходит уведомление */}
-            {kind === 'cargo' && meta.flags.includes('customs') && (
+            {kind === 'cargo' && meta.flags.includes('customs') && intlRoute && (
               <label className="switch customs-switch">
                 <input type="checkbox" checked={f.flags.includes('customs')} onChange={(e) => set({ flags: e.target.checked ? [...f.flags, 'customs'] : f.flags.filter((x) => x !== 'customs') })} />
                 <span>

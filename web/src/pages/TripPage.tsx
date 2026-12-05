@@ -87,7 +87,7 @@ function Eta({ trip }: { trip: Trip }) {
 }
 
 /** Краткая карточка рейса для главной и списка рейсов. */
-export function TripSummary({ trip }: { trip: Trip }) {
+export function TripSummary({ trip, note }: { trip: Trip; note?: string }) {
   const { meta } = useApp();
   const pct = trip.status === 'completed' ? 100 : (meta.stages.indexOf(trip.stage) / (meta.stages.length - 1)) * 100;
   return (
@@ -99,11 +99,13 @@ export function TripSummary({ trip }: { trip: Trip }) {
       <div className="progress"><span style={{ width: `${pct}%` }} /></div>
       <div className="row between wrap muted small">
         <span>{trip.myRole === 'carrier' ? `${t('Заказчик')}: ${trip.customer.name}` : `${t('Перевозчик')}: ${trip.carrier.name}`}</span>
-        <span>
-          {trip.status === 'active' && trip.signalLost ? `${t('нет связи с машиной')} · ` : trip.status === 'active' && trip.remainingKm != null ? `${t('Осталось ~{n} км', { n: num(trip.remainingKm) })} · ` : ''}
-          {trip.price != null ? money(trip.price, trip.currency) : ''}
+        {/* части строки — через «·» только между собой, без висящей точки в конце */}
+        <span className="trip-sum-right">
+          {trip.status === 'active' && trip.signalLost && <span className="lost-text"><WifiOff size={14} /> {t('нет связи с машиной')}</span>}
+          {[trip.status === 'active' && !trip.signalLost && trip.remainingKm != null ? t('Осталось ~{n} км', { n: num(trip.remainingKm) }) : '', trip.price != null ? money(trip.price, trip.currency) : ''].filter(Boolean).join(' · ')}
         </span>
       </div>
+      {note && <span className="trip-note"><FileCheck2 size={14} /> {note}</span>}
     </Link>
   );
 }
@@ -280,13 +282,21 @@ function TripFiles({ trip, base, onDone, driverLink = false }: { trip: Trip; bas
   const files = trip.files || [];
   const canAdd = trip.status === 'active' || (!!trip.finishedAt && Date.now() - Date.parse(trip.finishedAt) < 30 * 86400_000);
   const url = (id: number) => (driverLink ? `/api${base}/files/${id}` : `/api/files/${id}`);
-  const upload = async (f: File) => {
+  // «Другой файл» — выбор вида и любой файл; ТТН и фото груза — сразу камерой
+  const [other, setOther] = useState(false);
+  const upload = async (f: File, k = kind, el: HTMLInputElement | null = input.current) => {
     setBusy(true);
-    const ok = await act(async () => api(`${base}/files`, 'POST', { kind, ...(await prepareUpload(f)) }), t('Файл добавлен'));
+    const ok = await act(async () => api(`${base}/files`, 'POST', { kind: k, ...(await prepareUpload(f)) }), t('Файл добавлен'));
     setBusy(false);
-    if (input.current) input.current.value = '';
+    if (el) el.value = '';
     if (ok) onDone();
   };
+  const camera = (k: string, label: string, icon: React.ReactNode, cls: string) => (
+    <label className={`btn ${cls} ${busy ? 'disabled' : ''}`}>
+      {icon} {busy ? t('Отправляем…') : label}
+      <input type="file" hidden accept="image/*" capture="environment" disabled={busy} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0], k, e.target)} />
+    </label>
+  );
   const kinds = Object.keys(FILE_KIND_L);
   return (
     <div className="card stack-s">
@@ -306,9 +316,16 @@ function TripFiles({ trip, base, onDone, driverLink = false }: { trip: Trip; bas
         </div>
       )}
       {canAdd && (
+        <div className="trip-file-btns">
+          {camera('ttn', t('Сфотографировать ТТН'), <FileText size={16} />, 'primary')}
+          {camera('photo', t('Фото груза'), <Camera size={16} />, 'soft')}
+        </div>
+      )}
+      {canAdd && !other && <button type="button" className="link small trip-file-other" onClick={() => setOther(true)}>{t('Другой файл')}</button>}
+      {canAdd && other && (
         <div className="row wrap">
-          <div className="grow"><Select value={kind} onChange={setKind} options={opts(kinds, FILE_KIND_L)} /></div>
-          <label className={`btn primary ${busy ? 'disabled' : ''}`}>
+          <div className="grow"><Select value={kind} onChange={setKind} options={opts(kinds, FILE_KIND_L)} label={t('Вид документа')} /></div>
+          <label className={`btn soft ${busy ? 'disabled' : ''}`}>
             {kind === 'photo' ? <Camera size={16} /> : <Paperclip size={16} />} {busy ? t('Отправляем…') : t('Добавить файл')}
             <input ref={input} type="file" hidden accept="image/*,application/pdf" disabled={busy} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
           </label>
@@ -436,6 +453,8 @@ export default function TripPage() {
   const [onDevice, setOnDevice] = useState(sharesFromThisDevice(id));
   const [assign, setAssign] = useState(false);
   const [answering, setAnswering] = useState(false); // ответ заказчика на рейс без GPS: второй клик не уходит
+  const [navH, setNavH] = useState(60); // высота нижнего меню телефона: кнопка этапа закреплена над ним
+  useEffect(() => { setNavH((document.querySelector('.bottomnav') as HTMLElement | null)?.offsetHeight || 0); }, []);
   const pos = useRef<{ lat: number; lon: number } | null>(null);
   pos.current = trip?.position || null;
 
@@ -500,8 +519,10 @@ export default function TripPage() {
     }
   };
 
+  const stageBar = active && carrier && trip.confirmed && !!next;
+  const gpsOn = trip.shareGps && onDevice;
   return (
-    <div className="stack">
+    <div className={`stack trip-page ${stageBar ? 'has-bar' : ''}`}>
       <button className="link back" onClick={() => nav('/cabinet/trips')}><ArrowLeft size={16} /> {t('Все рейсы')}</button>
       <div className="detail-layout trip-layout">
         <div className="stack">
@@ -580,32 +601,43 @@ export default function TripPage() {
           {active && carrier && trip.confirmed && (
             <div className="card stack-s t-ctl">
               <b>{t('Управление рейсом')}</b>
-              <label className="switch">
-                <input type="checkbox" checked={trip.shareGps && onDevice} onChange={(e) => toggleGps(e.target.checked)} />
-                <span>{t('Делиться GPS с этого устройства')}</span>
+              {/* крупный переключатель: нажимается вся строка, удобно на ходу и в перчатках */}
+              <label className={`gps-toggle ${gpsOn ? 'on' : ''}`}>
+                <Navigation size={22} />
+                <span className="grow">
+                  <b>{t('Делиться GPS с этого устройства')}</b>
+                  {/* «уходит с другого телефона» — только когда позиция действительно приходит; иначе прямо просим включить */}
+                  {!trip.shareGps ? <span className="small muted">{t('Передача GPS по рейсу выключена')}</span>
+                    : onDevice ? <span className="small ok-text">{t('Позиция уходит с этого телефона')}</span>
+                    : trip.position && !trip.signalLost ? <span className="small ok-text">{isDriver ? t('Позиция уходит с другого телефона') : t('Позиция уходит с другого телефона или у водителя по ссылке')}</span>
+                    : <span className="small lost">{t('Позиция не приходит — включите здесь, если этот телефон едет в машине')}</span>}
+                </span>
+                <input type="checkbox" role="switch" checked={gpsOn} onChange={(e) => toggleGps(e.target.checked)} />
               </label>
-              {/* «уходит с другого телефона» — только когда позиция действительно приходит; иначе прямо просим включить */}
-              {!trip.shareGps ? <div className="small muted">{t('Передача GPS по рейсу выключена')}</div>
-                : onDevice ? <div className="small ok-text">{t('Позиция уходит с этого телефона')}</div>
-                : trip.position && !trip.signalLost ? <div className="small ok-text">{isDriver ? t('Позиция уходит с другого телефона') : t('Позиция уходит с другого телефона или у водителя по ссылке')}</div>
-                : <div className="small lost">{t('Позиция не приходит — включите здесь, если этот телефон едет в машине')}</div>}
               {trip.noGps === 'agreed' && <div className="info-line">{t('Рейс без GPS — по согласию с заказчиком. Этапы отмечаются без проверки по карте, GPS можно включить по желанию.')}</div>}
               {trip.noGps === 'asked' && <div className="info-line">{t('Ждём ответа заказчика на рейс без GPS. Пока ответа нет, для выезда нужен GPS.')}</div>}
-              <div className="gps-how">
-                <Smartphone size={18} />
-                <span>{t('Включайте на телефоне, который едет в машине. Пока Ovi открыта, позиция уходит заказчику, а экран не гаснет. Если за рулём другой человек — отправьте ему ссылку для водителя ниже.')}</span>
-              </div>
-
               {trip.shareGps && onDevice && !trip.position && <div className="info-line">{t('Ждём первую позицию с этого телефона. Если она не появится за минуту — проверьте, что геолокация включена и разрешена для сайта.')}</div>}
-              {next && (
-                <button className="btn primary block big" onClick={() => confirmStage(next, trip.kind) && post('stage', { stage: next }, t('Этап обновлён'))}>
-                  <Check size={18} /> {stageAct(next, trip.kind)}
-                </button>
-              )}
               {!next && (
                 <div className="info-line">
                   {t('Доставка отмечена. Ждём подтверждения заказчика.')}
                   {trip.autoCompleteAt && ` ${t('Если он не ответит, рейс завершится сам {d}.', { d: fmtWhen(trip.autoCompleteAt) })}`}
+                </div>
+              )}
+              <details className="opt-block how">
+                <summary><span className="opt-title">{t('Как это работает')}</span></summary>
+                <div className="opt-body gps-how">
+                  <Smartphone size={18} />
+                  <span>{t('Включайте на телефоне, который едет в машине. Пока Ovi открыта, позиция уходит заказчику, а экран не гаснет. Если за рулём другой человек — отправьте ему ссылку для водителя ниже.')}</span>
+                </div>
+              </details>
+              {/* кнопка этапа — внизу экрана над нижним меню, как «Откликнуться» в объявлении; на компьютере — здесь же */}
+              {stageBar && (
+                <div className="stage-bar" style={{ bottom: navH + 8 }}>
+                  {/* телефон заказчика API отдаёт и водителю из команды, пока рейс идёт: ему звонить о погрузке */}
+                  {trip.customer.phone && <a className="btn soft big" href={`tel:${trip.customer.phone}`} aria-label={t('Позвонить заказчику')} title={t('Позвонить заказчику')}><Phone size={20} /></a>}
+                  <button className="btn primary block big" onClick={() => confirmStage(next, trip.kind) && post('stage', { stage: next }, t('Этап обновлён'))}>
+                    <Check size={20} /> {stageAct(next, trip.kind)}
+                  </button>
                 </div>
               )}
               {meta.demo && trip.shareGps && (

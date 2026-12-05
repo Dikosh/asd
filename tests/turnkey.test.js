@@ -46,7 +46,8 @@ async function signIn(reg) {
 const day = (k) => new Date(Date.now() + k * 86400_000).toISOString().slice(0, 10);
 let w = 9;
 // вес разный — иначе сервер сочтёт второе объявление повтором первого
-const cargo = (flags) => ({ kind: 'cargo', points: ['almaty', 'taldykorgan'], bodyType: 'tent', cargoType: 'cement', weight: ++w, dateFrom: day(0), dateTo: day(2), rate: 200000, currency: 'KZT', flags });
+// таможенный брокер нужен только международному грузу — маршрут через границу
+const cargo = (flags) => ({ kind: 'cargo', points: ['almaty', 'bishkek'], bodyType: 'tent', cargoType: 'cement', weight: ++w, dateFrom: day(0), dateTo: day(2), rate: 200000, currency: 'KZT', flags });
 
 test('под ключ: один отклик — рейс и растаможка у одной компании, брокерам отказ', async () => {
   const customer = await signIn({ name: 'Заказчик', companyName: 'Груз Плюс', companyForm: 'ТОО', role: 'customer' });

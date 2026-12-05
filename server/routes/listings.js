@@ -470,9 +470,11 @@ export default function listingRoutes(app) {
         .slice(0, role === 'broker' ? 80 : 12));
       // брокеру в первую очередь интересны международные перевозки — там нужна таможня
       // сначала — объявления, где заказчик прямо отметил «нужен таможенный брокер»
-      const customs = (l) => (l.flags?.includes('customs') ? 2 : 0) + Number(l.international);
+      // брокеру показываем только такие грузы: на внутренних перевозках без таможни ему делать нечего
+      const customs = (l) => (l.flags?.includes('customs') ? 2 : 0) + Number(!!l.international);
       if (role === 'broker') fresh.sort((a, b) => customs(b) - customs(a));
-      out.push({ kind, items: [...matched, ...fresh].slice(0, 8) });
+      const items = [...matched, ...fresh].filter((l) => role !== 'broker' || customs(l) > 0);
+      out.push({ kind, items: items.slice(0, 8) });
     }
     if (recCache.size > 2000) recCache.clear();
     recCache.set(req.user.id, { ver: dataVersion(), at: Date.now(), data: out });
@@ -535,6 +537,8 @@ export default function listingRoutes(app) {
 
   // ---- размещение и управление ----
   const save = async (b) => {
+    // таможенный брокер нужен только на международном маршруте: у внутреннего отметку молча снимаем (и брокерам не рассылаем)
+    b.flags = L.customsOnlyIntl(b.flags || [], new Set(b.points.map((id) => cityById.get(id)?.country)).size > 1);
     const { km } = await route(b.points.map((id) => cityById.get(id)));
     return [
       JSON.stringify(b.points), b.points[0], b.points[b.points.length - 1], b.brand, b.bodyType ?? null, b.cargoType ?? null,

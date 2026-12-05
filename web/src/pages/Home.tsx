@@ -1,9 +1,9 @@
 // Главная: информация о платформе, активный рейс и рекомендации по роли.
 import { Link } from 'react-router-dom';
 import { ArrowRight, Bell, Briefcase, Globe, Inbox, MessageSquare, Route as RouteIcon, Building2, Calculator, LifeBuoy, Package, Plus, ShieldAlert, TrendingUp, Truck, CarFront, Megaphone } from 'lucide-react';
-import { api, companyTitle, Listing, ROLE_L, t, Trip, useApp, useEvent, useLoad } from '../core';
+import { api, companyTitle, Listing, money, ROLE_L, t, Trip, useApp, useEvent, useLoad } from '../core';
 import { Empty, Loading } from '../ui';
-import { ListingCard } from '../listing';
+import { ListingCard, RouteTitle } from '../listing';
 import { TripSummary } from './TripPage';
 
 export default function HomePage() {
@@ -13,11 +13,15 @@ export default function HomePage() {
   // водителю из команды рекомендации грузов не нужны: откликаются владелец и сотрудники
   const rec = useLoad(() => (teamDriver ? Promise.resolve([]) : api<{ kind: 'cargo' | 'truck'; items: (Listing & { matchFor?: number })[] }[]>('/recommendations')), [teamDriver]);
   useEvent('trip position', () => { trips.reload(); });
+  const broker = me!.company.kind === 'broker';
+  // у брокера рейсов нет — вместо «Активного рейса» его заказы на таможенное оформление
+  const jobs = useLoad(() => (broker ? api<BrokerJobBrief[]>('/broker-jobs') : Promise.resolve([] as BrokerJobBrief[])), [broker]);
+  useEvent('notify', () => { if (broker) jobs.reload(); });
   const active = trips.data?.find((x) => x.status === 'active');
   const role = me!.user.role;
   const c = me!.company;
   const n = me!.counters;
-  // главные действия роли: первая кнопка — основная, число — только когда есть новое
+  // главные действия роли: первая кнопка — основная, точка — только когда есть новое
   type Act = { to: string; icon: React.ReactNode; label: string; n?: number };
   const trips_: Act = { to: '/cabinet/trips', icon: <RouteIcon size={20} />, label: t('Мои рейсы'), n: n.trips };
   const responses: Act = { to: '/cabinet/responses', icon: <Inbox size={20} />, label: t('Отклики'), n: n.responses };
@@ -27,11 +31,11 @@ export default function HomePage() {
   const postCargo: Act = { to: '/my/cargo/new', icon: <Plus size={20} />, label: t('Разместить груз') };
   const postTruck: Act = { to: '/my/truck/new', icon: <Plus size={20} />, label: t('Разместить транспорт') };
   const acts: Act[] = teamDriver
-    ? [{ ...trips_, label: t('Мой рейс') }, { to: '/notifications', icon: <Bell size={20} />, label: t('Уведомления'), n: n.notifications }]
+    ? [{ ...trips_, label: t('Мой рейс'), n: 0 }, { to: '/notifications', icon: <Bell size={20} />, label: t('Уведомления'), n: n.notifications }]
     : role === 'customer' ? [postCargo, findTruck, responses, trips_]
     : role === 'carrier' ? [findCargo, postTruck, trips_, messages]
     : role === 'broker' ? [
-        { to: '/search/cargo?flags=customs', icon: <Package size={20} />, label: t('Грузы, где нужен брокер') },
+        { to: '/search/cargo?flags=customs&intl=1', icon: <Package size={20} />, label: t('Грузы, где нужен брокер') },
         { to: '/search/cargo?intl=1', icon: <Globe size={20} />, label: t('Международные грузы') },
         { to: '/services?cat=mine', icon: <Megaphone size={20} />, label: t('Моя карточка услуг') },
         messages,
@@ -47,13 +51,13 @@ export default function HomePage() {
         <div>
           <div className="muted-on-blue">{t(ROLE_L[role])} · {companyTitle(c)}</div>
           <h1>{t('Здравствуйте, {name}!', { name: me!.user.name.split(' ')[0] })}</h1>
-          <p>{t('Ovi — биржа грузов и транспорта. Все участники перевозок здесь: заказчики, перевозчики, логисты, экспедиторы и таможенные брокеры. Договаривайтесь в чате, а рейс видно на карте.')}</p>
         </div>
         <div className="hero-actions">
           {acts.map((x, i) => (
             <Link key={x.to} to={x.to} className={i === 0 ? 'main' : ''}>
               {x.icon}<span>{x.label}</span>
-              {!!x.n && <b className="badge">{x.n > 99 ? '99+' : x.n}</b>}
+              {/* число — только в нижнем меню и у колокольчика, здесь достаточно точки */}
+              {!!x.n && <i className="new-dot" role="img" aria-label={t('Есть новое')} />}
             </Link>
           ))}
         </div>
@@ -71,6 +75,33 @@ export default function HomePage() {
         </Link>
       )}
 
+      {broker ? (
+        <section>
+          <div className="section-head">
+            <h2>{t('Мои заказы на оформление')}</h2>
+            <Link to="/cabinet/trips">{t('Все заказы')} <ArrowRight size={15} /></Link>
+          </div>
+          {jobs.loading ? <Loading /> : (jobs.data || []).some(openJob) ? (
+            <div className="list">
+              {jobs.data!.filter(openJob).slice(0, 3).map((j) => (
+                <Link key={j.id} to="/cabinet/trips" className="card trip-card">
+                  <div className="row between wrap">
+                    <b className="trip-route"><RouteTitle points={j.points} /></b>
+                    <span className="status sent">{t(JOB_L[j.status])}</span>
+                  </div>
+                  <div className="muted small">{t('Заказчик')}: {j.other.name}{j.price ? ` · ${money(j.price, j.currency)}` : ''}</div>
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <div className="card">
+              <Empty icon={<Package size={26} />} title={t('Заказов на оформление нет')} text={t('Заказ появится, когда заказчик выберет вас брокером по своему грузу.')}>
+                <Link to="/search/cargo?flags=customs&intl=1" className="btn soft">{t('Грузы, где нужен брокер')}</Link>
+              </Empty>
+            </div>
+          )}
+        </section>
+      ) : (
       <section>
         <div className="section-head">
           <h2>{teamDriver ? t('Ваш рейс') : t('Активный рейс')}</h2>
@@ -80,12 +111,16 @@ export default function HomePage() {
           <TripSummary trip={active} />
         ) : (
           <div className="card">
-            <Empty icon={<Truck size={26} />} title={t('Активных рейсов нет')} text={teamDriver ? t('Рейс появится здесь, когда компания назначит вас водителем.') : t('Рейс появится, когда отклик будет принят.')}>
-              <Link to="/cabinet/trips" className="btn soft">{t('Открыть рейсы')}</Link>
+            <Empty icon={<Truck size={26} />} title={t('Активных рейсов нет')} text={teamDriver ? t('Рейс появится здесь, когда компания назначит вас водителем.') : t('Рейс появится, когда вы примете отклик на своё объявление или примут ваш отклик.')}>
+              {/* пустой список рейсов ничего не даст — ведём туда, откуда рейс появится; логисту «Разместить груз» уже есть плиткой выше */}
+              {!teamDriver && (role === 'customer'
+                ? <Link to="/my/cargo/new" className="btn soft"><Plus size={16} /> {t('Разместить груз')}</Link>
+                : <Link to="/search/cargo" className="btn soft"><Package size={16} /> {t('Найти груз')}</Link>)}
             </Empty>
           </div>
         )}
       </section>
+      )}
 
       <nav className="quick" aria-label={t('Сервисы')}>
         <Link to="/tools"><Calculator size={20} /><b>{t('Инструменты')}</b><span>{t('Расстояние, стоимость рейса, нагрузка на оси')}</span></Link>
@@ -120,8 +155,8 @@ export default function HomePage() {
             <Link to={`/search/${group.kind}`}>{t('Весь поиск')} <ArrowRight size={15} /></Link>
           </div>
           {group.items.some((i) => i.match) && <p className="muted small">{t('Сначала показаны объявления, подобранные под ваши активные объявления по маршруту, датам и вместимости.')}</p>}
-          <div className="list">
-            {group.items.map((l) => <ListingCard key={l.id} l={l} onChange={rec.reload} />)}
+          <div className="list rec-list">
+            {group.items.map((l) => <ListingCard key={l.id} l={l} onChange={rec.reload} hideKind />)}
             {group.items.length === 0 && <div className="card"><Empty title={t('Пока нет подходящих объявлений')} /></div>}
           </div>
         </section>
@@ -129,3 +164,8 @@ export default function HomePage() {
     </div>
   );
 }
+
+/** Заказ брокера на таможенное оформление — для блока на главной. */
+interface BrokerJobBrief { id: number; points: string[]; status: string; price: number | null; currency: string; other: { name: string } }
+const JOB_L: Record<string, string> = { active: 'Брокер оформляет', done: 'Ждёт подтверждения' };
+const openJob = (j: BrokerJobBrief) => j.status === 'active' || j.status === 'done';

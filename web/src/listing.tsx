@@ -25,18 +25,18 @@ export function RouteTitle({ points }: { points: string[] }) {
 export function SpecChips({ l, hideCustoms }: { l: Pick<Listing, 'kind' | 'cargoType' | 'bodyType' | 'weight' | 'volume' | 'loading' | 'brand'> & Partial<Pick<Listing, 'adrClass' | 'flags' | 'vehicleKind' | 'licenses'>>; hideCustoms?: boolean }) {
   return (
     <div className="chips">
-      {l.kind === 'relocation' && l.vehicleKind && <span className="chip strong">{t(RELOC_VEHICLE_L[l.vehicleKind])}</span>}
-      {l.kind !== 'cargo' && l.brand && <span className="chip strong">{l.brand}</span>}
-      {l.kind === 'relocation' && l.licenses && l.licenses.length > 0 && <span className="chip docflag">{t('Права: {list}', { list: l.licenses.map(licenseLabel).join(', ') })}</span>}
-      {l.cargoType && <span className="chip strong">{t(CARGO_L[l.cargoType])}</span>}
+      {l.kind === 'relocation' && l.vehicleKind && <span className="chip">{t(RELOC_VEHICLE_L[l.vehicleKind])}</span>}
+      {l.kind !== 'cargo' && l.brand && <span className="chip">{l.brand}</span>}
+      {l.kind === 'relocation' && l.licenses && l.licenses.length > 0 && <span className="chip">{t('Права: {list}', { list: l.licenses.map(licenseLabel).join(', ') })}</span>}
+      {l.cargoType && <span className="chip">{t(CARGO_L[l.cargoType])}</span>}
       {l.bodyType && <span className="chip">{t(BODY_L[l.bodyType])}</span>}
       {l.weight != null && <span className="chip">{num(l.weight)} {t('т')}</span>}
       {l.volume != null && <span className="chip">{num(l.volume)} {t('м³')}</span>}
       {l.adrClass != null && <span className="chip adr"><TriangleAlert size={12} /> ADR {l.adrClass}</span>}
       {/* «Нужен таможенный брокер» брокеру уже показан меткой вверху карточки — второй раз не повторяем */}
-      {l.flags?.filter((x) => !(hideCustoms && x === 'customs')).map((x) => <span className="chip docflag" key={x}>{t(FLAG_L[x])}</span>)}
+      {l.flags?.filter((x) => !(hideCustoms && x === 'customs')).map((x) => <span className="chip" key={x}>{t(FLAG_L[x])}</span>)}
       {l.loading.map((x) => (
-        <span className="chip light" key={x}>{t(LOADING_L[x])}</span>
+        <span className="chip" key={x}>{t(LOADING_L[x])}</span>
       ))}
     </div>
   );
@@ -116,14 +116,11 @@ export function useShare() {
   };
 }
 
-/** Меню «Действия»: открыть, отметить, заметка, поделиться, скрыть, пожаловаться. На телефоне открывается листом снизу. */
-function ActionsMenu({ l, onChange }: { l: Listing; onChange: () => void }) {
-  const { act } = useApp();
-  const nav = useNavigate();
-  const share = useShare();
+export type MenuItem = { label: string; icon: React.ReactNode; onClick: () => void; danger?: boolean };
+/** Кнопка с меню: у верхнего края раскрывается вниз, на телефоне — лист снизу экрана, стрелки и Esc работают. */
+export function MenuButton({ label, text, items, children }: { label: string; text?: string; items: MenuItem[]; children?: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const [below, setBelow] = useState(false);
-  const [modal, setModal] = useState<'note' | 'complaint' | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -154,12 +151,12 @@ function ActionsMenu({ l, onChange }: { l: Listing; onChange: () => void }) {
     menu.current.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true });
   }, [open]);
   const onKey = (e: React.KeyboardEvent) => {
-    const items = Array.from(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') || []).filter((x) => x.getClientRects().length > 0);
-    if (!items.length) return;
-    const i = items.indexOf(document.activeElement as HTMLElement);
+    const all = Array.from(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') || []).filter((x) => x.getClientRects().length > 0);
+    if (!all.length) return;
+    const i = all.indexOf(document.activeElement as HTMLElement);
     const go = (n: number) => {
       e.preventDefault();
-      items[(n + items.length) % items.length].focus();
+      all[(n + all.length) % all.length].focus();
     };
     if (e.key === 'ArrowDown') go(i + 1);
     else if (e.key === 'ArrowUp') go(i < 0 ? -1 : i - 1);
@@ -167,20 +164,12 @@ function ActionsMenu({ l, onChange }: { l: Listing; onChange: () => void }) {
     else if (e.key === 'End') go(-1);
     else if (e.key === 'Tab') setOpen(false);
   };
-  const mark = async (body: object, ok: string) => {
-    setOpen(false);
-    if (await act(() => api(`/listings/${l.id}/mark`, 'POST', body), ok)) onChange();
-  };
-  const blockCompany = async () => {
-    setOpen(false);
-    if (!confirm(t('Скрыть все объявления компании «{name}»? Вернуть можно в кабинете, в чёрном списке.', { name: l.company.name }))) return;
-    if (await act(() => api(`/companies/${l.company.id}/block`, 'POST', { on: true }), t('Объявления компании скрыты'))) onChange();
-  };
   return (
     <div className={`menu-wrap ${open ? 'open' : ''}`} ref={box}>
       <button
         ref={btn}
-        className="btn soft"
+        type="button"
+        className={`btn soft ${text ? '' : 'menu-icon'}`}
         onClick={() => setOpen(!open)}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown' && !open) {
@@ -190,37 +179,56 @@ function ActionsMenu({ l, onChange }: { l: Listing; onChange: () => void }) {
         }}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={t('Действия')}
-        title={t('Действия')}
+        aria-label={label}
+        title={label}
       >
-        <MoreHorizontal size={17} /> <span className="hide-s">{t('Действия')}</span>
+        <MoreHorizontal size={17} />{text && <span className="hide-s">{text}</span>}
       </button>
       {open && (
         <>
           <div className="menu-backdrop" onClick={() => setOpen(false)} aria-hidden="true" />
-          <div className={`menu actions-menu ${below ? 'below' : ''}`} role="menu" aria-label={t('Действия')} ref={menu} onKeyDown={onKey}>
-            <button role="menuitem" onClick={() => nav(`/listing/${l.id}`)}><ExternalLink size={16} /> {t('Открыть')}</button>
-            <button role="menuitem" onClick={() => mark({ marked: !l.mark.marked }, l.mark.marked ? t('Отметка снята') : t('Добавлено в «Отмеченные»'))}>
-              {l.mark.marked ? <BookmarkCheck size={16} /> : <Bookmark size={16} />} {l.mark.marked ? t('Снять отметку') : t('Отметить')}
-            </button>
-            <button role="menuitem" onClick={() => { setOpen(false); setModal('note'); }}><StickyNote size={16} /> {t('Заметка')}</button>
-            <button role="menuitem" onClick={() => { setOpen(false); share(l); }}><Share2 size={16} /> {t('Поделиться')}</button>
-            {!l.mine && (
-              <>
-                <button role="menuitem" onClick={() => mark({ hidden: !l.mark.hidden }, l.mark.hidden ? t('Объявление возвращено') : t('Объявление скрыто'))}>
-                  {l.mark.hidden ? <Eye size={16} /> : <EyeOff size={16} />} {l.mark.hidden ? t('Вернуть в выдачу') : t('Скрыть')}
-                </button>
-                <button role="menuitem" onClick={blockCompany}><Ban size={16} /> {t('Скрыть все от этой компании')}</button>
-                <button role="menuitem" className="danger" onClick={() => { setOpen(false); setModal('complaint'); }}><Flag size={16} /> {t('Пожаловаться')}</button>
-              </>
-            )}
-            <button role="menuitem" className="menu-cancel" onClick={() => close(true)}><X size={16} /> {t('Закрыть')}</button>
+          <div className={`menu actions-menu ${below ? 'below' : ''}`} role="menu" aria-label={label} ref={menu} onKeyDown={onKey}>
+            {items.map((x) => (
+              <button key={x.label} type="button" role="menuitem" className={x.danger ? 'danger' : ''} onClick={() => { setOpen(false); x.onClick(); }}>{x.icon} {x.label}</button>
+            ))}
+            <button type="button" role="menuitem" className="menu-cancel" onClick={() => close(true)}><X size={16} /> {t('Закрыть')}</button>
           </div>
         </>
       )}
+      {children}
+    </div>
+  );
+}
+
+/** Меню «Действия»: открыть, отметить, заметка, поделиться, скрыть, пожаловаться. */
+function ActionsMenu({ l, onChange }: { l: Listing; onChange: () => void }) {
+  const { act } = useApp();
+  const nav = useNavigate();
+  const share = useShare();
+  const [modal, setModal] = useState<'note' | 'complaint' | null>(null);
+  const mark = async (body: object, ok: string) => {
+    if (await act(() => api(`/listings/${l.id}/mark`, 'POST', body), ok)) onChange();
+  };
+  const blockCompany = async () => {
+    if (!confirm(t('Скрыть все объявления компании «{name}»? Вернуть можно в кабинете, в чёрном списке.', { name: l.company.name }))) return;
+    if (await act(() => api(`/companies/${l.company.id}/block`, 'POST', { on: true }), t('Объявления компании скрыты'))) onChange();
+  };
+  const items: MenuItem[] = [
+    { label: t('Открыть'), icon: <ExternalLink size={16} />, onClick: () => nav(`/listing/${l.id}`) },
+    { label: l.mark.marked ? t('Снять отметку') : t('Отметить'), icon: l.mark.marked ? <BookmarkCheck size={16} /> : <Bookmark size={16} />, onClick: () => mark({ marked: !l.mark.marked }, l.mark.marked ? t('Отметка снята') : t('Добавлено в «Отмеченные»')) },
+    { label: t('Заметка'), icon: <StickyNote size={16} />, onClick: () => setModal('note') },
+    { label: t('Поделиться'), icon: <Share2 size={16} />, onClick: () => share(l) },
+    ...(!l.mine ? [
+      { label: l.mark.hidden ? t('Вернуть в выдачу') : t('Скрыть'), icon: l.mark.hidden ? <Eye size={16} /> : <EyeOff size={16} />, onClick: () => mark({ hidden: !l.mark.hidden }, l.mark.hidden ? t('Объявление возвращено') : t('Объявление скрыто')) },
+      { label: t('Скрыть все от этой компании'), icon: <Ban size={16} />, onClick: blockCompany },
+      { label: t('Пожаловаться'), icon: <Flag size={16} />, onClick: () => setModal('complaint'), danger: true },
+    ] : []),
+  ];
+  return (
+    <MenuButton label={t('Действия')} items={items}>
       {modal === 'note' && <NoteModal l={l} onClose={() => setModal(null)} onSaved={onChange} />}
       {modal === 'complaint' && <ComplaintModal listingId={l.id} onClose={() => setModal(null)} />}
-    </div>
+    </MenuButton>
   );
 }
 
@@ -303,61 +311,93 @@ export function AcceptResponseModal({ r, mode = 'accept', listingRate, onConfirm
   );
 }
 
-/** Можно ли откликнуться на объявление (не своё, активно, не в рейсе, нет ожидающего отклика). */
-export const canRespondTo = (l: Listing) => !l.mine && !l.company.sample && l.status === 'active' && !l.full && l.myResponse?.status !== 'sent';
+/** Можно ли откликнуться на объявление (не своё, активно, не в рейсе, нет ожидающего отклика).
+ *  Брокер предлагает услуги только по грузу: отклик брокера на машину сервер всё равно отклоняет. */
+export const canRespondTo = (l: Listing, broker = false) => !l.mine && !l.company.sample && l.status === 'active' && !l.full && l.myResponse?.status !== 'sent' && !(broker && l.kind !== 'cargo');
 
-export function ListingCard({ l, onChange, footer }: { l: Listing; onChange: () => void; footer?: React.ReactNode }) {
+/** Характеристики одной строкой текста: «Зерно · Тент · 22 т · 92 м³ · Верхняя · Безнал с НДС». */
+export function specLine(l: Listing) {
+  return [
+    l.kind === 'relocation' && l.vehicleKind ? t(RELOC_VEHICLE_L[l.vehicleKind]) : '',
+    l.kind !== 'cargo' ? l.brand : '',
+    l.kind === 'relocation' && l.licenses?.length ? t('Права: {list}', { list: l.licenses.map(licenseLabel).join(', ') }) : '',
+    l.cargoType ? t(CARGO_L[l.cargoType]) : '',
+    l.bodyType ? t(BODY_L[l.bodyType]) : '',
+    l.weight != null ? `${num(l.weight)} ${t('т')}` : '',
+    l.volume != null ? `${num(l.volume)} ${t('м³')}` : '',
+    ...l.loading.map((x) => t(LOADING_L[x])),
+    ...l.payTerms.map((p) => t(PAY_L[p])),
+  ].filter(Boolean).join(' · ');
+}
+
+/**
+ * Компактная карточка: маршрут и цена в одну строку, сводка и характеристики — по строке текста, одни метки,
+ * компания с рейтингом и ролью — одной строкой. На телефон помещается 2,5–3 карточки.
+ * hideKind — список уже ограничен одним видом (поиск грузов, мои машины): метку вида не повторяем.
+ */
+export function ListingCard({ l, onChange, footer, hideKind }: { l: Listing; onChange: () => void; footer?: React.ReactNode; hideKind?: boolean }) {
   const { routeName, me } = useApp();
   const nav = useNavigate();
   const broker = me?.company.kind === 'broker';
-  const customs = l.flags?.includes('customs');
-  const respond = canRespondTo(l);
-  // карточка нажимается целиком; кнопки, ссылки, меню и окна внутри неё работают как раньше
+  // «Нужен таможенный брокер» — только у международного груза (старые внутренние объявления с отметкой её не показывают)
+  const customs = !!l.flags?.includes('customs') && !!l.international;
+  const respond = canRespondTo(l, broker);
+  // карточка нажимается целиком; кнопки, меню и окна внутри неё работают как раньше
   const openCard = (e: React.MouseEvent) => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
     if ((e.target as Element).closest?.('a, button, input, textarea, select, label, .menu-wrap, .overlay')) return;
     if (window.getSelection()?.toString()) return;
     nav(`/listing/${l.id}`);
   };
+  const perKm = l.rate && l.distanceKm > 0 && l.currency === 'KZT' ? `${num(Math.round(l.rate / l.distanceKm))} ₸/${t('км')}` : '';
+  const summary = [
+    `${num(l.distanceKm)} ${t('км')}`,
+    fmtDates(l.dateFrom, l.dateTo),
+    perKm,
+    l.rate && l.trucks > 1 ? t('за одну машину') : '',
+    l.detourKm ? t('крюк ~{n} км', { n: l.detourKm }) : '',
+    l.mine ? t('просмотров: {n}', { n: l.views }) : '',
+  ].filter(Boolean).join(' · ');
+  const spec = specLine(l);
+  const docs = (l.flags || []).filter((x) => x !== 'customs' || (customs && !broker));
+  const tags = [
+    // плохая репутация — первой меткой, а не в строке компании: там она вытесняла название
+    l.company.indicator === 'red' && <span key="red" className="tag red">{l.company.banned ? t('Заблокирована') : t('Плохая репутация')}</span>,
+    !hideKind && <span key="kind" className={`tag ${l.kind}`}>{t(KIND_L[l.kind])}</span>,
+    l.boosted && <span key="top" className="tag top"><Zap size={12} /> {t('В топе')}</span>,
+    customs && broker && <span key="customs" className="tag customs"><FileCheck2 size={12} /> {t(FLAG_L.customs)}</span>,
+    l.international && <span key="intl" className="tag intl"><Globe2 size={12} /> {t('Международный')}</span>,
+    l.match && <span key="match" className="tag match">{t('Совпадение {n}%', { n: l.match.score })}</span>,
+    l.partner && <span key="partner" className="tag partner"><Handshake size={12} /> {t('Партнёр')}</span>,
+    l.mark.marked && <span key="marked" className="tag marked"><BookmarkCheck size={12} /> {t('Отмечено')}</span>,
+    l.myResponse?.status === 'sent' && <span key="sent" className="tag sent">{t('Вы откликнулись')}</span>,
+    l.tripId && <span key="trip" className="tag trip">{t('В рейсе')}</span>,
+    l.kind !== 'truck' && l.trucks > 1 && <span key="trucks" className="tag">{l.booked > 0 ? t('Машин: {a} из {b}', { a: l.booked, b: l.trucks }) : t('Нужно машин: {n}', { n: l.trucks })}</span>,
+    l.adrClass != null && <span key="adr" className="tag adr"><TriangleAlert size={12} /> ADR {l.adrClass}</span>,
+    ...docs.map((x) => <span key={`f-${x}`} className="tag">{t(FLAG_L[x])}</span>),
+  ].filter(Boolean);
   return (
     <article className={`card lcard tappable lcard-${l.kind} ${l.boosted ? 'boosted' : ''}`} onClick={openCard}>
-      <div className="lcard-top">
-        <div>
-          <div className="lcard-tags">
-            <span className={`tag ${l.kind}`}>{t(KIND_L[l.kind])}</span>
-            {l.boosted && <span className="tag top"><Zap size={12} /> {t('В топе')}</span>}
-            {customs && broker && <span className="tag customs"><FileCheck2 size={12} /> {t(FLAG_L.customs)}</span>}
-            {l.international && <span className="tag intl"><Globe2 size={12} /> {t('Международный')}</span>}
-            {l.match && <span className="tag match">{t('Совпадение {n}%', { n: l.match.score })}</span>}
-            {l.partner && <span className="tag partner"><Handshake size={12} /> {t('Партнёр')}</span>}
-            {l.mark.marked && <span className="tag marked"><BookmarkCheck size={12} /> {t('Отмечено')}</span>}
-            {l.myResponse?.status === 'sent' && <span className="tag sent">{t('Вы откликнулись')}</span>}
-            {l.tripId && <span className="tag trip">{t('В рейсе')}</span>}
-            {l.kind !== 'truck' && l.trucks > 1 && <span className="tag">{l.booked > 0 ? t('Машин: {a} из {b}', { a: l.booked, b: l.trucks }) : t('Нужно машин: {n}', { n: l.trucks })}</span>}
-          </div>
-          <Link to={`/listing/${l.id}`} className="lcard-title"><RouteTitle points={l.points} /><ChevronRight size={18} className="lcard-chev" aria-hidden="true" /></Link>
-          <div className="muted small">
-            {num(l.distanceKm)} {t('км')} · {fmtDates(l.dateFrom, l.dateTo)}
-            {l.detourKm ? ` · ${t('крюк ~{n} км', { n: l.detourKm })}` : ''}
-            {l.mine ? ` · ${t('просмотров: {n}', { n: l.views })}` : ''}
-          </div>
-        </div>
-        <RateBlock l={l} />
+      {tags.length > 0 && <div className="lcard-tags">{tags}</div>}
+      <div className="lcard-head">
+        <Link to={`/listing/${l.id}`} className="lcard-title"><RouteTitle points={l.points} /><ChevronRight size={18} className="lcard-chev" aria-hidden="true" /></Link>
+        <b className="lcard-rate">{money(l.rate, l.currency)}</b>
       </div>
-      <SpecChips l={l} hideCustoms={customs && broker} />
-      {l.payTerms.length > 0 && <div className="muted small">{l.payTerms.map((p) => t(PAY_L[p])).join(' · ')}</div>}
-      {l.description && <p className="desc">{l.description}</p>}
+      <div className="lcard-sum">{summary}</div>
+      {spec && <div className="lcard-spec">{spec}</div>}
+      {l.description && <p className="desc lcard-desc">{l.description}</p>}
       {l.mark.note && <p className="note"><StickyNote size={14} /> {l.mark.note}</p>}
       <div className="lcard-foot">
-        {/* кто разместил: заказчик, логист, перевозчик — водителю важно, с кем он договаривается */}
-        <div className="lcard-who"><CompanyBadge c={l.company} />{ROLE_L[l.company.kind] && <span className="muted small">{t(ROLE_L[l.company.kind])}</span>}</div>
+        {/* кто разместил: заказчик, логист, перевозчик — водителю важно, с кем он договаривается; карточка целиком ведёт в объявление, компания там же — ссылкой */}
+        {/* на своих объявлениях строка своей компании ничего не говорит */}
+        {!l.mine && <div className="lcard-who"><CompanyBadge c={l.company} link={false} warn={false} />{ROLE_L[l.company.kind] && <span className="muted small">· {t(ROLE_L[l.company.kind])}</span>}</div>}
         <div className={`row ${footer ? '' : 'lcard-actions'}`}>
           {footer ?? (
             <>
               {!l.mine && l.user.phone && <ContactButtons phone={l.user.phone} text={`${t('Здравствуйте! Пишу по объявлению на Ovi')}: ${routeName(l.points)}`} />}
               <ActionsMenu l={l} onChange={onChange} />
               {respond
-                ? <Link to={`/listing/${l.id}#respond`} className="btn primary lcard-go">{t('Откликнуться')}</Link>
+                ? <Link to={`/listing/${l.id}#respond`} className="btn primary lcard-go">{broker ? t('Предложить услуги') : t('Откликнуться')}</Link>
                 : <Link to={`/listing/${l.id}`} className="btn soft lcard-go">{t('Открыть')}</Link>}
             </>
           )}
