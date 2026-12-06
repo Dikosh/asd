@@ -3,7 +3,7 @@ import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Archive, ArrowLeft, ArrowRight, Check, Copy, History, Package, Pencil, Plus, Route as RouteIcon, RotateCcw, Trash2, Truck, Undo2, Users, Zap } from 'lucide-react';
 import { api, BODY_L, bodyGroups, CARGO_L, cargoGroups, CUR, FLAG_L, fmtDates, fmtWhen, Listing, LOADING_L, money, num, opts, PAY_L, t, todayStr, Trip, useApp, useLoad } from '../core';
-import { Chips, CitySelect, Empty, Field, Loading, SearchSelect, Select, Tabs } from '../ui';
+import { Chips, CitySelect, Empty, Field, Loading, LoadError, SearchSelect, Select, Tabs } from '../ui';
 import { ListingCard, MenuButton, MenuItem, RouteTitle } from '../listing';
 import { AiFill, AiListing, AiNote } from '../ai';
 
@@ -18,7 +18,7 @@ export default function MyListings() {
   const { act, me, meta, reloadMe } = useApp();
   const nav = useNavigate();
   const [status, setStatus] = useState('active');
-  const { data, loading, reload } = useLoad(() => api<Listing[]>(`/listings/mine?kind=${kind}`), [kind]);
+  const { data, loading, error, reload } = useLoad(() => api<Listing[]>(`/listings/mine?kind=${kind}`), [kind]);
   const by = (s: string) => (data || []).filter((l) => l.status === s);
   const setSt = async (l: Listing, s: string, ok: string) => (await act(() => api(`/listings/${l.id}/status`, 'POST', { status: s }), ok)) && reload();
   const pro = !!me?.company.pro;
@@ -99,7 +99,7 @@ export default function MyListings() {
         value={status}
         onChange={setStatus}
       />
-      {loading ? <Loading /> : (
+      {loading ? <Loading /> : error && !data ? <LoadError error={error} onRetry={reload} /> : (
         <div className="list">
           {(status === 'archived' ? [...by('removed'), ...by('archived')] : by(status)).map((l) => (
             <ListingCard

@@ -512,9 +512,22 @@ export default function listingRoutes(app) {
   // ---- сохранённые поиски и подписки ----
   const alertLimit = (user) => (q1('SELECT pro FROM company_stats WHERE id = ?', user.company_id).pro ? L.PLAN.pro.alerts : L.PLAN.free.alerts);
   app.get('/api/searches', auth, (req, res) => {
+    // «+N новых»: подходящие под поиск объявления других компаний, появившиеся после последнего открытия поиска
+    const pools = {};
+    const pool = (kind) => (pools[kind] ??= L.lightListings(req.user, kind, { exceptCompany: req.user.company_id, samples: false }));
     res.json(
-      q('SELECT id, kind, name, params, notify FROM searches WHERE user_id = ? ORDER BY id DESC', req.user.id).map((s) => ({ ...s, notify: !!s.notify, params: L.j(s.params, {}) })),
+      q('SELECT id, kind, name, params, notify, seen_at, created_at FROM searches WHERE user_id = ? ORDER BY id DESC', req.user.id).map(({ seen_at, created_at, ...s }) => {
+        const params = L.j(s.params, {});
+        const since = seen_at || created_at;
+        const newCount = L.KINDS.includes(s.kind) ? pool(s.kind).filter((l) => l.createdAt > since && passes(l, params)).length : 0;
+        return { ...s, notify: !!s.notify, params, newCount };
+      }),
     );
+  });
+  // поиск открыли — новые по нему просмотрены
+  app.post('/api/searches/:id/seen', auth, (req, res) => {
+    run('UPDATE searches SET seen_at = ? WHERE id = ? AND user_id = ?', L.now(), Number(req.params.id), req.user.id);
+    res.json({ ok: true });
   });
   app.post('/api/searches', auth, (req, res) => {
     const b = parse(z.object({ kind: z.enum(L.KINDS), name: z.string().trim().min(1).max(80), params: z.record(z.enum(FILTER_KEYS), z.string().max(120)), notify: z.boolean().default(false) }), req.body);

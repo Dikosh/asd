@@ -2410,6 +2410,7 @@ export const EN: Record<string, string> = {
   "Запись не подходит — попробуйте ещё раз": "The recording doesn’t work — try again",
   "Запись слишком длинная — говорите до минуты": "The recording is too long — keep it under a minute",
   "Разрешите доступ к микрофону в настройках телефона": "Allow microphone access in your phone settings",
+  "Не удалось загрузить": "Could not load",
   "Открыть поиск": "Open search",
   "Разместить объявление": "Post a listing",
   "Открыть объявление": "Open listing",
@@ -2470,4 +2471,8 @@ export const EN: Record<string, string> = {
   "Помощник ещё отвечает на прошлое сообщение": "The assistant is still answering your previous message",
   "Помощник на сегодня исчерпан для вашей компании — попробуйте завтра": "Your company has used up the assistant for today — try tomorrow",
   "Это действие уже выполнено, отменено или устарело — попросите помощника ещё раз": "This action is already done, cancelled or outdated — ask the assistant again",
+  "Откуда — куда": "From — to",
+  "Мои поиски": "My searches",
+  "ещё условий: {n}": "{n} more filters",
+  "Новых: {n}": "New: {n}",
 };

@@ -3,9 +3,9 @@
 // а после возврата из объявления поиск остаётся тем же и на том же месте.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeftRight, ArrowUpDown, BadgeCheck, Bell, BellOff, BellRing, Check, ChevronDown, FileCheck2, HelpCircle, History, List, Map as MapIcon, PanelLeftClose, Plus, Save, Search, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowLeftRight, ArrowUpDown, BadgeCheck, Bell, BellOff, BellRing, Bookmark, Check, ChevronDown, ChevronRight, FileCheck2, HelpCircle, History, List, Map as MapIcon, PanelLeftClose, Plus, Save, Search, SlidersHorizontal, X } from 'lucide-react';
 import { api, BODY_L, CARGO_L, cargoGroups, COUNTRY_L, FLAG_L, fmtDates, Listing, LOADING_L, money, num, opts, PAY_L, t, useApp, useLoad } from '../core';
-import { Chips, CitySelect, Empty, Field, Loading, MapView, Modal, SearchSelect, Select, Tabs } from '../ui';
+import { Chips, CitySelect, Empty, Field, Loading, LoadError, MapView, Modal, SearchSelect, Select, Tabs } from '../ui';
 import { ListingCard, RouteTitle } from '../listing';
 import { AiSearch, AiSearchBox } from '../ai';
 
@@ -171,7 +171,7 @@ export default function SearchPage() {
     return data;
   }, [query, limit]);
   const data = res.data ?? (lastResult?.query === query ? lastResult.data : null);
-  const saved = useLoad(() => api<{ id: number; kind: string; name: string; params: Filter; notify: boolean }[]>('/searches'));
+  const saved = useLoad(() => api<{ id: number; kind: string; name: string; params: Filter; notify: boolean; newCount?: number }[]>('/searches'));
   // поиски с колокольчиком — первыми: это подписки, их ищут чаще
   const mySaved = (saved.data || []).filter((s) => s.kind === kind).sort((a, b) => Number(!!b.notify) - Number(!!a.notify));
   const match = mySaved.find((s) => sameQuery(s.params, f));
@@ -553,10 +553,11 @@ export default function SearchPage() {
         <button type="button" className="card msearch-line only-s" onClick={() => setCollapsed(false)} aria-expanded={false}>
           <Search size={17} />
           {/* число условий видно на кнопке «Фильтр» рядом — здесь только маршрут, а поиск брокера по таможне называем словами */}
-          <span className="grow">{[
+          {/* маршрута нет — подсказка «Откуда — куда», как на главной */}
+          {!f.from && !f.to && !onlyCustoms ? <span className="grow muted msearch-ph">{t('Откуда — куда')}</span> : <span className="grow">{[
             f.from || f.to || !onlyCustoms ? `${f.from ? cityName(f.from) : t('Любой город')} → ${f.to ? cityName(f.to) : t('Любой город')}` : '',
             onlyCustoms ? t('Грузы с таможней') : '',
-          ].filter(Boolean).join(' · ')}</span>
+          ].filter(Boolean).join(' · ')}</span>}
           <ChevronDown size={17} />
         </button>
       ) : (
@@ -572,7 +573,8 @@ export default function SearchPage() {
       </div>
       )}
 
-      {(mySaved.length > 0 || quick.length > 0 || undo) && (() => {
+      {/* на телефоне, когда поиск уже идёт и форма свёрнута, сохранённые поиски не теснят выдачу — они под строкой маршрута */}
+      {(mySaved.length > 0 || quick.length > 0 || undo) && !(narrow && collapsed && hasTerms(f) && !editQuick && !undo) && (() => {
         // чипы в несколько строк: одно нажатие — поиск; видно первые 6, остальное — «Ещё N».
         // Колокольчик и удаление — в режиме «Изменить», чтобы на каждом чипе не было мелких кнопок.
         const savedChips = mySaved.filter((s) => undo?.key !== `s${s.id}`).map((s) => editQuick ? (
@@ -610,6 +612,66 @@ export default function SearchPage() {
             </button>
           );
         });
+        // без маршрута в поиске (или с раскрытой формой на телефоне) «Мои поиски» — списком: колокольчик, название,
+        // условия мелко и «+N» новых с прошлого открытия; когда идёт поиск — компактными чипами, чтобы не теснить выдачу
+        if (!editQuick && (!hasTerms(f) || (narrow && !collapsed))) {
+          const open = (s: (typeof mySaved)[number]) => {
+            // открыли поиск — «+N» гаснет сразу, сервер запоминает время (старый сервер ответит ошибкой — не страшно)
+            if (s.newCount) { s.newCount = 0; api(`/searches/${s.id}/seen`, 'POST').catch(() => {}); }
+            setF(clean(s.params));
+            remember(s.params);
+            // на телефоне — сразу к выдаче, как после «Найти»
+            if (narrow) setCollapsed(true);
+          };
+          const conditions = (x: Filter) => {
+            const rest = Object.keys(x).filter((k) => !['from', 'to', 'via', 'radius', 'rTo', 'sort'].includes(k));
+            const named = [x.body ? t(BODY_L[x.body] || x.body) : '', x.cargoType ? t(CARGO_L[x.cargoType] || x.cargoType) : ''].filter(Boolean);
+            const more = rest.filter((k) => k !== 'body' && k !== 'cargoType').length;
+            return [...named, more ? t('ещё условий: {n}', { n: more }) : ''].filter(Boolean).join(' · ');
+          };
+          const rows = mySaved.filter((s) => undo?.key !== `s${s.id}`);
+          const LIM = 5;
+          const shown = allQuick || rows.length <= LIM + 1 ? rows : rows.slice(0, LIM);
+          return (
+            <div className="quick-search">
+              <div className="quick-head">
+                <h2 className="saved-title">{mySaved.length ? t('Мои поиски') : t('Недавние поиски')}</h2>
+                <button type="button" className="link small" onClick={() => setEditQuick(true)}>{t('Изменить')}</button>
+              </div>
+              {shown.length > 0 && (
+                <div className="card saved-list">
+                  {shown.map((s) => (
+                    <button type="button" key={s.id} className={`saved-row ${match?.id === s.id ? 'on' : ''}`} onClick={() => open(s)}>
+                      {s.notify ? <Bell size={18} className="sr-ic on" aria-label={t('Уведомления включены')} /> : <Bookmark size={18} className="sr-ic" aria-hidden="true" />}
+                      <span className="sr-main">
+                        <b>{s.name}</b>
+                        {conditions(s.params) && <small>{conditions(s.params)}</small>}
+                      </span>
+                      {!!s.newCount && <span className="sr-new" aria-label={t('Новых: {n}', { n: s.newCount })}>+{s.newCount}</span>}
+                      <ChevronRight size={18} className="sr-chev" aria-hidden="true" />
+                    </button>
+                  ))}
+                  {rows.length > LIM + 1 && (
+                    <button type="button" className="saved-more" onClick={() => setAllQuick(!allQuick)} aria-expanded={allQuick}>
+                      {allQuick ? t('Свернуть') : t('Ещё {n}', { n: rows.length - LIM })}
+                    </button>
+                  )}
+                </div>
+              )}
+              {recentChips.length > 0 && (
+                <>
+                  {mySaved.length > 0 && <span className="muted small saved-recent">{t('Недавние поиски')}</span>}
+                  <div className="saved">{recentChips.slice(0, 4)}</div>
+                </>
+              )}
+              {undo && (
+                <span className="saved-undo" role="status">
+                  {t('Удалено')} · <button type="button" className="link" onClick={cancelRemove}>{t('Вернуть')}</button>
+                </span>
+              )}
+            </div>
+          );
+        }
         const chips = [...savedChips, ...recentChips];
         const LIMIT = 6;
         const hidden = chips.length - LIMIT;
@@ -690,7 +752,7 @@ export default function SearchPage() {
               )}
             </div>
           )}
-          {res.loading && !data ? <Loading /> : (
+          {res.loading && !data ? <Loading /> : res.error && !data ? <LoadError error={res.error} onRetry={res.reload} /> : (
             <div className="list">
               {data?.items.map((l) => <ListingCard key={l.id} l={l} onChange={res.reload} hideKind />)}
               {data && data.items.length < Math.min(data.total, PAGE_MAX) && (

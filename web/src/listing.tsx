@@ -2,11 +2,23 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  ArrowRight, Ban, Bookmark, BookmarkCheck, Check, ChevronRight, EyeOff, Eye, ExternalLink, FileCheck2, Flag, Globe2, Handshake, MessageCircle, MoreHorizontal, Phone, Share2, StickyNote,
+  ArrowRight, Ban, Bookmark, BookmarkCheck, Check, EyeOff, Eye, ExternalLink, FileCheck2, Flag, Globe2, Handshake, MessageCircle, MoreHorizontal, Phone, Share2, StickyNote,
   TriangleAlert, X, Zap,
 } from 'lucide-react';
 import { api, BODY_L, CARGO_L, Company, FLAG_L, fmtDates, KIND_L, licenseLabel, Listing, LOADING_L, money, num, PAY_L, RELOC_VEHICLE_L, ROLE_L, t, useApp, waLink } from './core';
 import { CompanyBadge, Field, Modal, Select } from './ui';
+
+/** Маршрут точками сверху вниз: погрузка — синий кружок, выгрузка — красная точка, промежуточные — серые. */
+export function RouteDots({ points }: { points: string[] }) {
+  const { cityName } = useApp();
+  return (
+    <ol className="rdots">
+      {points.map((p, i) => (
+        <li key={i} className={i === 0 ? 'first' : i === points.length - 1 ? 'last' : 'via'}>{cityName(p)}</li>
+      ))}
+    </ol>
+  );
+}
 
 export function RouteTitle({ points }: { points: string[] }) {
   const { cityName } = useApp();
@@ -350,15 +362,20 @@ export function ListingCard({ l, onChange, footer, hideKind }: { l: Listing; onC
     nav(`/listing/${l.id}`);
   };
   const perKm = l.rate && l.distanceKm > 0 && l.currency === 'KZT' ? `${num(Math.round(l.rate / l.distanceKm))} ₸/${t('км')}` : '';
-  const summary = [
-    `${num(l.distanceKm)} ${t('км')}`,
+  // под ценой мелко: ставка за км и расстояние
+  const sub = [perKm, l.distanceKm > 0 ? `${num(l.distanceKm)} ${t('км')}` : ''].filter(Boolean).join(' · ');
+  // главное о грузе — метками: даты, кузов, вес, объём, что везут, крюк; оплата и погрузка — на странице объявления
+  const chips = [
     fmtDates(l.dateFrom, l.dateTo),
-    perKm,
-    l.rate && l.trucks > 1 ? t('за одну машину') : '',
+    l.kind === 'relocation' && l.vehicleKind ? t(RELOC_VEHICLE_L[l.vehicleKind]) : '',
+    l.kind !== 'cargo' ? l.brand : '',
+    l.bodyType ? t(BODY_L[l.bodyType]) : '',
+    l.weight != null ? `${num(l.weight)} ${t('т')}` : '',
+    l.volume != null ? `${num(l.volume)} ${t('м³')}` : '',
+    l.cargoType ? t(CARGO_L[l.cargoType]) : '',
+    l.kind === 'relocation' && l.licenses?.length ? t('Права: {list}', { list: l.licenses.map(licenseLabel).join(', ') }) : '',
     l.detourKm ? t('крюк ~{n} км', { n: l.detourKm }) : '',
-    l.mine ? t('просмотров: {n}', { n: l.views }) : '',
-  ].filter(Boolean).join(' · ');
-  const spec = specLine(l);
+  ].filter(Boolean);
   const docs = (l.flags || []).filter((x) => x !== 'customs' || (customs && !broker));
   const tags = [
     // плохая репутация — первой меткой, а не в строке компании: там она вытесняла название
@@ -379,26 +396,32 @@ export function ListingCard({ l, onChange, footer, hideKind }: { l: Listing; onC
   return (
     <article className={`card lcard tappable lcard-${l.kind} ${l.boosted ? 'boosted' : ''}`} onClick={openCard}>
       {tags.length > 0 && <div className="lcard-tags">{tags}</div>}
+      {/* маршрут точками слева, цена и ставка за км справа; на узком экране цена уходит под маршрут */}
       <div className="lcard-head">
-        <Link to={`/listing/${l.id}`} className="lcard-title"><RouteTitle points={l.points} /><ChevronRight size={18} className="lcard-chev" aria-hidden="true" /></Link>
-        <b className="lcard-rate">{money(l.rate, l.currency)}</b>
+        <Link to={`/listing/${l.id}`} className="lcard-title" aria-label={routeName(l.points)}><RouteDots points={l.points} /></Link>
+        <div className="lcard-price">
+          <b className={l.rate ? '' : 'muted'}>{money(l.rate, l.currency)}</b>
+          {!!l.rate && l.trucks > 1 && <small>{t('за одну машину')}</small>}
+          {sub && <small>{sub}</small>}
+        </div>
       </div>
-      <div className="lcard-sum">{summary}</div>
-      {spec && <div className="lcard-spec">{spec}</div>}
+      {chips.length > 0 && <div className="lcard-chips">{chips.map((c, i) => <span key={i} className="mchip">{c}</span>)}</div>}
       {l.description && <p className="desc lcard-desc">{l.description}</p>}
       {l.mark.note && <p className="note"><StickyNote size={14} /> {l.mark.note}</p>}
       <div className="lcard-foot">
         {/* кто разместил: заказчик, логист, перевозчик — водителю важно, с кем он договаривается; карточка целиком ведёт в объявление, компания там же — ссылкой */}
-        {/* на своих объявлениях строка своей компании ничего не говорит */}
-        {!l.mine && <div className="lcard-who"><CompanyBadge c={l.company} link={false} warn={false} />{ROLE_L[l.company.kind] && <span className="muted small">· {t(ROLE_L[l.company.kind])}</span>}</div>}
+        {/* на своих объявлениях вместо своей компании — просмотры */}
+        {l.mine
+          ? <div className="lcard-who muted small"><Eye size={14} /> {t('просмотров: {n}', { n: l.views })}</div>
+          : <div className="lcard-who"><CompanyBadge c={l.company} link={false} warn={false} />{ROLE_L[l.company.kind] && <span className="muted small">· {t(ROLE_L[l.company.kind])}</span>}</div>}
         <div className={`row ${footer ? '' : 'lcard-actions'}`}>
           {footer ?? (
             <>
               {!l.mine && l.user.phone && <ContactButtons phone={l.user.phone} text={`${t('Здравствуйте! Пишу по объявлению на Ovi')}: ${routeName(l.points)}`} />}
               <ActionsMenu l={l} onChange={onChange} />
               {respond
-                ? <Link to={`/listing/${l.id}#respond`} className="btn primary lcard-go">{broker ? t('Предложить услуги') : t('Откликнуться')}</Link>
-                : <Link to={`/listing/${l.id}`} className="btn soft lcard-go">{t('Открыть')}</Link>}
+                ? <Link to={`/listing/${l.id}#respond`} className="btn soft pill lcard-go">{broker ? t('Предложить услуги') : t('Откликнуться')}</Link>
+                : <Link to={`/listing/${l.id}`} className="btn soft pill lcard-go">{t('Открыть')}</Link>}
             </>
           )}
         </div>

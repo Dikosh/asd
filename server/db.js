@@ -113,6 +113,8 @@ addColumn('listings', 'adr_class', 'INTEGER');
 addColumn('listings', 'flags', `TEXT NOT NULL DEFAULT '[]'`);
 addColumn('listings', 'views', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('searches', 'notify', 'INTEGER NOT NULL DEFAULT 0');
+// когда сохранённый поиск открывали в последний раз — от этого времени считается «+N новых» (пусто — с создания)
+addColumn('searches', 'seen_at', 'TEXT');
 addColumn('companies', 'plan', `TEXT NOT NULL DEFAULT 'free'`);
 addColumn('companies', 'plan_until', 'TEXT');
 addColumn('companies', 'banned', 'INTEGER NOT NULL DEFAULT 0');

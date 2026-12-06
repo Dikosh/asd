@@ -1,10 +1,13 @@
 // Главная: информация о платформе, активный рейс и рекомендации по роли.
 import { Link } from 'react-router-dom';
-import { ArrowRight, Bell, Briefcase, Globe, Inbox, MessageSquare, Route as RouteIcon, Building2, Calculator, LifeBuoy, Package, Plus, ShieldAlert, TrendingUp, Truck, CarFront, Megaphone } from 'lucide-react';
+import { ArrowRight, Bell, Briefcase, Globe, Inbox, MessageSquare, Route as RouteIcon, Building2, Calculator, LifeBuoy, Package, Plus, Search, ShieldAlert, TrendingUp, Truck, CarFront, Megaphone } from 'lucide-react';
 import { api, companyTitle, Listing, money, ROLE_L, t, Trip, useApp, useEvent, useLoad } from '../core';
 import { Empty, Loading } from '../ui';
 import { ListingCard, RouteTitle } from '../listing';
 import { TripSummary } from './TripPage';
+
+/** Цвет значка плитки по смыслу: машины — зелёный, грузы и работа — янтарный, таможня — фиолетовый, остальное — синий. */
+const tint = (to: string) => (/truck|relocation/.test(to) ? 'green' : /flags=customs|intl/.test(to) ? 'customs' : /cargo|jobs/.test(to) ? 'amber' : 'blue');
 
 export default function HomePage() {
   const { me } = useApp();
@@ -47,21 +50,30 @@ export default function HomePage() {
 
   return (
     <div className="stack">
-      <section className="hero">
-        <div>
-          <div className="muted-on-blue">{t(ROLE_L[role])} · {companyTitle(c)}</div>
-          <h1>{t('Здравствуйте, {name}!', { name: me!.user.name.split(' ')[0] })}</h1>
-        </div>
-        <div className="hero-actions">
-          {acts.map((x, i) => (
-            <Link key={x.to} to={x.to} className={i === 0 ? 'main' : ''}>
-              {x.icon}<span>{x.label}</span>
-              {/* число — только в нижнем меню и у колокольчика, здесь достаточно точки */}
-              {!!x.n && <i className="new-dot" role="img" aria-label={t('Есть новое')} />}
-            </Link>
-          ))}
-        </div>
+      {/* приветствие без синей плашки: роль и компания мелко, имя крупно */}
+      <section className="greet">
+        <div className="muted small">{t(ROLE_L[role])} · {companyTitle(c)}</div>
+        <h1>{t('Здравствуйте, {name}!', { name: me!.user.name.split(' ')[0] })}</h1>
       </section>
+      {/* поиск — самое частое действие: строка «Откуда — куда» сразу ведёт в поиск (заказчику — транспорт, остальным — грузы) */}
+      {!teamDriver && (
+        <Link to={role === 'customer' ? '/search/truck' : '/search/cargo'} className="card home-search">
+          <Search size={19} />
+          <span className="grow">{t('Откуда — куда')}</span>
+          <span className="home-search-kind">{role === 'customer' ? t('Транспорт') : t('Груз')}</span>
+        </Link>
+      )}
+      {/* главные действия роли: первая плитка — основная (синяя), точка — только когда есть новое */}
+      <div className="home-acts">
+        {acts.map((x, i) => (
+          <Link key={x.to} to={x.to} className={`card act ${i === 0 ? 'main' : ''}`}>
+            <span className={`act-ic ${i === 0 ? '' : tint(x.to)}`}>{x.icon}</span>
+            <span>{x.label}</span>
+            {/* число — только в нижнем меню и у колокольчика, здесь достаточно точки */}
+            {!!x.n && <i className="new-dot" role="img" aria-label={t('Есть новое')} />}
+          </Link>
+        ))}
+      </div>
 
       {/* водителю без ИП/ТОО и водителю из команды проверять нечего — компания им не нужна */}
       {c.verified !== 'verified' && !teamDriver && !(me!.user.role === 'driver' && !c.form) && (

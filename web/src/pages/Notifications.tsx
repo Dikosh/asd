@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Bell, BellRing, Inbox, Route as RouteIcon, ShieldCheck, Sparkles, Star } from 'lucide-react';
 import { api, deviceKind, fmtWhen, t, useApp, useEvent, useLoad } from '../core';
-import { Empty, Loading } from '../ui';
+import { Empty, Loading, LoadError } from '../ui';
 import { enablePush, pushState, PushState } from '../push';
 
 const ICON: Record<string, JSX.Element> = {
@@ -48,7 +48,7 @@ export default function NotificationsPage() {
   const nav = useNavigate();
   // шаблон + подстановки: маршрут собирается из названий городов на языке интерфейса
   const text = (s: string, vars: Record<string, any>) => t(s, Object.fromEntries(Object.entries(vars || {}).map(([k, v]) => [k, Array.isArray(v) ? routeName(v) : v])));
-  const { data, loading, reload } = useLoad(() => api<any[]>('/notifications'));
+  const { data, loading, error, reload } = useLoad(() => api<any[]>('/notifications'));
   useEvent('notify', reload);
   // этапы одного рейса — одна строка с последним статусом: новый отклик не тонет среди уведомлений про рейс
   const rows: { n: any; ids: number[]; unread: boolean; more: number }[] = [];
@@ -83,7 +83,7 @@ export default function NotificationsPage() {
         <b>{t('На телефон, даже когда Ovi закрыта')}</b>
         <PushToggle />
       </div>
-      {loading ? <Loading /> : (
+      {loading ? <Loading /> : error && !data ? <LoadError error={error} onRetry={reload} /> : (
         <div className="list">
           {rows.map(({ n, unread, more, ids }) => (
             <button key={ids[0]} className={`card notif ${unread ? 'unread' : ''}`} onClick={() => open({ n, ids, unread, more })}>

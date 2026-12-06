@@ -122,6 +122,14 @@ test('подписка на поиск присылает уведомление
   assert.equal(list[0].title, 'Новый груз: {route}');
   assert.deepEqual(list[0].vars, { route: ['oral', 'samara'], name: 'Уральск, тент', by: customer.me.company.id });
   assert.equal(list[0].link, `/listing/${l.id}`);
+  // «+N новых» у сохранённого поиска: только подходящие и только до открытия поиска
+  const mine = () => carrier.get('/api/searches').then((all) => all.find((x) => x.id === s.id));
+  assert.equal((await mine()).newCount, 1, 'рефрижератор не подходит, тент — подходит');
+  await carrier.post(`/api/searches/${s.id}/seen`, {});
+  assert.equal((await mine()).newCount, 0, 'поиск открыли — новых нет');
+  assert.equal((await mine()).seen_at, undefined, 'служебные поля не уходят клиенту');
+  assert.equal((await customer.call('POST', `/api/searches/${s.id}/seen`, {})).status, 200);
+  assert.equal((await mine()).newCount, 0);
   assert.equal((await customer.get('/api/me')).counters.notifications >= 0, true);
   await carrier.post('/api/notifications/read', { id: list[0].id });
   assert.equal((await carrier.get('/api/me')).counters.notifications, 0);

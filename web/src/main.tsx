@@ -332,7 +332,8 @@ function App() {
       // одинаковые подряд не копим, на экране не больше трёх
       // новое сообщение вытесняет прежние: старая ошибка не висит рядом со свежим «Сохранено»
       setToasts((x) => [...x.filter((y) => y.text !== text && y.kind === kind && kind === 'error'), { id, text, kind }].slice(-2));
-      setTimeout(() => setToasts((x) => x.filter((y) => y.id !== id)), 3800);
+      // ошибку дольше видно: её надо успеть прочитать и понять, что делать
+      setTimeout(() => setToasts((x) => x.filter((y) => y.id !== id)), kind === 'error' ? 7000 : 3800);
     };
     return {
       me, meta, lang, cities,
@@ -388,7 +389,7 @@ function App() {
       </div>
       <div className="toasts" aria-live="polite">
         {toasts.map((x) => (
-          <div key={x.id} className={`toast ${x.kind}`}>{x.text}</div>
+          <div key={x.id} className={`toast ${x.kind}`} role={x.kind === 'error' ? 'alert' : undefined} onClick={() => setToasts((y) => y.filter((z) => z.id !== x.id))}>{x.text}</div>
         ))}
       </div>
     </Ctx.Provider>

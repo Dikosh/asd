@@ -1,7 +1,7 @@
 // Переиспользуемые элементы интерфейса.
 import { lazy, ReactNode, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BadgeCheck, ChevronDown, MapPin, Star, X } from 'lucide-react';
+import { BadgeCheck, ChevronDown, MapPin, Star, WifiOff, X } from 'lucide-react';
 import { City, Company, companyTitle, COUNTRY_L, Lang, placeName, t, useApp } from './core';
 
 export function Modal({ title, onClose, children, wide }: { title: string; onClose?: () => void; children: ReactNode; wide?: boolean }) {
@@ -421,7 +421,18 @@ export function Empty({ icon, title, text, children }: { icon?: ReactNode; title
     </div>
   );
 }
-export const Loading = () => <div className="loading" aria-label={t('Загрузка')} />;
+export const Loading = () => <div className="loading" role="status"><span className="sr-only">{t('Загрузка')}</span></div>;
+
+/** Не загрузилось, а показать ещё нечего: текст ошибки и «Повторить», а не пустой экран. */
+export function LoadError({ error, onRetry }: { error: string; onRetry: () => void }) {
+  return (
+    <div className="card">
+      <Empty icon={<WifiOff size={22} />} title={error || t('Не удалось загрузить')}>
+        <button className="btn soft" onClick={onRetry}>{t('Повторить')}</button>
+      </Empty>
+    </div>
+  );
+}
 
 export function Stars({ value, onChange, size = 18 }: { value: number; onChange?: (v: number) => void; size?: number }) {
   return (
