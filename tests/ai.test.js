@@ -13,6 +13,7 @@ process.env.ANTHROPIC_API_KEY = 'test-key';
 const { createApp } = await import('../server/index.js');
 const AI = await import('../server/ai.js');
 const L = await import('../server/lib.js');
+const { run } = await import('../server/db.js');
 
 // заглушка Claude: отдаёт заранее заданный ответ и запоминает запросы
 const calls = [];
@@ -193,6 +194,57 @@ test('сбой, отказ или выключенный помощник — п
   }
   // без входа — нельзя
   assert.equal((await client().call('POST', '/api/ai/search', { text: 'груз' })).status, 401);
+});
+
+test('голос: запись → текст через SpeechKit, с тем же согласием; без ключа кнопки нет', async () => {
+  const c = await signIn('carrier');
+  assert.equal((await c.get('/api/meta')).voice, false, 'без ключа SpeechKit голос выключен');
+  const got = [];
+  let polls = 0;
+  const yandex = http.createServer(async (req, res) => {
+    let raw = '';
+    for await (const ch of req) raw += ch;
+    got.push({ url: req.url, auth: req.headers.authorization, body: raw ? JSON.parse(raw) : null });
+    if (req.url.startsWith('/stt/v3/recognizeFileAsync')) return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ id: 'op1', done: false }));
+    if (++polls === 1) return res.writeHead(404).end(); // ещё не готово
+    const line = (o) => JSON.stringify({ result: { channelTag: '0', ...o } });
+    res.writeHead(200).end([
+      line({ final: { alternatives: [{ text: 'ертең қостанайдан алматыға тент жиырма тонна' }], finalIndex: '0' } }),
+      line({ finalRefinement: { finalIndex: '0', normalizedText: { alternatives: [{ text: 'ертең Қостанайдан Алматыға тент 20 тонна' }] } } }),
+      line({ final: { alternatives: [{ text: 'азық түлік' }], finalIndex: '1' } }),
+    ].join('\n'));
+  });
+  yandex.listen(0);
+  await new Promise((r) => yandex.once('listening', r));
+  const was = { ...AI.stt };
+  AI.stt.key = 'yc-key';
+  AI.stt.url = `http://127.0.0.1:${yandex.address().port}`;
+  try {
+    assert.equal((await c.get('/api/meta')).voice, true);
+    assert.ok((await c.get('/api/meta')).aiConsentFrom);
+    const wav = Buffer.alloc(3200);
+    wav.write('RIFF', 0, 'ascii');
+    wav.write('WAVE', 8, 'ascii');
+    const audio = wav.toString('base64');
+    // без согласия в Yandex ничего не уходит
+    assert.equal((await c.call('POST', '/api/ai/voice', { audio, lang: 'kk' })).status, 428);
+    assert.equal(got.length, 0);
+    // не запись — отказ
+    assert.equal((await c.call('POST', '/api/ai/voice', { audio: Buffer.from('hello').toString('base64'), consent: true })).status, 400);
+    const r = await c.post('/api/ai/voice', { audio, lang: 'kk', consent: true });
+    assert.equal(r.text, 'ертең Қостанайдан Алматыға тент 20 тонна азық түлік', 'обработанный кусок вместо сырого, куски по порядку');
+    assert.equal(got[0].auth, 'Api-Key yc-key');
+    assert.deepEqual(got[0].body.recognitionModel.languageRestriction.languageCode, ['kk-KZ', 'ru-RU']);
+    assert.equal(got[0].body.content, audio);
+
+    // согласие, данное до появления голоса (старый текст), спрашивается снова
+    run('UPDATE users SET settings = ? WHERE id = ?', JSON.stringify({ aiConsent: '2026-12-01T00:00:00.000Z' }), c.me.user.id);
+    assert.equal((await c.call('POST', '/api/ai/voice', { audio })).status, 428);
+    assert.equal((await c.call('POST', '/api/ai/search', { text: 'груз' })).status, 428);
+  } finally {
+    Object.assign(AI.stt, was);
+    yandex.close();
+  }
 });
 
 test('из текста убираются телефоны, почта, ИИН и госномера, а маршрут и цифры груза остаются', () => {

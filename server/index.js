@@ -36,7 +36,7 @@ const DRIVER_READ = [
 ];
 
 // адреса загрузки файлов: только здесь тело запроса может быть большим (до 8 МБ)
-const UPLOAD_PATHS = /^\/api\/(documents|chats\/\d+\/files|trips\/\d+\/files|drive\/[^/]+\/files|admin\/shippers(\/\d+)?|ai\/listing)$/;
+const UPLOAD_PATHS = /^\/api\/(documents|chats\/\d+\/files|trips\/\d+\/files|drive\/[^/]+\/files|admin\/shippers(\/\d+)?|ai\/(listing|voice))$/;
 
 export function createApp() {
   const app = express();

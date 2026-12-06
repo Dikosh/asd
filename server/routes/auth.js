@@ -13,7 +13,7 @@ import { REVIEW, cancelReviewTrips, ensureReview, reviewCode } from '../review.j
 import { sendSms } from '../sms.js';
 import { tgBot, tgLink, tgSendCode } from '../telegram.js';
 import { WA_WAIT, newPick, newStart, waLang, waOn, waUrl } from '../whatsapp.js';
-import { aiOn } from '../ai.js';
+import { AI_CONSENT_FROM, aiOn, voiceOn } from '../ai.js';
 
 const PLACES_JSON = Buffer.from(JSON.stringify(CITIES.map((c) => [c.id, c.ru, c.kz, c.en, c.country, c.lat, c.lon, c.region, c.zh === c.en ? '' : c.zh])));
 const PLACES_GZ = zlib.gzipSync(PLACES_JSON);
@@ -98,6 +98,8 @@ export default function authRoutes(app) {
       flags: L.FLAGS,
       plan: L.PLAN,
       ai: aiOn(), // помощник «заполнить из текста» и «поиск фразой»: без ключа кнопок нет
+      voice: voiceOn(), // кнопка «Сказать»: голос → текст (Yandex SpeechKit)
+      aiConsentFrom: AI_CONSENT_FROM, // согласие раньше этой отметки спрашивается снова (текст изменился)
       // пороги защиты от сбора базы (контакты в сутки, объявлений в час) наружу не отдаём — только то, что видно в тарифе
       limits: { activeFree: L.LIMITS.activeFree, activePro: L.LIMITS.activePro, boostsPro: L.LIMITS.boostsPro },
       places: CITIES.length,

@@ -1100,4 +1100,6 @@ input[aria-invalid='true']:focus, select[aria-invalid='true']:focus, textarea[ar
 .ai-search .ai-icon { flex: none; color: var(--blue); }
 .ai-search input { border: none; min-height: 40px; padding: 8px 4px; }
 .ai-search .btn { flex: none; }
+.ai-mic { flex: none; font-variant-numeric: tabular-nums; }
+@media (max-width: 900px) { .ai-search .ai-mic { padding-inline: 10px; } .ai-search .ai-mic .ai-mic-l { display: none; } }
 @media (max-width: 900px) { .ai-search input::placeholder { font-size: 13px; } }

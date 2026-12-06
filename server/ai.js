@@ -8,6 +8,9 @@
 // Без ключа кнопки ИИ на сайте и в приложении не показываются (meta.ai = false).
 // Текст отправляется в Anthropic (США), поэтому: перед первым разбором человек соглашается (settings.aiConsent),
 // а телефоны, почта, ИИН/БИН и госномера вырезаются из текста до отправки. Фото так не очистить — об этом сказано в согласии.
+//
+// Голос (кнопка «Сказать») распознаёт Yandex SpeechKit в регионе Казахстан (ключ YANDEX_SPEECHKIT_API_KEY):
+// запись превращается в текст, а дальше тот же разбор. Без ключа кнопки голоса нет (meta.voice = false).
 import Anthropic from '@anthropic-ai/sdk';
 import { cityById, findPlace } from './geo.js';
 import { run } from './db.js';
@@ -21,6 +24,17 @@ export const ai = {
   dailyMax: Number(process.env.AI_DAILY_MAX || 3000), // вызовов на всю площадку в сутки: защита бюджета
 };
 export const aiOn = () => !!ai.key;
+export const stt = {
+  key: (process.env.YANDEX_SPEECHKIT_API_KEY || '').trim(),
+  url: (process.env.SPEECHKIT_URL || 'https://stt.api.yandexcloud.kz').trim().replace(/\/$/, ''),
+  dailyMax: Number(process.env.VOICE_DAILY_MAX || 3000),
+};
+export const voiceOn = () => aiOn() && !!stt.key;
+/**
+ * С этого времени текст согласия называет и Yandex (голос). Согласие, данное раньше, спрашивается ещё раз.
+ * Клиенты берут отметку из meta.aiConsentFrom.
+ */
+export const AI_CONSENT_FROM = '2026-12-06T06:00:00.000Z';
 let client = null;
 const anthropic = () => (client ||= new Anthropic({ apiKey: ai.key, baseURL: ai.baseURL, timeout: 25_000, maxRetries: 1 }));
 /** Для тестов: другой адрес или ключ — новый клиент. */
@@ -161,12 +175,12 @@ const SEARCH_PROMPT = `${COMMON}
 Коды груза: ${list(CARGO_RU)}.`;
 
 /** Счётчик вызовов на площадку за сутки (в памяти процесса, как и остальные пределы). */
-let day = { d: '', n: 0 };
-function budget() {
+const days = {};
+function budget(what = 'ai', max = ai.dailyMax) {
   const d = new Date().toISOString().slice(0, 10);
-  if (day.d !== d) day = { d, n: 0 };
-  if (day.n >= ai.dailyMax) throw bad('ai_busy', 'Помощник сейчас перегружен — заполните вручную или попробуйте позже', 503);
-  day.n++;
+  if (days[what]?.d !== d) days[what] = { d, n: 0 };
+  if (days[what].n >= max) throw bad('ai_busy', 'Помощник сейчас перегружен — заполните вручную или попробуйте позже', 503);
+  days[what].n++;
 }
 
 /** Один запрос к модели со строгой схемой ответа. Сбой, отказ или обрыв — понятная ошибка, форма остаётся ручной. */
@@ -291,7 +305,7 @@ const IMAGE = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/;
 /** Согласие на передачу текста в ИИ: один раз, запоминается в настройках человека. */
 function consent(req, given) {
   const s = L.j(req.user.settings, {});
-  if (s.aiConsent) return;
+  if (s.aiConsent && s.aiConsent >= AI_CONSENT_FROM) return;
   if (given !== true) throw bad('ai_consent', 'Нужно согласие на обработку текста помощником', 428);
   s.aiConsent = new Date().toISOString();
   run('UPDATE users SET settings = ? WHERE id = ?', JSON.stringify(s), req.user.id);
@@ -301,6 +315,73 @@ function guard(req, perHour) {
   if (!aiOn()) throw bad('ai_off', 'Помощник не подключён — заполните вручную', 503);
   L.rateLimit(`ai:${req.user.id}`, perHour, 3600_000, 'Слишком много запросов к помощнику — попробуйте через час или заполните вручную');
   L.rateLimit(`aid:${req.user.company_id}`, 300, 86400_000, 'Помощник на сегодня исчерпан для вашей компании — заполните вручную');
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const WAV_LANGS = { kk: ['kk-KZ', 'ru-RU'], ru: ['ru-RU', 'kk-KZ'], en: ['en-US', 'ru-RU', 'kk-KZ'], zh: ['ru-RU', 'kk-KZ', 'en-US'] };
+/**
+ * Запись WAV → текст через SpeechKit v3 (асинхронный разбор файла: отправить, затем спросить результат).
+ * Короткая фраза готова примерно через секунду; ждём не дольше 20 секунд.
+ */
+export async function recognize(wav, lang) {
+  const headers = { Authorization: `Api-Key ${stt.key}`, 'Content-Type': 'application/json' };
+  const fail = (why) => {
+    console.error('[voice]', why);
+    return bad('voice_failed', 'Не получилось распознать голос — напишите текстом', 503);
+  };
+  let op;
+  try {
+    const r = await fetch(`${stt.url}/stt/v3/recognizeFileAsync`, {
+      method: 'POST',
+      headers,
+      signal: AbortSignal.timeout(15_000),
+      body: JSON.stringify({
+        content: wav.toString('base64'),
+        recognitionModel: {
+          model: 'general',
+          audioFormat: { containerAudio: { containerAudioType: 'WAV' } },
+          textNormalization: { textNormalization: 'TEXT_NORMALIZATION_ENABLED' },
+          languageRestriction: { restrictionType: 'WHITELIST', languageCode: WAV_LANGS[lang] || WAV_LANGS.ru },
+        },
+      }),
+    });
+    if (!r.ok) throw fail(`start ${r.status} ${(await r.text()).slice(0, 200)}`);
+    op = (await r.json()).id;
+  } catch (e) {
+    throw e?.code === 'voice_failed' ? e : fail(e?.message || e);
+  }
+  if (!op) throw fail('no operation id');
+  const until = Date.now() + 20_000;
+  while (Date.now() < until) {
+    await sleep(500);
+    let body;
+    try {
+      const r = await fetch(`${stt.url}/stt/v3/getRecognition?operationId=${encodeURIComponent(op)}`, { headers, signal: AbortSignal.timeout(10_000) });
+      if (!r.ok) continue; // ещё не готово
+      body = await r.text();
+    } catch {
+      continue;
+    }
+    if (!body.trim()) continue;
+    // ответ — строки JSON; берём итоговые куски каждого канала по порядку, обработанные («двадцать» → «20»), если есть
+    const parts = new Map();
+    for (const line of body.trim().split('\n')) {
+      let res;
+      try {
+        res = JSON.parse(line).result || {};
+      } catch {
+        continue;
+      }
+      const ref = res.finalRefinement?.normalizedText?.alternatives?.[0]?.text;
+      const fin = res.final?.alternatives?.[0]?.text;
+      const idx = `${res.channelTag || 0}:${String(res.finalRefinement?.finalIndex ?? res.final?.finalIndex ?? parts.size).padStart(6, '0')}`;
+      if (ref) parts.set(idx, ref);
+      else if (fin && !parts.has(idx)) parts.set(idx, fin);
+    }
+    const text = [...parts.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, t]) => t.trim()).filter(Boolean).join(' ');
+    return text.slice(0, 4000);
+  }
+  throw fail('timeout');
 }
 
 export default function aiRoutes(app) {
@@ -324,6 +405,22 @@ export default function aiRoutes(app) {
     const out = cleanListing(raw, kind, today.iso);
     if (!out.ok) throw bad('ai_nothing', 'Не нашли в тексте маршрута или груза — проверьте текст или заполните вручную', 422);
     res.json(out);
+  });
+
+  // Запись голоса → текст. Дальше клиент отправляет текст в /api/ai/listing или /api/ai/search, как набранный.
+  app.post('/api/ai/voice', L.auth, async (req, res) => {
+    const b = req.body || {};
+    if (!voiceOn()) throw bad('voice_off', 'Голос пока не подключён — напишите текстом', 503);
+    const raw = typeof b.audio === 'string' && /^[A-Za-z0-9+/=]+$/.test(b.audio) ? Buffer.from(b.audio, 'base64') : null;
+    // WAV, 16 бит, один канал; больше ~1 минуты при 16 кГц не принимаем
+    if (!raw || raw.length < 44 || raw.toString('ascii', 0, 4) !== 'RIFF' || raw.toString('ascii', 8, 12) !== 'WAVE') throw bad('bad_audio', 'Запись не подходит — попробуйте ещё раз');
+    if (raw.length > 2_200_000) throw bad('audio_long', 'Запись слишком длинная — говорите до минуты');
+    guard(req, 60);
+    consent(req, b.consent);
+    budget('voice', stt.dailyMax);
+    const text = await recognize(raw, ['kk', 'ru', 'en', 'zh'].includes(b.lang) ? b.lang : 'ru');
+    if (!text) throw bad('voice_empty', 'Не расслышали — скажите ещё раз ближе к микрофону', 422);
+    res.json({ text });
   });
 
   // Фраза → фильтр поиска («фура тент из Костаная в Алматы на завтра»).
