@@ -142,6 +142,11 @@ BACKUP_NEW="$(mktemp)"
 build git show origin/main:scripts/backup.mjs > "$BACKUP_NEW"
 install -D -m 644 -o root -g root "$BACKUP_NEW" /usr/local/lib/jolda/backup.mjs
 rm -f "$BACKUP_NEW"
+# Так же берём установщик NCANode (проверка ЭЦП): он работает под root, сборка подменить его не должна.
+NCA_NEW="$(mktemp)"
+build git show origin/main:scripts/ncanode-setup.sh > "$NCA_NEW" || : > "$NCA_NEW"
+install -D -m 644 -o root -g root "$NCA_NEW" /usr/local/lib/jolda/ncanode-setup.sh
+rm -f "$NCA_NEW"
 # Перед обновлением — копия текущей базы: если обновление что-то испортит, будет к чему вернуться. Такие копии хранятся
 # отдельно от ночных (последние 5): серия обновлений ночные копии не вытесняет. Без копии обновление не продолжается:
 # обновлять базу, к которой нельзя вернуться, — это риск потерять всё. Обойти осознанно: NO_BACKUP=1.
@@ -198,6 +203,15 @@ if [ "$WAS_DEMO" = 1 ] && [ "$DEMO" = 0 ] && [ -f "$DATA/jolda.db" ] && ! grep -
   DEMO_MOVED="$STAND"
 fi
 
+say "Проверка подписей ЭЦП (NCANode)"
+# «Подтвердить компанию через ЭЦП» работает, только если NCANode встал; не встал — сайт ставится без этой кнопки.
+NCA_URL=""
+if [ -s /usr/local/lib/jolda/ncanode-setup.sh ]; then
+  NCA_OUT="$(bash /usr/local/lib/jolda/ncanode-setup.sh 2>&1)"
+  echo "$NCA_OUT" | grep -v '^NCANODE_OK=' || true
+  echo "$NCA_OUT" | grep -q '^NCANODE_OK=1$' && NCA_URL=http://127.0.0.1:14579
+fi
+
 say "Служба jolda"
 INSECURE=0; [ -z "$DOMAIN" ] && INSECURE=1
 # Push в мобильное приложение (Firebase): положите файл сервисного аккаунта Firebase в /var/lib/jolda/fcm.json
@@ -225,6 +239,8 @@ Environment=DEMO_MODE=$DEMO
 Environment=DEMO_CONFIRM=$DEMO
 # ключ Firebase для push в мобильное приложение (файл необязателен)
 Environment=FCM_SERVICE_ACCOUNT=$DATA/fcm.json
+# NCANode для проверки компании подписью ЭЦП (пусто — кнопки нет)
+Environment=NCANODE_URL=$NCA_URL
 EnvironmentFile=-/etc/jolda.env
 ExecStart=/usr/bin/node server/index.js
 Restart=always
