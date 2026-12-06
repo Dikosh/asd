@@ -49,7 +49,7 @@ export default function ListingPage() {
   const [complain, setComplain] = useState(false);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false); // защита от двойного нажатия: второй запрос не уходит, пока идёт первый
-  const [ask, setAsk] = useState<{ r: Resp; mode: 'accept' | 'decline' } | null>(null);
+  const [ask, setAsk] = useState<{ r: Resp; mode: 'accept' | 'decline' | 'broker' } | null>(null);
   const form = useRef<HTMLFormElement>(null);
   const [formSeen, setFormSeen] = useState(false);
   const [navH, setNavH] = useState(60);
@@ -258,7 +258,7 @@ export default function ListingPage() {
                           <CompanyBadge c={r.company} />
                           <span className={`tag ${isBroker ? 'customs' : ''}`}>{t(ROLE_L[r.company.kind] || r.company.kind)}</span>
                         </div>
-                        <span className={`status ${r.status}`}>{t(RESP_L[r.status])}</span>
+                        <span className={`status ${r.status}`}>{isBroker && r.status === 'accepted' ? t('Брокер выбран') : t(RESP_L[r.status])}</span>
                       </div>
                       <div className="muted small">
                         {r.company.rating != null ? t('рейтинг {n}', { n: r.company.rating.toFixed(1) }) : t('оценок пока нет')} · {t('рейсов: {n}', { n: r.company.trips })} · {t('отзывов: {n}', { n: r.company.reviews })}
@@ -273,16 +273,18 @@ export default function ListingPage() {
                         </div>
                       )}
                       {r.turnkey && <div className="info-line">{t('Компания возьмёт и перевозку, и таможенное оформление. Если примете отклик, она же станет вашим брокером по этому грузу.')}</div>}
-                      {isBroker && <div className="info-line">{t('Таможенный брокер: договоритесь об услугах в чате')}</div>}
+                      {isBroker && <div className="info-line">{r.status === 'accepted' ? t('Вы выбрали этого брокера: он оформит таможню по грузу.') : t('Таможенный брокер: договоритесь об услугах в чате и выберите его — он оформит таможню по грузу.')}</div>}
                       <div className="row between wrap">
                         <div><b>{r.price ? money(r.price, r.currency) : t('Без предложения цены')}</b> <span className="muted small">· {r.user.name} · {fmtWhen(r.createdAt)}</span></div>
                         <div className="row wrap">
                           {r.user.phone && <ContactButtons phone={r.user.phone} />}
                           {r.chatId && <Link to={`/cabinet/messages/${r.chatId}`} className="btn soft"><MessageSquare size={16} /> {t('Чат')}</Link>}
-                          {r.status === 'sent' && !l.full && (
+                          {r.status === 'sent' && (!l.full || isBroker) && (
                             <>
                               <button className="btn ghost" disabled={busy} onClick={() => setAsk({ r, mode: 'decline' })}><X size={16} /> {t('Отклонить')}</button>
-                              {!isBroker && <button className="btn primary" disabled={busy} onClick={() => setAsk({ r, mode: 'accept' })}><Check size={16} /> {t('Принять')}</button>}
+                              {isBroker
+                                ? <button className="btn primary" disabled={busy} onClick={() => setAsk({ r, mode: 'broker' })}><Check size={16} /> {t('Выбрать брокера')}</button>
+                                : <button className="btn primary" disabled={busy} onClick={() => setAsk({ r, mode: 'accept' })}><Check size={16} /> {t('Принять')}</button>}
                             </>
                           )}
                         </div>
@@ -429,7 +431,7 @@ export default function ListingPage() {
           mode={ask.mode}
           listingRate={{ rate: l.rate, currency: l.currency }}
           onClose={() => setAsk(null)}
-          onConfirm={() => (ask.mode === 'accept' ? decide(ask.r.id, 'accept', t('Рейс создан')) : decide(ask.r.id, 'decline', t('Отклик отклонён')))}
+          onConfirm={() => (ask.mode === 'decline' ? decide(ask.r.id, 'decline', t('Отклик отклонён')) : decide(ask.r.id, 'accept', ask.mode === 'broker' ? t('Брокер выбран') : t('Рейс создан')))}
         />
       )}
     </div>

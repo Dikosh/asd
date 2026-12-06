@@ -852,6 +852,9 @@ export function DrivePage() {
   }, [reload]);
   const post = async (path: string, body: object, ok?: string) => (await act(() => api(`/drive/${token}/${path}`, 'POST', body), ok)) && reload();
   const next = trip ? meta.stages[meta.stages.indexOf(trip.stage) + 1] : undefined;
+  // водитель открыл ссылку в браузере телефона — подсказываем приложение (если оно уже стоит, ссылка открылась бы в нём)
+  const dev = deviceKind();
+  const appUrl = dev === 'ios' ? meta.apps?.ios : dev === 'android' ? meta.apps?.android : '';
   return (
     <div className="public drive">
       <header className="row between"><Logo />{trip && <span className="muted small">{t('Рейс для водителя')}</span>}</header>
@@ -859,6 +862,16 @@ export function DrivePage() {
         <div className="card"><Empty title={t('Ссылка недействительна')} text={t('Попросите перевозчика прислать новую ссылку.')} /></div>
       ) : (
         <div className="stack">
+          {appUrl && trip.status === 'active' && (
+            <div className="card app-hint">
+              <Smartphone size={22} aria-hidden="true" />
+              <div className="grow">
+                <b>{t('Удобнее в приложении Ovi')}</b>
+                <span className="muted small">{t('В приложении GPS передаётся и с погашенным экраном.')}</span>
+              </div>
+              <a className="btn soft" href={appUrl} target="_blank" rel="noopener noreferrer">{dev === 'ios' ? 'App Store' : 'Google Play'}</a>
+            </div>
+          )}
           <div className="card">
             <h1 className="detail-title"><RouteTitle points={trip.points} /></h1>
             <div className="muted">
@@ -873,7 +886,7 @@ export function DrivePage() {
           </div>
 
           {trip.status === 'active' && !trip.confirmed ? (
-            <div className="card"><Empty title={t('Рейс ещё не подтверждён')} text={t('Перевозчик должен указать машину и водителя. Обновите страницу чуть позже.')} /></div>
+            <div className="card"><Empty title={t('Рейс ещё не подтверждён')} text={t('Перевозчик должен указать машину и водителя. Как только он это сделает, кнопки появятся здесь сами.')} /></div>
           ) : trip.status === 'active' ? (
             <div className="card stack-s">
               {!trip.shareGps && trip.noGps === 'agreed' ? (

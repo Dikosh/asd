@@ -3,10 +3,10 @@ import { Fragment, ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft, BadgeCheck, BarChart3, Ban, Bookmark, Briefcase, Building, Building2, Calculator, CarFront, Megaphone, ChevronRight, Clock, FileCheck2, FileText, Flag, Handshake, Inbox, LifeBuoy, LogOut, MessageSquare, Paperclip, Pencil, Plus,
-  Route as RouteIcon, Search, Send, Settings, ShieldCheck, Trash2, TrendingUp, Truck, Upload, UserRound, Users, UsersRound, Wallet,
+  Route as RouteIcon, Search, Send, Settings, Share2, ShieldCheck, Trash2, TrendingUp, Truck, Upload, UserRound, Users, UsersRound, Wallet,
 } from 'lucide-react';
 import { EcpError, signWithNcaLayer } from '../ecp';
-import { api, companyTitle, BODY_L, Company, DOC_L, fmtDate, fmtStamp, fmtTime, fmtWhen, KIND_L, LOADING_L, Me, money, num, opts, prepareUpload, ROLE_L, t, Trip, useApp, useEvent, useLoad } from '../core';
+import { api, companyTitle, deviceKind, BODY_L, Company, DOC_L, fmtDate, fmtStamp, fmtTime, fmtWhen, KIND_L, LOADING_L, Me, money, num, opts, prepareUpload, ROLE_L, t, Trip, useApp, useEvent, useLoad } from '../core';
 import { Chips, CitySelect, CompanyBadge, Empty, Field, LangSwitch, Linkify, Loading, Modal, Select, Tabs, ReasonModal } from '../ui';
 import { TripSummary } from './TripPage';
 import { ComplaintModal, ContactButtons } from '../listing';
@@ -92,7 +92,7 @@ export default function Cabinet() {
 
 // ---------- проверка подписью ЭЦП (NCALayer, server/ecp.js) ----------
 function EcpVerify({ binSaved }: { binSaved: boolean }) {
-  const { setMe, act, lang } = useApp();
+  const { setMe, act, lang, toast } = useApp();
   const [busy, setBusy] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
   const go = async () => {
@@ -117,6 +117,30 @@ function EcpVerify({ binSaved }: { binSaved: boolean }) {
       setBusy(false);
     }
   };
+  // NCALayer есть только для компьютера (Windows, macOS, Linux): на телефоне вместо кнопки — подсказка и ссылка себе
+  if (deviceKind() !== 'desktop') {
+    const sendLink = async () => {
+      const url = `${location.origin}/cabinet/profile`;
+      try {
+        if (navigator.share) await navigator.share({ title: 'Ovi', text: t('Подтвердить компанию подписью ЭЦП'), url });
+        else {
+          await navigator.clipboard.writeText(url);
+          toast(t('Ссылка скопирована'));
+        }
+      } catch {
+        /* окно «Поделиться» закрыли */
+      }
+    };
+    return (
+      <div className="ecp-box">
+        <div className="grow">
+          <b>{t('Быстрее — подписью ЭЦП')}</b>
+          <span className="muted small">{t('Подписать ЭЦП можно только на компьютере, где установлен NCALayer. Откройте этот профиль на ovi.kz с компьютера — компания будет проверена сразу, без модератора.')}</span>
+        </div>
+        <button className="btn soft" onClick={sendLink}><Share2 size={16} /> {t('Отправить ссылку на компьютер')}</button>
+      </div>
+    );
+  }
   return (
     <div className="ecp-box">
       <div className="grow">

@@ -41,6 +41,7 @@ export interface Meta {
   ai?: boolean; // помощник ИИ подключён (server/ai.js)
   voice?: boolean; // кнопка «Сказать» (Yandex SpeechKit)
   ecp?: boolean; // проверка компании подписью ЭЦП через NCALayer
+  apps?: { ios: string; android: string }; // приложение в магазинах (пустая ссылка — магазина пока нет)
   chat?: boolean; // помощник-чат (server/assistant.js)
   aiConsentFrom?: string; // согласие на ИИ раньше этой отметки спрашивается снова
   plan: { price: number; days: number; free: { seats: number; alerts: number }; pro: { seats: number; alerts: number } }; stats: { cargo: number; truck: number; relocation: number; companies: number; trips: number; shippers: number };

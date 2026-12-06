@@ -555,7 +555,7 @@ const LANGS: [Lang, string, string][] = [['kz', 'ҚАЗ', 'Қазақша'], ['r
 export function LangSwitch() {
   const { lang, setLang } = useApp();
   return (
-    <div className="lang" role="group" aria-label="Язык / Тіл / Language / 语言">
+    <div className="lang" role="group" aria-label="Тіл / Язык / Language / 语言">
       {LANGS.map(([l, short, full]) => (
         <button key={l} className={lang === l ? 'on' : ''} aria-pressed={lang === l} lang={l === 'kz' ? 'kk' : l === 'zh' ? 'zh-CN' : l}
           aria-label={full} onClick={() => setLang(l)}>

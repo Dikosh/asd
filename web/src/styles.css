@@ -1265,3 +1265,8 @@ input[aria-invalid='true']:focus, select[aria-invalid='true']:focus, textarea[ar
 .call-row .btn { flex: 1 1 120px; justify-content: center; min-height: 44px; }
 .ecp-box { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 12px 14px; border-radius: var(--r); background: var(--bg); }
 .ecp-box .grow { display: flex; flex-direction: column; gap: 3px; min-width: 220px; }
+/* страница водителя в браузере телефона: подсказка про приложение */
+.app-hint { display: grid; grid-template-columns: auto 1fr; gap: 10px 12px; align-items: start; background: var(--blue-l); }
+.app-hint > svg { color: var(--blue); margin-top: 2px; }
+.app-hint .grow { display: flex; flex-direction: column; gap: 3px; }
+.app-hint .btn { grid-column: 2; justify-self: start; }

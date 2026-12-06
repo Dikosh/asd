@@ -33,7 +33,7 @@ const DRIVER_WRITE = [/^\/trips\/\d+\/(stage|gps|positions?|files)$/, /^\/drive\
 // объявления, ставки, отклики, чаты, деньги и всё, что появится позже, для него закрыто, пока не добавлено сюда.
 const DRIVER_READ = [
   /^\/(me|meta|events|notifications|news|places|team|jobs|services|shippers)$/, /^\/trips(\/\d+)?$/, /^\/files\/\d+$/, /^\/companies(\/\d+)?$/,
-  /^\/shippers\/\d+\/logo$/, /^\/feedback\/mine$/, /^\/(push|tools|drive|track|public|auth)\//,
+  /^\/shippers\/\d+\/logo$/, /^\/(jobs|services)\/\d+\/reviews$/, /^\/feedback\/mine$/, /^\/(push|tools|drive|track|public|auth)\//,
 ];
 
 // адреса загрузки файлов: только здесь тело запроса может быть большим (до 8 МБ)
@@ -113,6 +113,20 @@ export function createApp() {
 
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'not_found', 'Нет такого метода')));
 
+  // Ссылки водителя (/d/…) и получателя (/t/…) на телефоне с Ovi открываются в приложении, а не в браузере:
+  // в приложении GPS идёт и с погашенным экраном. iOS берёт список из apple-app-site-association, Android — из assetlinks.json.
+  // Отпечатки ключей Android: ключ загрузки и ключ подписи Google Play (ANDROID_CERT_SHA256 — через запятую, если сменится).
+  const IOS_APP_ID = process.env.IOS_APP_ID || 'BZ8254969M.kz.ovi.mobile';
+  const ANDROID_PACKAGE = process.env.ANDROID_PACKAGE || 'kz.ovi.app';
+  const ANDROID_CERTS = (process.env.ANDROID_CERT_SHA256 || '4C:A7:C2:83:FE:C3:E5:CF:C4:2E:3D:51:7B:24:E2:2F:3C:B5:55:3C:32:34:F2:43:27:A3:8C:67:FD:93:8E:BA')
+    .split(',').map((x) => x.trim().toUpperCase()).filter(Boolean);
+  const APP_PATHS = ['/d/*', '/t/*'];
+  app.get(['/.well-known/apple-app-site-association', '/apple-app-site-association'], (_req, res) => {
+    res.type('application/json').send(JSON.stringify({ applinks: { details: [{ appIDs: [IOS_APP_ID], components: APP_PATHS.map((p) => ({ '/': p })) }] } }));
+  });
+  app.get('/.well-known/assetlinks.json', (_req, res) => {
+    res.type('application/json').send(JSON.stringify([{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: ANDROID_PACKAGE, sha256_cert_fingerprints: ANDROID_CERTS } }]));
+  });
   // поисковикам: внутренние разделы и личные ссылки рейсов не индексировать (и без собранного сайта, например в проверке)
   app.get('/robots.txt', (_req, res) => res.type('text/plain').send('User-agent: *\nDisallow: /api/\nDisallow: /cabinet\nDisallow: /t/\nDisallow: /d/\nDisallow: /survey\n'));
   const dist = process.env.WEB_DIST || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');

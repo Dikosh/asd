@@ -268,12 +268,14 @@ export interface ResponseBrief {
  * listingRate — ставка объявления: по ней создаётся рейс, если в отклике цена не указана.
  */
 export function AcceptResponseModal({ r, mode = 'accept', listingRate, onConfirm, onClose }: {
-  r: ResponseBrief; mode?: 'accept' | 'decline'; listingRate?: { rate: number | null; currency: string };
+  r: ResponseBrief; mode?: 'accept' | 'decline' | 'broker'; listingRate?: { rate: number | null; currency: string };
   onConfirm: () => Promise<unknown> | unknown; onClose: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
-  const accept = mode === 'accept';
+  // broker — выбор таможенного брокера по грузу: рейс не создаётся, остальным брокерам приходит отказ
+  const broker = mode === 'broker';
+  const accept = mode !== 'decline';
   const c = r.company;
   const go = async () => {
     if (lock.current) return;
@@ -287,15 +289,16 @@ export function AcceptResponseModal({ r, mode = 'accept', listingRate, onConfirm
     }
   };
   return (
-    <Modal title={accept ? t('Принять отклик?') : t('Отклонить отклик?')} onClose={() => !busy && onClose()}>
+    <Modal title={broker ? t('Выбрать брокера?') : accept ? t('Принять отклик?') : t('Отклонить отклик?')} onClose={() => !busy && onClose()}>
       <div className="confirm-who">
         <CompanyBadge c={c} link={false} />
         <span className="muted small">{t(ROLE_L[c.kind] || c.kind)}{r.user?.name ? ` · ${r.user.name}` : ''}</span>
       </div>
       <div className="company-stats confirm-stats">
         <div className="wide">
-          <b>{r.price ? money(r.price, r.currency) : listingRate?.rate ? money(listingRate.rate, listingRate.currency) : t('Договорная')}</b>
-          <span>{r.price ? t('цена в отклике') : listingRate?.rate ? t('ставка объявления') : t('цена')}</span>
+          {/* у брокера своя цена за оформление: ставка за перевозку к нему не относится */}
+          <b>{r.price ? money(r.price, r.currency) : !broker && listingRate?.rate ? money(listingRate.rate, listingRate.currency) : broker ? t('Без предложения цены') : t('Договорная')}</b>
+          <span>{r.price ? t('цена в отклике') : !broker && listingRate?.rate ? t('ставка объявления') : t('цена')}</span>
         </div>
         <div><b>{c.rating?.toFixed(1) ?? '—'}</b><span>{t('рейтинг')}</span></div>
         <div><b>{c.trips}</b><span>{t('рейсов')}</span></div>
@@ -307,7 +310,9 @@ export function AcceptResponseModal({ r, mode = 'accept', listingRate, onConfirm
       {r.vehicle && <div className="kv"><span>{t('Машина')}</span><b>{r.vehicle.brand}{r.vehicle.plate ? `, ${r.vehicle.plate}` : ''}</b></div>}
       {accept && r.turnkey && <div className="info-line">{t('Цена включает растаможку: таможню по этому грузу оформит эта же компания, отдельный брокер не нужен. Отклики других брокеров получат отказ.')}</div>}
       <p className="muted small">
-        {accept
+        {broker
+          ? t('Брокер оформит таможню по этому грузу. Остальным брокерам по этому грузу придёт отказ. Перевозчика ищете как обычно.')
+          : accept
           ? (r.trucks || 1) > 1
             ? t('Будет создано рейсов: {n} — по одному на каждую машину. Перевозчик подтвердит каждый рейс: укажет машину и водителя.', { n: r.trucks! })
             : t('Будет создан рейс с этой компанией. Перевозчик подтвердит его: укажет машину и водителя.')
@@ -316,7 +321,7 @@ export function AcceptResponseModal({ r, mode = 'accept', listingRate, onConfirm
       <div className="row end wrap">
         <button className="btn ghost" onClick={onClose} disabled={busy} autoFocus={!accept}>{t('Отмена')}</button>
         <button className={`btn ${accept ? 'primary' : 'danger'}`} onClick={go} disabled={busy} autoFocus={accept}>
-          {accept ? <Check size={16} /> : <X size={16} />} {accept ? t('Принять и создать рейс') : t('Отклонить отклик')}
+          {accept ? <Check size={16} /> : <X size={16} />} {broker ? t('Выбрать брокера') : accept ? t('Принять и создать рейс') : t('Отклонить отклик')}
         </button>
       </div>
     </Modal>

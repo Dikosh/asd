@@ -103,6 +103,8 @@ export default function authRoutes(app) {
       chat: chatOn(), // помощник-чат (server/assistant.js)
       voice: voiceOn(), // кнопка «Сказать»: голос → текст (Yandex SpeechKit)
       ecp: ecpOn(), // проверка компании подписью ЭЦП через NCALayer (server/ecp.js)
+      // приложение в магазинах: ссылка Google Play появится, когда приложение выйдет из закрытого теста (APP_ANDROID_URL)
+      apps: { ios: process.env.APP_IOS_URL ?? 'https://apps.apple.com/kz/app/ovi-freight-trucks/id6838824093', android: process.env.APP_ANDROID_URL || '' },
       aiConsentFrom: AI_CONSENT_FROM, // согласие раньше этой отметки спрашивается снова (текст изменился)
       // пороги защиты от сбора базы (контакты в сутки, объявлений в час) наружу не отдаём — только то, что видно в тарифе
       limits: { activeFree: L.LIMITS.activeFree, activePro: L.LIMITS.activePro, boostsPro: L.LIMITS.boostsPro },
