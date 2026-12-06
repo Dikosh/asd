@@ -1,7 +1,7 @@
 import { Component, lazy, ReactNode, StrictMode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Link, BrowserRouter, NavLink, Route, Routes, useLocation } from 'react-router-dom';
-import { Bell, Bookmark, Briefcase, Building, Building2, Calculator, CarFront, Megaphone, ChevronDown, Home as HomeIcon, Inbox, LifeBuoy, MessageSquare, Package, Route as RouteIcon, Search as SearchIcon, TrendingUp, Truck, UserRound, Ban } from 'lucide-react';
+import { Bell, Bookmark, Briefcase, Building, Building2, Calculator, CarFront, Megaphone, ChevronDown, Home as HomeIcon, Inbox, LifeBuoy, MessageSquare, Package, Route as RouteIcon, Search as SearchIcon, TrendingUp, Truck, UserRound, Ban, Sparkles } from 'lucide-react';
 import './styles.css';
 import { api, AppCtx, City, claimDrafts, clearDrafts, connectEvents, Ctx, getLang, Lang, loadLang, Me, Meta, placeName, storeLang, t, Trip, useApp, useEvent } from './core';
 import { registerWorker } from './push';
@@ -31,6 +31,8 @@ const PublicHelp = lazy(() => import('./pages/Help').then((m) => ({ default: m.P
 const RulesPage = lazy(() => import('./pages/Help').then((m) => ({ default: m.RulesPage })));
 const TripDoc = lazy(() => import('./pages/TripDoc'));
 const TripForm = lazy(() => import('./pages/TripForm'));
+// помощник-чат (server/assistant.js) грузится, когда его открыли
+const AssistantPanel = lazy(() => import('./assistant'));
 
 /** Платформа требует отзыв после завершения рейса: три дня можно отложить, потом без отзыва работа блокируется. */
 const REVIEW_GRACE_MS = 72 * 3600_000;
@@ -153,6 +155,7 @@ function Layout() {
     // водителю из команды объявления и ставки закрыты, поэтому разделов с ними в меню нет
   ].filter((m) => !teamDriver || !['/relocation', '/prices', '/marked'].includes(m.to));
   const [menu, setMenu] = useState(false);
+  const [chat, setChat] = useState(false);
   const menuBox = useRef<HTMLDivElement>(null);
   useEffect(() => {
     setMenu(false);
@@ -169,7 +172,7 @@ function Layout() {
     };
   }, [menu]);
   return (
-    <div className="app">
+    <div className={`app ${chat ? 'chat-open' : ''}`}>
       <header className="topbar">
         <div className="topbar-in">
           <NavLink to="/" aria-label="Ovi"><Logo /></NavLink>
@@ -194,6 +197,12 @@ function Layout() {
           </nav>
           <div className="topbar-right">
             <span className="hide-s lang-top"><LangSwitch /></span>
+            {meta.chat && !teamDriver && (
+              <button type="button" className={`ast-btn ${chat ? 'on' : ''}`} onClick={() => setChat(!chat)} aria-expanded={chat} aria-label={t('Помощник')} title={t('Помощник')}>
+                <Sparkles size={18} />
+                <span className="hide-s">{t('Помощник')}</span>
+              </button>
+            )}
             <NavLink to="/notifications" className="icon-btn" aria-label={t('Уведомления')} title={t('Уведомления')}>
               <Bell size={20} />
               {me!.counters.notifications > 0 && <span className="badge">{me!.counters.notifications}</span>}
@@ -264,6 +273,7 @@ function Layout() {
           </NavLink>
         ))}
       </nav>
+      {chat && <Suspense fallback={null}><AssistantPanel onClose={() => setChat(false)} /></Suspense>}
       <ReviewGate />
       <GpsBeacon />
     </div>

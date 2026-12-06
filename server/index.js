@@ -16,6 +16,7 @@ import serviceRoutes from './routes/services.js';
 import brokerRoutes, { autoCompleteBrokerJobs } from './routes/brokers.js';
 import shipperRoutes from './routes/shippers.js';
 import aiRoutes from './ai.js';
+import assistantRoutes from './assistant.js';
 import surveyRoutes from './survey.js';
 import { loadRates } from './rates.js';
 import { checkHealth, reportFailure } from './health.js';
@@ -108,6 +109,7 @@ export function createApp() {
   shipperRoutes(app);
   surveyRoutes(app);
   aiRoutes(app);
+  assistantRoutes(app);
 
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'not_found', 'Нет такого метода')));
 

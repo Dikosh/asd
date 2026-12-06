@@ -36,7 +36,7 @@ export const voiceOn = () => aiOn() && !!stt.key;
  */
 export const AI_CONSENT_FROM = '2026-12-06T06:00:00.000Z';
 let client = null;
-const anthropic = () => (client ||= new Anthropic({ apiKey: ai.key, baseURL: ai.baseURL, timeout: 25_000, maxRetries: 1 }));
+export const anthropic = () => (client ||= new Anthropic({ apiKey: ai.key, baseURL: ai.baseURL, timeout: 25_000, maxRetries: 1 }));
 /** Для тестов: другой адрес или ключ — новый клиент. */
 export function resetAiClient() {
   client = null;
@@ -64,8 +64,8 @@ export const CARGO_RU = {
   groupage: 'Сборный груз', container: 'Контейнер', oversize: 'Негабарит', adr: 'Опасный груз (ADR)', fuel: 'ГСМ и наливные', moving: 'Переезд и личные вещи', palletized: 'Груз на паллетах', bigbag: 'Груз в биг-бэгах',
   valuables: 'Ценный груз', humanitarian: 'Гуманитарный груз', parcels: 'Посылки и почта', other: 'Другое',
 };
-const PAY_RU = { prepay: 'предоплата', cash: 'наличными', card: 'на карту', cashless_vat: 'безнал с НДС', cashless_novat: 'безнал без НДС' };
-const LOADING_RU = { top: 'верхняя', rear: 'задняя', full: 'с полной растентовкой', side: 'боковая' };
+export const PAY_RU = { prepay: 'предоплата', cash: 'наличными', card: 'на карту', cashless_vat: 'безнал с НДС', cashless_novat: 'безнал без НДС' };
+export const LOADING_RU = { top: 'верхняя', rear: 'задняя', full: 'с полной растентовкой', side: 'боковая' };
 const list = (o) => Object.entries(o).map(([k, v]) => `${k} — ${v}`).join('; ');
 
 /**
@@ -87,7 +87,7 @@ export function scrub(text) {
 const S = (type) => ({ anyOf: [{ type }, { type: 'null' }] });
 const E = (values) => ({ anyOf: [{ type: 'string', enum: values }, { type: 'null' }] });
 const obj = (properties) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
-const PLACE = obj({ name: { type: 'string' }, region: { type: 'string' } });
+export const PLACE = obj({ name: { type: 'string' }, region: { type: 'string' } });
 const LISTING_FIELDS = ['from', 'to', 'via', 'dateFrom', 'dateTo', 'bodyType', 'cargoType', 'weight', 'volume', 'trucks', 'rate', 'currency', 'payTerms', 'loading', 'adrClass', 'loadAddress', 'unloadAddress', 'loadTime', 'brand', 'note'];
 // У Claude в строгой схеме не больше 16 полей «или пусто» (anyOf), поэтому в разборе заявки пустое значение —
 // пустая строка, 0 или пустой список, а не null: cleanListing всё равно отбрасывает их как незаполненные.
@@ -135,12 +135,12 @@ export const SEARCH_SCHEMA = obj({
 
 const WEEK = ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'];
 /** Сегодня по времени Казахстана (UTC+5): «завтра» и «в пятницу» считаются от него. */
-function todayKz() {
+export function todayKz() {
   const d = new Date(Date.now() + 5 * 3600_000);
   return { iso: d.toISOString().slice(0, 10), day: WEEK[d.getUTCDay()] };
 }
 
-const COMMON = `Ты помогаешь бирже грузов и транспорта Ovi (Казахстан и соседние страны). Люди пишут на казахском, русском, английском, китайском или вперемешку, с ошибками и сленгом.
+export const COMMON = `Ты помогаешь бирже грузов и транспорта Ovi (Казахстан и соседние страны). Люди пишут на казахском, русском, английском, китайском или вперемешку, с ошибками и сленгом.
 Правила:
 - Города называй так, как они называются сейчас по-русски (Чимкент → Шымкент, Алма-Ата → Алматы, Усть-Каменогорск оставь), область или страну — в region, если она понятна из текста или это небольшой посёлок; иначе region — пустая строка.
 - Даты — в формате ГГГГ-ММ-ДД. «Сегодня», «завтра», «в пятницу», «на следующей неделе» считай от сегодняшней даты ниже; дата в прошлом без года — значит в следующем году.
@@ -176,7 +176,7 @@ const SEARCH_PROMPT = `${COMMON}
 
 /** Счётчик вызовов на площадку за сутки (в памяти процесса, как и остальные пределы). */
 const days = {};
-function budget(what = 'ai', max = ai.dailyMax) {
+export function budget(what = 'ai', max = ai.dailyMax) {
   const d = new Date().toISOString().slice(0, 10);
   if (days[what]?.d !== d) days[what] = { d, n: 0 };
   if (days[what].n >= max) throw bad('ai_busy', 'Помощник сейчас перегружен — заполните вручную или попробуйте позже', 503);
@@ -303,7 +303,7 @@ export function cleanSearch(raw, today = todayKz().iso) {
 // ---------- адреса API ----------
 const IMAGE = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/;
 /** Согласие на передачу текста в ИИ: один раз, запоминается в настройках человека. */
-function consent(req, given) {
+export function consent(req, given) {
   const s = L.j(req.user.settings, {});
   if (s.aiConsent && s.aiConsent >= AI_CONSENT_FROM) return;
   if (given !== true) throw bad('ai_consent', 'Нужно согласие на обработку текста помощником', 428);
@@ -311,7 +311,7 @@ function consent(req, given) {
   run('UPDATE users SET settings = ? WHERE id = ?', JSON.stringify(s), req.user.id);
   req.user.settings = JSON.stringify(s);
 }
-function guard(req, perHour) {
+export function guard(req, perHour) {
   if (!aiOn()) throw bad('ai_off', 'Помощник не подключён — заполните вручную', 503);
   L.rateLimit(`ai:${req.user.id}`, perHour, 3600_000, 'Слишком много запросов к помощнику — попробуйте через час или заполните вручную');
   L.rateLimit(`aid:${req.user.company_id}`, 300, 86400_000, 'Помощник на сегодня исчерпан для вашей компании — заполните вручную');

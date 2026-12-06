@@ -39,6 +39,7 @@ export interface Meta {
   login?: { sms: boolean; telegram: string; whatsapp?: boolean }; support: { phone: string; telegram: string; hours: string }; tiles: { url: string; attribution: string }; limits: { activeFree: number; activePro: number; boostsPro: number };
   ai?: boolean; // помощник ИИ подключён (server/ai.js)
   voice?: boolean; // кнопка «Сказать» (Yandex SpeechKit)
+  chat?: boolean; // помощник-чат (server/assistant.js)
   aiConsentFrom?: string; // согласие на ИИ раньше этой отметки спрашивается снова
   plan: { price: number; days: number; free: { seats: number; alerts: number }; pro: { seats: number; alerts: number } }; stats: { cargo: number; truck: number; relocation: number; companies: number; trips: number; shippers: number };
 }

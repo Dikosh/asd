@@ -14,6 +14,7 @@ import { sendSms } from '../sms.js';
 import { tgBot, tgLink, tgSendCode } from '../telegram.js';
 import { WA_WAIT, newPick, newStart, waLang, waOn, waUrl } from '../whatsapp.js';
 import { AI_CONSENT_FROM, aiOn, voiceOn } from '../ai.js';
+import { chatOn } from '../assistant.js';
 
 const PLACES_JSON = Buffer.from(JSON.stringify(CITIES.map((c) => [c.id, c.ru, c.kz, c.en, c.country, c.lat, c.lon, c.region, c.zh === c.en ? '' : c.zh])));
 const PLACES_GZ = zlib.gzipSync(PLACES_JSON);
@@ -98,6 +99,7 @@ export default function authRoutes(app) {
       flags: L.FLAGS,
       plan: L.PLAN,
       ai: aiOn(), // помощник «заполнить из текста» и «поиск фразой»: без ключа кнопок нет
+      chat: chatOn(), // помощник-чат (server/assistant.js)
       voice: voiceOn(), // кнопка «Сказать»: голос → текст (Yandex SpeechKit)
       aiConsentFrom: AI_CONSENT_FROM, // согласие раньше этой отметки спрашивается снова (текст изменился)
       // пороги защиты от сбора базы (контакты в сутки, объявлений в час) наружу не отдаём — только то, что видно в тарифе
@@ -472,7 +474,7 @@ export default function authRoutes(app) {
       // отзывы о водителе привязаны к номеру: без этого номер и имя остались бы открытым текстом,
       // а новый владелец номера получил бы чужие отзывы
       run(`UPDATE driver_reviews SET driver_phone = ?, driver_name = '' WHERE driver_phone = ?`, `deleted-${u.id}`, u.phone);
-      for (const t of ['notifications', 'searches', 'marks', 'listing_views', 'feedback']) run(`DELETE FROM ${t} WHERE user_id = ?`, u.id);
+      for (const t of ['notifications', 'searches', 'marks', 'listing_views', 'feedback', 'assistant_messages', 'assistant_actions']) run(`DELETE FROM ${t} WHERE user_id = ?`, u.id);
       run('DELETE FROM invites WHERE phone = ? OR user_id = ?', u.phone, u.id);
       for (const t of ['login_codes', 'known_devices', 'tg_links']) run(`DELETE FROM ${t} WHERE phone = ?`, u.phone);
       run(`UPDATE users SET name = 'Аккаунт удалён', phone = ?, email = '', settings = '{"showPhone":false}', is_admin = 0,
