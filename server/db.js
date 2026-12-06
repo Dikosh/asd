@@ -124,6 +124,10 @@ addColumn('feedback', 'reply', `TEXT NOT NULL DEFAULT ''`);
 addColumn('feedback', 'replied_at', 'TEXT');
 db.exec(`CREATE TABLE IF NOT EXISTS mod_log(id INTEGER PRIMARY KEY, admin_user INTEGER NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', created_at ${TS})`);
 addColumn('companies', 'verify_note', `TEXT NOT NULL DEFAULT ''`);
+addColumn('companies', 'verify_at', 'TEXT'); // когда отправлена последняя заявка на проверку
+// проверена подписью ЭЦП (server/ecp.js): кем подписано — ФИО из сертификата
+addColumn('companies', 'verify_method', `TEXT NOT NULL DEFAULT ''`);
+addColumn('companies', 'verify_signer', `TEXT NOT NULL DEFAULT ''`);
 // образец с пометкой «Пример» (server/samples.js): виден всем, но откликнуться на него нельзя и в счётчики он не идёт
 addColumn('companies', 'is_sample', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('trips', 'driver_token', 'TEXT');
@@ -145,6 +149,11 @@ addColumn('listings', 'trucks', 'INTEGER NOT NULL DEFAULT 1');
 addColumn('listings', 'load_address', `TEXT NOT NULL DEFAULT ''`);
 addColumn('listings', 'unload_address', `TEXT NOT NULL DEFAULT ''`);
 addColumn('listings', 'load_time', `TEXT NOT NULL DEFAULT ''`);
+// кто встретит машину на погрузке и выгрузке: видят только стороны рейса и водитель, в карточке объявления их нет
+addColumn('listings', 'load_contact', `TEXT NOT NULL DEFAULT ''`);
+addColumn('listings', 'load_phone', `TEXT NOT NULL DEFAULT ''`);
+addColumn('listings', 'unload_contact', `TEXT NOT NULL DEFAULT ''`);
+addColumn('listings', 'unload_phone', `TEXT NOT NULL DEFAULT ''`);
 // отклик: сколько машин предлагают и какая машина из парка
 addColumn('responses', 'trucks', 'INTEGER NOT NULL DEFAULT 1');
 addColumn('responses', 'vehicle_id', 'INTEGER');

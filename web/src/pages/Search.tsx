@@ -3,7 +3,7 @@
 // а после возврата из объявления поиск остаётся тем же и на том же месте.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeftRight, ArrowUpDown, BadgeCheck, Bell, BellOff, BellRing, Bookmark, Check, ChevronDown, ChevronRight, FileCheck2, HelpCircle, History, List, Map as MapIcon, PanelLeftClose, Plus, Save, Search, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowLeftRight, ArrowUpDown, Bell, BellOff, BellRing, Bookmark, Check, ChevronDown, ChevronRight, HelpCircle, History, List, Map as MapIcon, PanelLeftClose, Plus, Save, Search, SlidersHorizontal, X } from 'lucide-react';
 import { api, BODY_L, CARGO_L, cargoGroups, COUNTRY_L, FLAG_L, fmtDates, Listing, LOADING_L, money, num, opts, PAY_L, t, useApp, useLoad } from '../core';
 import { Chips, CitySelect, Empty, Field, Loading, LoadError, MapView, Modal, SearchSelect, Select, Tabs } from '../ui';
 import { ListingCard, RouteTitle } from '../listing';
@@ -711,11 +711,12 @@ export default function SearchPage() {
             {/* обычные переключаемые чипы в один ряд; включённый — светлый с галочкой, а не большая синяя кнопка */}
             <div className={`quick-filters ${broker ? 'two' : ''}`}>
               <button className={`chip-btn ${f.verified === '1' ? 'on' : ''}`} aria-pressed={f.verified === '1'} onClick={() => set('verified', f.verified === '1' ? '' : '1')}>
-                {f.verified === '1' ? <Check size={15} /> : <BadgeCheck size={15} />} {t('Только проверенные')}
+                {/* в выключенном виде без значка-галочки: иначе фильтр кажется уже включённым */}
+                {f.verified === '1' && <Check size={15} />} {t('Только проверенные')}
               </button>
               {broker && (
                 <button className={`chip-btn ${flags.includes('customs') ? 'on' : ''}`} aria-pressed={flags.includes('customs')} onClick={() => toggleFlag('customs')}>
-                  {flags.includes('customs') ? <Check size={15} /> : <FileCheck2 size={15} />} {t(FLAG_L.customs)}
+                  {flags.includes('customs') && <Check size={15} />} {t(FLAG_L.customs)}
                 </button>
               )}
             </div>

@@ -626,6 +626,8 @@ export function listingOut(r, viewer, opts = {}) {
     loadAddress: contact ? r.load_address : '',
     unloadAddress: contact ? r.unload_address : '',
     loadTime: r.load_time,
+    // контакты на погрузке и выгрузке — только автору (для правки); исполнителю они приходят в рейсе
+    ...(mine ? { loadContact: r.load_contact || '', loadPhone: r.load_phone || '', unloadContact: r.unload_contact || '', unloadPhone: r.unload_phone || '' } : {}),
     vehicleKind: r.vehicle_kind || null,
     licenses: j(r.licenses, []),
     aiFilled: !!r.ai_filled,
@@ -659,7 +661,7 @@ export function requireNoPendingReviews(user) {
   if (pendingReviews(user).some((r) => r.finishedAt < limit)) throw bad('review_required', 'Сначала оставьте отзыв о завершённом рейсе', 409);
 }
 export function meOut(user) {
-  const c = q1('SELECT cs.*, c.balance, c.plan_until, c.verify_note, c.ban_reason FROM company_stats cs JOIN companies c ON c.id = cs.id WHERE cs.id = ?', user.company_id);
+  const c = q1('SELECT cs.*, c.balance, c.plan_until, c.verify_note, c.verify_at, c.verify_method, c.verify_signer, c.ban_reason FROM company_stats cs JOIN companies c ON c.id = cs.id WHERE cs.id = ?', user.company_id);
   return {
     user: {
       id: user.id,
@@ -671,7 +673,7 @@ export function meOut(user) {
       companyRole: user.company_role,
       settings: j(user.settings, {}),
     },
-    company: { ...companyOut(c), bin: c.bin, binValid: isValidBin(c.bin), about: c.about, cityId: c.city_id, balance: user.company_role === 'driver' ? 0 : c.balance, verifyNote: c.verify_note, banReason: c.ban_reason, planUntil: c.pro ? c.plan_until : null },
+    company: { ...companyOut(c), bin: c.bin, binValid: isValidBin(c.bin), about: c.about, cityId: c.city_id, balance: user.company_role === 'driver' ? 0 : c.balance, verifyNote: c.verify_note, verifyAt: c.verify_at || null, verifyMethod: c.verify_method || '', verifySigner: c.verify_method === 'ecp' ? c.verify_signer : '', banReason: c.ban_reason, planUntil: c.pro ? c.plan_until : null },
     counters: {
       notifications: q1('SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND is_read = 0', user.id).n,
       unread: user.company_role === 'driver' ? 0 : q1(

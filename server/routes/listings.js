@@ -16,6 +16,7 @@ const dateStr = z.string().regex(DATE).refine((d) => !isNaN(Date.parse(d)) && ne
 const num = (max) => z.number().positive().max(max).nullable().optional();
 const cityId = z.string().refine((id) => cityById.has(id), 'Неизвестный город');
 
+const PHONE = /^$|^\+?[0-9][0-9 ()-]{5,18}$/;
 const listingSchema = z
   .object({
     kind: z.enum(L.KINDS),
@@ -39,6 +40,11 @@ const listingSchema = z
     loadAddress: z.string().trim().max(200).default(''),
     unloadAddress: z.string().trim().max(200).default(''),
     loadTime: z.string().trim().max(40).default(''),
+    // кто встретит машину: имя и телефон на погрузке и на выгрузке (видны только в рейсе)
+    loadContact: z.string().trim().max(60).refine((v) => !v || L.nameOk(v), 'Имя на погрузке: только буквы, цифры, пробелы и простые знаки').default(''),
+    loadPhone: z.string().trim().max(20).refine((v) => PHONE.test(v), 'Телефон на погрузке: цифры, «+», пробелы и скобки').default(''),
+    unloadContact: z.string().trim().max(60).refine((v) => !v || L.nameOk(v), 'Имя на выгрузке: только буквы, цифры, пробелы и простые знаки').default(''),
+    unloadPhone: z.string().trim().max(20).refine((v) => PHONE.test(v), 'Телефон на выгрузке: цифры, «+», пробелы и скобки').default(''),
     // перегон: что перегнать и какие права нужны перегонщику
     vehicleKind: z.enum(L.RELOC_VEHICLES).nullable().optional(),
     licenses: z.array(z.enum(L.LICENSES)).max(8).default([]),
@@ -563,6 +569,12 @@ export default function listingRoutes(app) {
       b.kind === 'relocation' ? b.vehicleKind : null, JSON.stringify(b.kind === 'relocation' ? [...new Set(b.licenses)] : []),
     ];
   };
+  /** Контакты на погрузке и выгрузке — только у груза и перегона; у объявления о машине их нет. */
+  const saveContacts = (id, b) => {
+    const has = b.kind !== 'truck';
+    run('UPDATE listings SET load_contact = ?, load_phone = ?, unload_contact = ?, unload_phone = ? WHERE id = ?',
+      has ? b.loadContact : '', has ? b.loadPhone : '', has ? b.unloadContact : '', has ? b.unloadPhone : '', id);
+  };
   app.post('/api/listings', auth, staff, async (req, res) => {
     L.requireActiveCompany(req.user);
     L.requireNoPendingReviews(req.user);
@@ -599,6 +611,7 @@ export default function listingRoutes(app) {
        VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       b.kind, req.user.id, req.user.company_id, ...values, b.parentTripId ?? null, b.aiFilled ? 1 : 0,
     );
+    saveContacts(id, b);
     res.json({ id });
     if (L.isReviewCompany(c)) return; // объявление проверяющего настоящим людям не рассылается
     try {
@@ -642,6 +655,8 @@ export default function listingRoutes(app) {
          trucks = ?, load_address = ?, unload_address = ?, load_time = ?, vehicle_kind = ?, licenses = ? WHERE id = ?`,
       ...values, l.id,
     );
+    // контакты на погрузке и выгрузке можно поменять и во время рейса: человек на складе сменился
+    saveContacts(l.id, b);
     // остаток закрыт — ожидающие отклики больше не нужны
     if (l.kind !== 'truck' && b.trucks <= booked) declineFullResponses(l.id);
     // растаможка больше не нужна — отклики «перевозка + растаможка» отклоняются: их цена включает работу, которой не будет

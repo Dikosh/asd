@@ -1257,3 +1257,11 @@ input[aria-invalid='true']:focus, select[aria-invalid='true']:focus, textarea[ar
   .lcard-actions .lcard-go { order: 0; flex: 0 1 auto; }
   .lcard-actions { width: auto; margin-left: auto; }
 }
+
+/* правки по отзыву логиста 06.12.2026: включённый быстрый фильтр — заметно синий, выключенный — простой контур */
+.quick-filters .chip-btn.on { background: var(--blue); border-color: var(--blue); color: #fff; }
+.verify-wait { margin-top: 4px; }
+.call-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.call-row .btn { flex: 1 1 120px; justify-content: center; min-height: 44px; }
+.ecp-box { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 12px 14px; border-radius: var(--r); background: var(--bg); }
+.ecp-box .grow { display: flex; flex-direction: column; gap: 3px; min-width: 220px; }

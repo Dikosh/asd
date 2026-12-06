@@ -8,6 +8,7 @@ import { contactAllowed, jobContactAllowed } from '../contacts.js';
 import * as L from '../lib.js';
 import { SAMPLES_ON } from '../samples.js';
 import { notify } from '../notify.js';
+import { checkSigner, ecpOn, newNonce, takeNonce, verifyCms } from '../ecp.js';
 
 const { bad, parse, auth, owner, staff } = L;
 const MIME = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
@@ -203,11 +204,67 @@ export default function companyRoutes(app) {
     if (c.verified === 'verified') throw bad('state', 'Компания уже проверена', 409);
     // каждая новая заявка — уведомление всем модераторам
     if (c.verified !== 'pending') L.rateLimit('verify:' + c.id, 3, 86400_000, 'Заявку на проверку можно отправить не чаще трёх раз в сутки');
-    run(`UPDATE companies SET verified = 'pending', verify_note = '' WHERE id = ?`, c.id);
+    run(`UPDATE companies SET verified = 'pending', verify_note = '', verify_at = ? WHERE id = ?`, c.verified === 'pending' ? c.verify_at || L.now() : L.now(), c.id);
     L.resetCompanyCache();
+    // компании — запись в уведомлениях: всплывающая надпись живёт секунды, а здесь подтверждение можно перечитать
+    if (c.verified !== 'pending')
+      notify(q(`SELECT id FROM users WHERE company_id = ? AND company_role != 'driver'`, c.id).map((u) => u.id), {
+        kind: 'system', title: 'Заявка на проверку принята', body: 'Модератор ответит в течение рабочего дня. О решении придёт уведомление.', link: '/cabinet/profile',
+      });
     // модераторы узнают о заявке сразу: клиенту обещан ответ в течение рабочего дня. Повторная отправка той же заявки молчит
     if (c.verified !== 'pending')
       for (const a of q('SELECT id FROM users WHERE is_admin = 1')) notify(a.id, { kind: 'system', title: 'Новая заявка на проверку компании', body: c.name, link: '/cabinet/admin' });
+    res.json({ ok: true });
+  });
+
+  // ---------- проверка подписью ЭЦП (server/ecp.js) ----------
+  // владелец подписывает одноразовую строку в NCALayer; БИН организации или ИИН ИП в сертификате должен совпасть с профилем
+  const ecpReady = (req) => {
+    if (!ecpOn()) throw bad('ecp_off', 'Проверка через ЭЦП сейчас недоступна — отправьте документы модератору', 503);
+    const c = q1('SELECT * FROM companies WHERE id = ?', req.user.company_id);
+    if (!isValidBin(c.bin)) throw bad('bin', 'Сначала укажите корректный БИН/ИИН');
+    if (c.verified === 'verified') throw bad('state', 'Компания уже проверена', 409);
+    return c;
+  };
+  app.post('/api/company/ecp/start', auth, owner, (req, res) => {
+    const c = ecpReady(req);
+    L.rateLimit('ecp:' + c.id, 20, 86400_000, 'Слишком много попыток подписи за сутки — попробуйте завтра');
+    res.json({ data: newNonce(c) });
+  });
+  const ECP_REASON = {
+    revoked: 'Сертификат ЭЦП отозван. Получите новый ключ в НУЦ РК',
+    expired: 'Срок действия ЭЦП истёк. Получите новый ключ в НУЦ РК',
+    chain: 'Ключ выдан не НУЦ РК — подойдёт только ЭЦП НУЦ РК',
+    invalid: 'Подпись не прошла проверку. Попробуйте ещё раз',
+    auth_key: 'Выбран ключ для входа (AUTH). Выберите ключ для подписи (RSA или GOST)',
+    bin_mismatch: 'БИН/ИИН в ЭЦП не совпадает с БИН/ИИН компании в профиле',
+    no_right: 'Ключ сотрудника без права подписи. Нужна ЭЦП первого руководителя или лица с правом подписи',
+  };
+  app.post('/api/company/ecp/verify', auth, owner, async (req, res) => {
+    const { cms } = parse(z.object({ cms: z.string().min(100).max(200_000) }), req.body);
+    const c = ecpReady(req);
+    const data = takeNonce(c.id);
+    if (!data) throw bad('expired', 'Время на подпись вышло — нажмите «Подтвердить через ЭЦП» ещё раз', 410);
+    let r;
+    try {
+      r = await verifyCms(cms, data);
+    } catch (e) {
+      console.error('ncanode', e.message);
+      throw bad('ecp_down', 'Проверка подписи сейчас недоступна — попробуйте позже или отправьте документы модератору', 503);
+    }
+    const s = checkSigner(r, c.bin);
+    if (!s.ok) throw bad('ecp_' + s.reason, ECP_REASON[s.reason] || ECP_REASON.invalid, 422);
+    // пока ждали ответ NCANode, компанию мог проверить модератор — повторно не отмечаем
+    const now = q1('SELECT verified FROM companies WHERE id = ?', c.id);
+    if (now.verified === 'verified') return res.json({ ok: true });
+    run(`UPDATE companies SET verified = 'verified', verify_note = '', verify_method = 'ecp', verify_signer = ?, verify_at = ? WHERE id = ?`,
+      s.name.slice(0, 120), L.now(), c.id);
+    // документы, ждавшие модератора, больше не нужны: компания подтверждена подписью
+    run(`UPDATE documents SET status = 'approved', note = '' WHERE company_id = ? AND status = 'pending'`, c.id);
+    L.resetCompanyCache();
+    notify(q('SELECT id FROM users WHERE company_id = ?', c.id).map((u) => u.id), {
+      kind: 'system', title: 'Компания проверена', body: 'В объявлениях появилась отметка «Проверена».', link: '/cabinet/profile',
+    });
     res.json({ ok: true });
   });
 
@@ -235,7 +292,7 @@ export default function companyRoutes(app) {
     // а проверенную компанию не «отклонить» задним числом — для нарушителя есть блокировка с причиной
     if (c.verified !== 'pending') throw bad('state', 'Заявка уже рассмотрена', 409);
     if (!ok && d.note.length < 5) throw bad('reason', 'Укажите причину отказа — компания её увидит');
-    run('UPDATE companies SET verified = ?, verify_note = ? WHERE id = ?', ok ? 'verified' : 'rejected', ok ? '' : d.note, id(req));
+    run(`UPDATE companies SET verified = ?, verify_note = ?, verify_method = ?, verify_signer = '' WHERE id = ?`, ok ? 'verified' : 'rejected', ok ? '' : d.note, ok ? 'docs' : '', id(req));
     L.resetCompanyCache();
     // при отказе непроверенные документы компании тоже отклоняются с той же причиной — компания видит, что исправить
     if (!ok) run(`UPDATE documents SET status = 'rejected', note = ? WHERE company_id = ? AND status = 'pending'`, d.note, id(req));

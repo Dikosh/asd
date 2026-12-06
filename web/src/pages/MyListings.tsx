@@ -131,11 +131,13 @@ interface Form {
   adrClass: string; flags: string[];
   dateFrom: string; dateTo: string; payTerms: string[]; withRate: boolean; rate: string; currency: string; description: string;
   trucks: string; loadAddress: string; unloadAddress: string; loadTime: string;
+  loadContact: string; loadPhone: string; unloadContact: string; unloadPhone: string;
 }
 const empty = (): Form => ({
   points: [null, null], brand: '', bodyType: null, cargoType: null, weight: '', volume: '', loading: [], adrClass: '', flags: [],
   dateFrom: todayStr(), dateTo: todayStr(7), payTerms: [], withRate: true, rate: '', currency: 'KZT', description: '',
   trucks: '1', loadAddress: '', unloadAddress: '', loadTime: '',
+  loadContact: '', loadPhone: '', unloadContact: '', unloadPhone: '',
 });
 const fromListing = (l: Listing, keepDates: boolean): Form => ({
   points: l.points, brand: l.brand, bodyType: l.bodyType, cargoType: l.cargoType, weight: l.weight?.toString() || '', volume: l.volume?.toString() || '',
@@ -143,6 +145,7 @@ const fromListing = (l: Listing, keepDates: boolean): Form => ({
   dateFrom: keepDates ? l.dateFrom : todayStr(), dateTo: keepDates ? l.dateTo : todayStr(7), payTerms: l.payTerms,
   withRate: l.rate != null, rate: l.rate?.toString() || '', currency: l.currency, description: l.description,
   trucks: String(l.trucks || 1), loadAddress: l.loadAddress || '', unloadAddress: l.unloadAddress || '', loadTime: l.loadTime || '',
+  loadContact: l.loadContact || '', loadPhone: l.loadPhone || '', unloadContact: l.unloadContact || '', unloadPhone: l.unloadPhone || '',
 });
 /** Объявление «ищу машину» под рейс, который логист уже взял: груз, маршрут и адреса — из рейса, ставку он ставит свою. */
 const fromTrip = (tr: Trip): Form => {
@@ -154,6 +157,7 @@ const fromTrip = (tr: Trip): Form => {
     dateFrom, dateTo: tr.dateTo && tr.dateTo >= dateFrom ? tr.dateTo : dateFrom, payTerms: [],
     withRate: true, rate: '', currency: tr.currency || 'KZT', description: tr.description || '',
     trucks: '1', loadAddress: tr.loadAddress || '', unloadAddress: tr.unloadAddress || '', loadTime: tr.loadTime || '',
+    loadContact: tr.contacts?.load.name || '', loadPhone: tr.contacts?.load.phone || '', unloadContact: tr.contacts?.unload.name || '', unloadPhone: tr.contacts?.unload.phone || '',
   };
 };
 
@@ -360,6 +364,8 @@ export function ListingForm() {
       rate: str(d.rate, b.rate), currency: one(d.currency, meta.currencies) || b.currency, description: str(d.description, b.description).slice(0, 2000),
       trucks: str(d.trucks, b.trucks).slice(0, 3), loadAddress: str(d.loadAddress, b.loadAddress).slice(0, 200), unloadAddress: str(d.unloadAddress, b.unloadAddress).slice(0, 200),
       loadTime: str(d.loadTime, b.loadTime).slice(0, 40),
+      loadContact: str(d.loadContact, b.loadContact).slice(0, 60), loadPhone: str(d.loadPhone, b.loadPhone).slice(0, 20),
+      unloadContact: str(d.unloadContact, b.unloadContact).slice(0, 60), unloadPhone: str(d.unloadPhone, b.unloadPhone).slice(0, 20),
     };
   };
 
@@ -507,6 +513,7 @@ export function ListingForm() {
       rate: f.withRate ? Number(f.rate.replace(/\s+/g, '')) : null, currency: f.currency, description: f.description,
       trucks: kind === 'cargo' ? Number(toNum(f.trucks)) || 1 : 1,
       loadAddress: kind === 'cargo' ? f.loadAddress.trim() : '', unloadAddress: kind === 'cargo' ? f.unloadAddress.trim() : '', loadTime: kind === 'cargo' ? f.loadTime.trim() : '',
+      ...(kind === 'cargo' ? { loadContact: f.loadContact.trim(), loadPhone: f.loadPhone.trim(), unloadContact: f.unloadContact.trim(), unloadPhone: f.unloadPhone.trim() } : {}),
       ...(tripId ? { parentTripId: tripId, trucks: 1 } : {}),
       ...(aiUsed && !editId ? { aiFilled: true } : {}),
     };
@@ -627,9 +634,9 @@ export function ListingForm() {
             )}
             {km > 0 && <div className="info-line">{t('Расстояние по маршруту: ~{n} км', { n: num(km) })}</div>}
             {kind === 'cargo' && (
-              <details className="opt-block" open={!!(f.loadAddress || f.unloadAddress || f.loadTime)}>
+              <details className="opt-block" open={!!(f.loadAddress || f.unloadAddress || f.loadTime || f.loadPhone || f.unloadPhone)}>
                 <summary>
-                  <span className="opt-title">{t('Адреса и время погрузки')}</span>
+                  <span className="opt-title">{t('Адреса, время и контакты')}</span>
                   <span className="opt-note">{t('необязательно — водитель увидит их в рейсе')}</span>
                 </summary>
                 <div className="opt-body">
@@ -642,6 +649,22 @@ export function ListingForm() {
                   <F label={t('Время погрузки')} opt>
                     <input value={f.loadTime} onChange={(e) => set({ loadTime: e.target.value })} maxLength={40} placeholder={t('Например: 9:00–13:00')} />
                   </F>
+                  {/* кто встретит машину: водитель звонит ему из рейса; в карточке объявления этих номеров нет */}
+                  <div className="grid2">
+                    <F label={t('Контакт на погрузке')} opt>
+                      <input value={f.loadContact} onChange={(e) => set({ loadContact: e.target.value })} maxLength={60} placeholder={t('Имя')} autoComplete="off" />
+                    </F>
+                    <F label={t('Телефон на погрузке')} opt>
+                      <input type="tel" inputMode="tel" value={f.loadPhone} onChange={(e) => set({ loadPhone: e.target.value })} maxLength={20} placeholder="+7 7__ ___ __ __" autoComplete="off" />
+                    </F>
+                    <F label={t('Контакт на выгрузке')} opt>
+                      <input value={f.unloadContact} onChange={(e) => set({ unloadContact: e.target.value })} maxLength={60} placeholder={t('Имя')} autoComplete="off" />
+                    </F>
+                    <F label={t('Телефон на выгрузке')} opt>
+                      <input type="tel" inputMode="tel" value={f.unloadPhone} onChange={(e) => set({ unloadPhone: e.target.value })} maxLength={20} placeholder="+7 7__ ___ __ __" autoComplete="off" />
+                    </F>
+                  </div>
+                  <p className="muted small">{t('Телефоны видят только перевозчик и водитель — в рейсе, а не в объявлении.')}</p>
                 </div>
               </details>
             )}

@@ -63,7 +63,8 @@ function chatOf(req) {
 const TRIP_SQL = `
 SELECT t.*, l.kind AS l_kind, l.points AS l_points, l.cargo_type, l.body_type, l.weight, l.volume, l.distance_km,
   l.date_from AS l_date_from, l.date_to AS l_date_to, l.description AS l_description, l.loading AS l_loading, l.pay_terms AS l_pay_terms, l.brand AS l_brand,
-  l.load_address AS l_load_address, l.unload_address AS l_unload_address, l.load_time AS l_load_time, l.trucks AS l_trucks, l.adr_class AS l_adr_class, l.flags AS l_flags,
+  l.load_address AS l_load_address, l.unload_address AS l_unload_address, l.load_time AS l_load_time,
+  l.load_contact AS l_load_contact, l.load_phone AS l_load_phone, l.unload_contact AS l_unload_contact, l.unload_phone AS l_unload_phone, l.trucks AS l_trucks, l.adr_class AS l_adr_class, l.flags AS l_flags,
   cu.name AS customer_user_name, cu.phone AS customer_phone, cu.settings AS customer_settings, ru.settings AS carrier_settings, cc.name AS customer_name, cc.form AS customer_form, cc.bin AS customer_bin,
   ru.name AS carrier_user_name, ru.phone AS carrier_phone, rc.name AS carrier_name, rc.form AS carrier_form, rc.bin AS carrier_bin
 FROM trips t JOIN listings l ON l.id = t.listing_id
@@ -128,6 +129,12 @@ function tripOut(t, viewer, full = false, mode = 'party') {
   // получателю по ссылке госномер нужен, чтобы узнать машину; имя и телефон водителя — только участникам и самому водителю
   if (mode !== 'public') {
     Object.assign(out, { loadAddress: t.l_load_address || '', unloadAddress: t.l_unload_address || '', loadTime: t.l_load_time || '' });
+    // кто встретит машину: берётся из объявления как есть (заказчик может поменять человека и во время рейса); после рейса не нужен
+    const on = t.status === 'active';
+    out.contacts = {
+      load: { name: on ? t.l_load_contact || '' : '', phone: on ? t.l_load_phone || '' : '' },
+      unload: { name: on ? t.l_unload_contact || '' : '', phone: on ? t.l_unload_phone || '' : '' },
+    };
     out.driver = { userId: t.driver_user || null, name: t.driver_name || '', phone: t.driver_phone || '' };
   }
   if (mode === 'driver') {

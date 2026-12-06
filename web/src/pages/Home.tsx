@@ -1,7 +1,7 @@
 // Главная: информация о платформе, активный рейс и рекомендации по роли.
 import { Link } from 'react-router-dom';
 import { ArrowRight, Bell, Briefcase, Globe, Inbox, MessageSquare, Route as RouteIcon, Building2, Calculator, LifeBuoy, Package, Plus, Search, ShieldAlert, TrendingUp, Truck, CarFront, Megaphone } from 'lucide-react';
-import { api, companyTitle, Listing, money, ROLE_L, t, Trip, useApp, useEvent, useLoad } from '../core';
+import { api, companyTitle, greetName, Listing, money, ROLE_L, t, Trip, useApp, useEvent, useLoad } from '../core';
 import { Empty, Loading } from '../ui';
 import { ListingCard, RouteTitle } from '../listing';
 import { TripSummary } from './TripPage';
@@ -53,7 +53,7 @@ export default function HomePage() {
       {/* приветствие без синей плашки: роль и компания мелко, имя крупно */}
       <section className="greet">
         <div className="muted small">{t(ROLE_L[role])} · {companyTitle(c)}</div>
-        <h1>{t('Здравствуйте, {name}!', { name: me!.user.name.split(' ')[0] })}</h1>
+        <h1>{t('Здравствуйте, {name}!', { name: greetName(me!.user.name) })}</h1>
       </section>
       {/* поиск — самое частое действие: строка «Откуда — куда» сразу ведёт в поиск (заказчику — транспорт, остальным — грузы) */}
       {!teamDriver && (

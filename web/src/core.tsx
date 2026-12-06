@@ -18,6 +18,7 @@ export interface Listing {
   adrClass: number | null; flags: string[]; views: number; partner: boolean; blocked: boolean; countries: string[];
   responsesCount: number; hadTrip?: boolean; myResponse: { id: number; status: string } | null; match?: { score: number; detourKm: number }; detourKm?: number;
   trucks: number; booked: number; full: boolean; loadAddress: string; unloadAddress: string; loadTime: string; vehicleKind: string | null; licenses: string[];
+  loadContact?: string; loadPhone?: string; unloadContact?: string; unloadPhone?: string;
   aiFilled?: boolean; // заполнено помощником ИИ, автор проверил
 }
 /** Рейс по объявлению — в карточке объявления (у груза на несколько машин их несколько). */
@@ -26,7 +27,7 @@ export interface ListingTrip {
 }
 export interface Me {
   user: { id: number; name: string; phone: string; email: string; role: string; isAdmin: boolean; companyRole: string; settings: Record<string, any> };
-  company: Company & { bin: string | null; binValid: boolean; about: string; cityId: string | null; balance: number; planUntil: string | null; verifyNote: string; banned?: boolean; banReason?: string };
+  company: Company & { bin: string | null; binValid: boolean; about: string; cityId: string | null; balance: number; planUntil: string | null; verifyNote: string; verifyAt?: string | null; verifyMethod?: string; verifySigner?: string; banned?: boolean; banReason?: string };
   counters: { notifications: number; unread: number; responses: number; trips: number };
   pendingReviews: { tripId: number; companyName: string; finishedAt: string; points?: string[] }[];
 }
@@ -39,6 +40,7 @@ export interface Meta {
   login?: { sms: boolean; telegram: string; whatsapp?: boolean }; support: { phone: string; telegram: string; hours: string }; tiles: { url: string; attribution: string }; limits: { activeFree: number; activePro: number; boostsPro: number };
   ai?: boolean; // помощник ИИ подключён (server/ai.js)
   voice?: boolean; // кнопка «Сказать» (Yandex SpeechKit)
+  ecp?: boolean; // проверка компании подписью ЭЦП через NCALayer
   chat?: boolean; // помощник-чат (server/assistant.js)
   aiConsentFrom?: string; // согласие на ИИ раньше этой отметки спрашивается снова
   plan: { price: number; days: number; free: { seats: number; alerts: number }; pro: { seats: number; alerts: number } }; stats: { cargo: number; truck: number; relocation: number; companies: number; trips: number; shippers: number };
@@ -58,7 +60,7 @@ export interface Trip {
   position: { lat: number; lon: number; speed: number | null; at: string } | null; remainingKm: number | null; etaHours: number | null;
   myRole?: 'customer' | 'carrier'; trackToken?: string; reviewed?: boolean; canReview?: boolean; chatId?: number | null;
   confirmed: boolean; vehicle: { brand: string; plate: string; trailerPlate: string; bodyType: string | null };
-  driver?: { userId: number | null; name: string; phone: string; rating?: { rating: number | null; reviews: number } | null }; canRateDriver?: boolean; driverReviewed?: boolean; loadAddress?: string; unloadAddress?: string; loadTime?: string;
+  driver?: { userId: number | null; name: string; phone: string; rating?: { rating: number | null; reviews: number } | null }; canRateDriver?: boolean; driverReviewed?: boolean; contacts?: { load: { name: string; phone: string }; unload: { name: string; phone: string } }; loadAddress?: string; unloadAddress?: string; loadTime?: string;
   files?: TripFile[];
   /** машину на рейс ищут на площадке (server/routes/deals.js, truckSearchOut) */
   truckSearch?: { listingId: number | null; tripId: number | null; tripActive: boolean; canStart: boolean }; forTripId?: number;
@@ -469,6 +471,13 @@ export function fmtWhen(iso: string) {
   return sameDay ? fmtTime(iso) : `${fmtDate(iso)}, ${fmtTime(iso)}`;
 }
 /** Название компании с формой: «ТОО «Ромашка»», а у водителя без компании — просто имя. */
+/** Имя для приветствия из ФИО. Обычно пишут «Фамилия Имя Отчество», но бывает и «Имя Фамилия»:
+ *  первое слово с окончанием фамилии (-ов, -ева, -ин, -ұлы…) при втором слове пропускаем. */
+const SURNAME = /(ов|ев|ёв|ова|ева|ёва|ин|ын|ский|цкий|ская|цкая|енко|ян|улы|ұлы|кызы|қызы)$/i;
+export const greetName = (full: string) => {
+  const w = full.trim().split(/\s+/).filter(Boolean);
+  return w.length >= 2 && SURNAME.test(w[0]) ? w[1] : w[0] || '';
+};
 export const companyTitle = (c: { form?: string; name: string }) => (c.form ? `${c.form} «${c.name}»` : c.name);
 /** Какое устройство у человека — чтобы подсказать путь к настройкам именно для него. */
 export const deviceKind = (): 'ios' | 'android' | 'desktop' => {

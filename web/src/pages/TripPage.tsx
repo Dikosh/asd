@@ -258,14 +258,34 @@ function VehicleInfo({ trip, showDriver = true }: { trip: Trip; showDriver?: boo
   );
 }
 
-/** Адреса и время погрузки из заявки. */
+/** Адреса и время погрузки из заявки, ниже — кнопки звонка: заказчику, на погрузку, на выгрузку. */
 function Addresses({ trip }: { trip: Trip }) {
-  if (!trip.loadAddress && !trip.unloadAddress && !trip.loadTime) return null;
+  const c = trip.contacts;
+  const who = (x?: { name: string; phone: string }) => (x?.name ? `${x.name} · ${x.phone || '—'}` : x?.phone || '');
+  // заказчику самому себе звонить незачем; перевозчику и водителю — кнопка «Заказчик»
+  const calls = [
+    trip.myRole !== 'customer' && trip.customer?.phone ? { label: t('Заказчик'), phone: trip.customer.phone } : null,
+    c?.load.phone ? { label: t('Погрузка'), phone: c.load.phone } : null,
+    c?.unload.phone ? { label: t('Выгрузка'), phone: c.unload.phone } : null,
+  ].filter(Boolean) as { label: string; phone: string }[];
+  const hasContacts = !!(c?.load.phone || c?.unload.phone || c?.load.name || c?.unload.name);
+  if (!trip.loadAddress && !trip.unloadAddress && !trip.loadTime && !hasContacts) return null;
   return (
     <div className="addr">
       {trip.loadAddress && <div className="kv"><span><MapPin size={14} /> {t('Адрес погрузки')}</span><b>{trip.loadAddress}</b></div>}
       {trip.unloadAddress && <div className="kv"><span><MapPin size={14} /> {t('Адрес выгрузки')}</span><b>{trip.unloadAddress}</b></div>}
       {trip.loadTime && <div className="kv"><span><Clock size={14} /> {t('Время погрузки')}</span><b>{trip.loadTime}</b></div>}
+      {(c?.load.name || c?.load.phone) && <div className="kv"><span><User size={14} /> {t('Контакт на погрузке')}</span><b>{who(c?.load)}</b></div>}
+      {(c?.unload.name || c?.unload.phone) && <div className="kv"><span><User size={14} /> {t('Контакт на выгрузке')}</span><b>{who(c?.unload)}</b></div>}
+      {hasContacts && calls.length > 0 && (
+        <div className="call-row">
+          {calls.map((x) => (
+            <a key={x.label} className="btn soft" href={`tel:${x.phone.replace(/[^\d+]/g, '')}`} aria-label={`${t('Позвонить')}: ${x.label}`}>
+              <Phone size={16} /> {x.label}
+            </a>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

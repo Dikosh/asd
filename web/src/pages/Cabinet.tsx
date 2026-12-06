@@ -2,9 +2,10 @@
 import { Fragment, ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowLeft, BadgeCheck, BarChart3, Ban, Bookmark, Briefcase, Building, Building2, Calculator, CarFront, Megaphone, ChevronRight, FileCheck2, FileText, Flag, Handshake, Inbox, LifeBuoy, LogOut, MessageSquare, Paperclip, Pencil, Plus,
+  ArrowLeft, BadgeCheck, BarChart3, Ban, Bookmark, Briefcase, Building, Building2, Calculator, CarFront, Megaphone, ChevronRight, Clock, FileCheck2, FileText, Flag, Handshake, Inbox, LifeBuoy, LogOut, MessageSquare, Paperclip, Pencil, Plus,
   Route as RouteIcon, Search, Send, Settings, ShieldCheck, Trash2, TrendingUp, Truck, Upload, UserRound, Users, UsersRound, Wallet,
 } from 'lucide-react';
+import { EcpError, signWithNcaLayer } from '../ecp';
 import { api, companyTitle, BODY_L, Company, DOC_L, fmtDate, fmtStamp, fmtTime, fmtWhen, KIND_L, LOADING_L, Me, money, num, opts, prepareUpload, ROLE_L, t, Trip, useApp, useEvent, useLoad } from '../core';
 import { Chips, CitySelect, CompanyBadge, Empty, Field, LangSwitch, Linkify, Loading, Modal, Select, Tabs, ReasonModal } from '../ui';
 import { TripSummary } from './TripPage';
@@ -89,9 +90,51 @@ export default function Cabinet() {
   );
 }
 
+// ---------- проверка подписью ЭЦП (NCALayer, server/ecp.js) ----------
+function EcpVerify({ binSaved }: { binSaved: boolean }) {
+  const { setMe, act, lang } = useApp();
+  const [busy, setBusy] = useState(false);
+  const [hint, setHint] = useState<string | null>(null);
+  const go = async () => {
+    setBusy(true);
+    setHint(null);
+    try {
+      const { data } = await api<{ data: string }>('/company/ecp/start', 'POST');
+      let cms: string;
+      try {
+        cms = await signWithNcaLayer(data, lang === 'kz' ? 'kk' : 'ru');
+      } catch (e) {
+        if (e instanceof EcpError && e.code === 'cancel') return;
+        setHint(e instanceof EcpError && e.code === 'no_layer'
+          ? t('NCALayer не отвечает. Запустите его на этом компьютере и нажмите ещё раз. Если браузер спросит доступ к локальной сети — разрешите.')
+          : t('NCALayer не смог подписать. Проверьте ключ и попробуйте ещё раз.'));
+        return;
+      }
+      if (await act(async () => { await api('/company/ecp/verify', 'POST', { cms }); setMe(await api<Me>('/me')); }, t('Компания проверена'))) setHint(null);
+    } catch (e: any) {
+      setHint(e?.message || t('Не получилось'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="ecp-box">
+      <div className="grow">
+        <b>{t('Быстрее — подписью ЭЦП')}</b>
+        <span className="muted small">{t('Подпишите ключом НУЦ РК компании (первый руководитель или право подписи) или личным ключом ИП — компания будет проверена сразу, без модератора. Нужен NCALayer на компьютере.')}</span>
+        {hint && <span className="form-error">{hint}</span>}
+      </div>
+      <button className="btn soft" disabled={!binSaved || busy} onClick={go} title={binSaved ? undefined : t('Укажите БИН или ИИН и нажмите «Сохранить»')}>
+        <ShieldCheck size={16} /> {busy ? t('Ждём подпись…') : t('Подтвердить через ЭЦП')}
+      </button>
+    </div>
+  );
+}
+
 // ---------- профиль, проверка, документы ----------
 function Profile() {
   const { me, setMe, act, meta } = useApp();
+  const nav = useNavigate();
   const c = me!.company;
   const [user, setUser] = useState({ name: me!.user.name, email: me!.user.email });
   const [comp, setComp] = useState({ bin: c.bin || '', about: c.about, cityId: c.cityId });
@@ -147,11 +190,27 @@ function Profile() {
           <button className="btn soft" onClick={() => act(async () => setMe(await api<Me>('/company', 'PATCH', comp)), t('Сохранено'))}>{t('Сохранить')}</button>
           {c.verified === 'rejected' && c.verifyNote && <div className="form-error"><b>{t('Причина отказа')}:</b> {c.verifyNote}</div>}
           {c.verified !== 'verified' && c.verified !== 'pending' && (
-            <button className="btn primary" disabled={!canVerify} onClick={() => act(async () => { await api('/company/verify-request', 'POST'); setMe(await api<Me>('/me')); }, t('Заявка на проверку отправлена'))}>
+            <button className="btn primary" disabled={!canVerify} onClick={async () => {
+              // после отправки — на главную: там плашка «Проверка компании идёт», а всплывающая надпись говорит, чего ждать
+              if (await act(async () => { await api('/company/verify-request', 'POST'); setMe(await api<Me>('/me')); }, t('Документы приняты в обработку. Ожидайте: модератор ответит в течение рабочего дня'))) nav('/');
+            }}>
               <ShieldCheck size={16} /> {t('Отправить на проверку')}
             </button>
           )}
         </div>
+        {c.verified === 'verified' && c.verifyMethod === 'ecp' && (
+          <p className="muted small"><ShieldCheck size={14} /> {c.verifySigner ? t('Подтверждена подписью ЭЦП: {name}', { name: c.verifySigner }) : t('Подтверждена подписью ЭЦП')}</p>
+        )}
+        {meta.ecp && c.verified !== 'verified' && me!.user.companyRole === 'owner' && <EcpVerify binSaved={binSaved} />}
+        {c.verified === 'pending' && (
+          <div className="banner info verify-wait" role="status">
+            <Clock size={18} />
+            <div>
+              <b>{c.verifyAt ? t('Заявка отправлена {date}', { date: fmtDate(c.verifyAt) }) : t('Заявка отправлена')}</b>
+              <span>{t('Модератор ответит в течение рабочего дня. О решении придёт уведомление.')}</span>
+            </div>
+          </div>
+        )}
         {c.verified !== 'verified' && c.verified !== 'pending' && (
           <ul className="checklist">
             <li className={binSaved ? 'done' : ''}>{binSaved ? <BadgeCheck size={16} /> : <span className="todo-dot" />} {t('Укажите БИН или ИИН и нажмите «Сохранить»')}</li>
