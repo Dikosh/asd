@@ -2409,4 +2409,5 @@ export const EN: Record<string, string> = {
   "Голос пока не подключён — напишите текстом": "Voice isn’t connected yet — please type instead",
   "Запись не подходит — попробуйте ещё раз": "The recording doesn’t work — try again",
   "Запись слишком длинная — говорите до минуты": "The recording is too long — keep it under a minute",
+  "Разрешите доступ к микрофону в настройках телефона": "Allow microphone access in your phone settings",
 };
