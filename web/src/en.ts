@@ -542,7 +542,7 @@ export const EN: Record<string, string> = {
   'Проверенным компаниям откликаются охотнее: укажите БИН и загрузите документы.': 'Verified companies get more responses: enter your BIN and upload your documents.',
   'Активный рейс': 'Active trip',
   'Открыть рейсы': 'Open trips',
-  'Сервисы': 'Services',
+  'Сервисы': 'More',
   'Расстояние, стоимость рейса, нагрузка на оси': 'Distance, trip cost, axle loads',
   'Ставки по направлениям и кузовам': 'Rates by route and body type',
   'Проверка компаний': 'Company checks',

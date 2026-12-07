@@ -1,6 +1,6 @@
-// Главная: информация о платформе, активный рейс и рекомендации по роли.
+// Главная: действия по роли, активный рейс (только когда он есть), свёрнутые «Сервисы» и рекомендации.
 import { Link } from 'react-router-dom';
-import { ArrowRight, Bell, Briefcase, Globe, Inbox, MessageSquare, Route as RouteIcon, Building2, Calculator, LifeBuoy, Package, Plus, Search, ShieldAlert, TrendingUp, Truck, CarFront, Megaphone } from 'lucide-react';
+import { ArrowRight, Bell, Briefcase, ChevronDown, Globe, Inbox, LayoutGrid, MessageSquare, Route as RouteIcon, Building2, Calculator, LifeBuoy, Package, Plus, Search, ShieldAlert, TrendingUp, Truck, CarFront, Megaphone } from 'lucide-react';
 import { api, companyTitle, greetName, Listing, money, ROLE_L, t, Trip, useApp, useEvent, useLoad } from '../core';
 import { Empty, Loading } from '../ui';
 import { ListingCard, RouteTitle } from '../listing';
@@ -33,6 +33,19 @@ export default function HomePage() {
   const findTruck: Act = { to: '/search/truck', icon: <Truck size={20} />, label: t('Найти транспорт') };
   const postCargo: Act = { to: '/my/cargo/new', icon: <Plus size={20} />, label: t('Разместить груз') };
   const postTruck: Act = { to: '/my/truck/new', icon: <Plus size={20} />, label: t('Разместить транспорт') };
+  // сервисы площадки: свёрнутая строка «Сервисы» и плитки под ней берутся отсюда
+  const services = [
+    { to: '/tools', icon: <Calculator size={20} />, label: t('Инструменты'), sub: t('Расстояние, стоимость рейса, нагрузка на оси') },
+    ...(teamDriver ? [] : [
+      { to: '/services', icon: <Megaphone size={20} />, label: t('Услуги'), sub: t('Перегонщики, сопровождение негабарита, брокеры') },
+      // водителю из команды цены не показываются (сервер закрывает /stats)
+      { to: '/prices', icon: <TrendingUp size={20} />, label: t('Цены'), sub: t('Ставки по направлениям и кузовам') },
+    ]),
+    { to: '/cabinet/catalog', icon: <Building2 size={20} />, label: t('Проверка компаний'), sub: t('Рейтинг, отзывы, чёрный список') },
+    // у водителя «Работа» — своя плитка выше и баннер ниже
+    ...(role === 'driver' ? [] : [{ to: '/jobs', icon: <Briefcase size={20} />, label: t('Работа'), sub: t('Вакансии, резюме и перегон машин') }]),
+    { to: '/help', icon: <LifeBuoy size={20} />, label: t('Помощь'), sub: t('Ответы, безопасность, поддержка') },
+  ];
   const acts: Act[] = teamDriver
     ? [{ ...trips_, label: t('Мой рейс'), n: 0 }, { to: '/notifications', icon: <Bell size={20} />, label: t('Уведомления'), n: n.notifications }]
     : role === 'customer' ? [postCargo, findTruck, responses, trips_]
@@ -87,13 +100,14 @@ export default function HomePage() {
         </Link>
       )}
 
-      {broker ? (
+      {/* по отзыву тестеров (08.12.2026): пустой блок «рейсов нет» только занимал экран — блок появляется, когда рейс идёт
+          (водителю из команды пустое состояние с подсказкой остаётся: его главная и есть рейс) */}
+      {broker ? (jobs.data || []).some(openJob) && (
         <section>
           <div className="section-head">
             <h2>{t('Мои заказы на оформление')}</h2>
             <Link to="/cabinet/trips">{t('Все заказы')} <ArrowRight size={15} /></Link>
           </div>
-          {jobs.loading ? <Loading /> : (jobs.data || []).some(openJob) ? (
             <div className="list">
               {jobs.data!.filter(openJob).slice(0, 3).map((j) => (
                 <Link key={j.id} to="/cabinet/trips" className="card trip-card">
@@ -105,44 +119,35 @@ export default function HomePage() {
                 </Link>
               ))}
             </div>
-          ) : (
-            <div className="card">
-              <Empty icon={<Package size={26} />} title={t('Заказов на оформление нет')} text={t('Заказ появится, когда заказчик выберет вас брокером по своему грузу.')}>
-                <Link to="/search/cargo?flags=customs&intl=1" className="btn soft">{t('Грузы, где нужен брокер')}</Link>
-              </Empty>
-            </div>
-          )}
         </section>
-      ) : (
+      ) : (active || teamDriver) && (
       <section>
         <div className="section-head">
           <h2>{teamDriver ? t('Ваш рейс') : t('Активный рейс')}</h2>
           <Link to="/cabinet/trips">{t('Все рейсы')} <ArrowRight size={15} /></Link>
         </div>
-        {trips.loading ? <Loading /> : active ? (
-          <TripSummary trip={active} />
-        ) : (
+        {active ? <TripSummary trip={active} /> : trips.loading ? <Loading /> : (
           <div className="card">
-            <Empty icon={<Truck size={26} />} title={t('Активных рейсов нет')} text={teamDriver ? t('Рейс появится здесь, когда компания назначит вас водителем.') : t('Рейс появится, когда вы примете отклик на своё объявление или примут ваш отклик.')}>
-              {/* пустой список рейсов ничего не даст — ведём туда, откуда рейс появится; логисту «Разместить груз» уже есть плиткой выше */}
-              {!teamDriver && (role === 'customer'
-                ? <Link to="/my/cargo/new" className="btn soft"><Plus size={16} /> {t('Разместить груз')}</Link>
-                : <Link to="/search/cargo" className="btn soft"><Package size={16} /> {t('Найти груз')}</Link>)}
-            </Empty>
+            <Empty icon={<Truck size={26} />} title={t('Активных рейсов нет')} text={t('Рейс появится здесь, когда компания назначит вас водителем.')} />
           </div>
         )}
       </section>
       )}
 
+      {/* шесть плиток сервисов свёрнуты в одну строку (отзыв тестеров 08.12.2026); те же пункты — в меню */}
+      <details className="card home-more">
+        <summary>
+          <span className="act-ic blue"><LayoutGrid size={18} /></span>
+          <span className="grow">
+            <b>{t('Сервисы')}</b>
+            <span className="muted small">{services.map((x, i) => (i ? x.label.toLowerCase() : x.label)).join(', ')}</span>
+          </span>
+          <ChevronDown size={18} className="home-more-chev" />
+        </summary>
       <nav className="quick" aria-label={t('Сервисы')}>
-        <Link to="/tools"><Calculator size={20} /><b>{t('Инструменты')}</b><span>{t('Расстояние, стоимость рейса, нагрузка на оси')}</span></Link>
-        {!teamDriver && <Link to="/services"><Megaphone size={20} /><b>{t('Услуги')}</b><span>{t('Перегонщики, сопровождение негабарита, брокеры')}</span></Link>}
-        {/* водителю из команды цены не показываются (сервер закрывает /stats) */}
-        {!teamDriver && <Link to="/prices"><TrendingUp size={20} /><b>{t('Цены')}</b><span>{t('Ставки по направлениям и кузовам')}</span></Link>}
-        <Link to="/cabinet/catalog"><Building2 size={20} /><b>{t('Проверка компаний')}</b><span>{t('Рейтинг, отзывы, чёрный список')}</span></Link>
-        <Link to="/jobs"><Briefcase size={20} /><b>{t('Работа')}</b><span>{teamDriver ? t('Вакансии и резюме водителей') : t('Вакансии, резюме и перегон машин')}</span></Link>
-        <Link to="/help"><LifeBuoy size={20} /><b>{t('Помощь')}</b><span>{t('Ответы, безопасность, поддержка')}</span></Link>
+        {services.map((x) => <Link key={x.to} to={x.to}>{x.icon}<b>{x.label}</b><span>{x.sub}</span></Link>)}
       </nav>
+      </details>
 
       {role === 'driver' && !teamDriver && (
         <Link to="/relocation?tab=profile" className="banner">
