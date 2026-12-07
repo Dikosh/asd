@@ -162,6 +162,11 @@ const fromTrip = (tr: Trip): Form => {
 };
 
 // Пределы — те же, что проверяет сервер (server/routes/listings.js).
+// Скрыто по отзыву тестеров (08.12.2026): на старте форма без лишнего. Блок всё равно виден, если в объявлении
+// уже есть такие данные (старое объявление, заполнил помощник), — чтобы ничего не сохранялось незаметно. Вернуть — true.
+const SHOW_EXTRA_DOCS = false; // «Опасный груз и международные документы»
+const SHOW_ADDRESSES = false; // «Адреса, время и контакты» — адреса пока уточняют в переписке или по звонку
+
 const MAX_WEIGHT = 500;
 const MAX_VOLUME = 1000;
 const MAX_RATE = 1e9;
@@ -192,6 +197,7 @@ function validate(f: Form, kind: Kind, isNew: boolean) {
     else if (v <= 0) e.volume = t('Объём должен быть больше нуля');
     else if (v > MAX_VOLUME) e.volume = t('Объём — не больше {n} м³', { n: MAX_VOLUME });
   }
+  // при типе груза «опасный» блок с классом ADR показывается всегда (сервер без класса не примет)
   if (kind === 'cargo' && f.cargoType === 'adr' && !f.adrClass) e.adrClass = t('Для опасного груза укажите класс ADR');
   if (kind === 'cargo') {
     const n = toNum(f.trucks);
@@ -289,6 +295,9 @@ export function ListingForm() {
   const [aiUsed, setAiUsed] = useState(false); // поля заполнял помощник — у объявления будет пометка
   const formRef = useRef<HTMLFormElement>(null);
   const gone = useRef(false); // форму покидают — черновик больше не пишем
+  // скрытый блок формы, раз показавшись (есть данные, опасный груз), остаётся до закрытия формы — иначе он пропадёт,
+  // если стереть последнее поле, и вернуться в него будет нельзя
+  const shownBlocks = useRef({ addr: false, extra: false });
   const vehicles = useLoad(() => (kind === 'truck' ? api<any[]>('/vehicles') : Promise.resolve([])), [kind]);
   // «Последние маршруты»: 2–3 маршрута из своих прошлых объявлений — подставляются одним нажатием
   const fresh = !editId && !copyId && !tripId;
@@ -569,6 +578,10 @@ export function ListingForm() {
   const docFlags = meta.flags.filter((x) => x !== 'customs');
   const extraCount = (f.adrClass ? 1 : 0) + f.flags.filter((x) => x !== 'customs').length;
   const extraIsOpen = extraOpen ?? (extraCount > 0 || intl || f.cargoType === 'adr');
+  const hasAddr = !!(f.loadAddress || f.unloadAddress || f.loadTime || f.loadContact || f.loadPhone || f.unloadContact || f.unloadPhone);
+  // скрытый блок, раз показавшись, остаётся до закрытия формы (shownBlocks — выше, до раннего return)
+  if (SHOW_ADDRESSES || hasAddr) shownBlocks.current.addr = true;
+  if (SHOW_EXTRA_DOCS || extraCount > 0 || (kind === 'cargo' && f.cargoType === 'adr')) shownBlocks.current.extra = true;
 
   return (
     <div className="narrow stack">
@@ -600,11 +613,6 @@ export function ListingForm() {
         {step === 0 && (
           <>
             {meta.ai && fresh && <AiFill kind={kind} onFill={applyAi} />}
-            <p className="muted">
-              {kind === 'cargo'
-                ? t('Откуда и куда везти груз. «Добавить пункт» — город, где водителю нужно оставить часть груза.')
-                : t('Откуда и куда едет машина. «Добавить пункт» — промежуточный город, где водитель будет останавливаться.')}
-            </p>
             {lastRoutes.length > 0 && (
               <div className="field">
                 <span className="field-label">{t('Последние маршруты')}</span>
@@ -633,8 +641,8 @@ export function ListingForm() {
               </button>
             )}
             {km > 0 && <div className="info-line">{t('Расстояние по маршруту: ~{n} км', { n: num(km) })}</div>}
-            {kind === 'cargo' && (
-              <details className="opt-block" open={!!(f.loadAddress || f.unloadAddress || f.loadTime || f.loadPhone || f.unloadPhone)}>
+            {kind === 'cargo' && shownBlocks.current.addr && (
+              <details className="opt-block" open={hasAddr}>
                 <summary>
                   <span className="opt-title">{t('Адреса, время и контакты')}</span>
                   <span className="opt-note">{t('необязательно — водитель увидит их в рейсе')}</span>
@@ -673,7 +681,6 @@ export function ListingForm() {
 
         {step === 1 && (
           <>
-            <p className="muted small"><span className="req">*</span> {t('— обязательные поля')}</p>
             {kind === 'truck' && (
               <>
                 {vehicles.data && vehicles.data.length > 0 && (
@@ -695,7 +702,7 @@ export function ListingForm() {
               </>
             )}
             {kind === 'cargo' && !tripId && (
-              <F label={t('Сколько машин нужно')} req error={shown('trucks')} errId="lf-trucks-err" hint={t('Если груз везут несколько машин — по каждой будет отдельный рейс')}>
+              <F label={t('Сколько машин нужно')} req error={shown('trucks')} errId="lf-trucks-err">
                 <input inputMode="numeric" value={f.trucks} onChange={(e) => set({ trucks: e.target.value.replace(/\D/g, '') })} maxLength={2} aria-required="true" {...inv('trucks')} />
               </F>
             )}
@@ -720,7 +727,7 @@ export function ListingForm() {
               <span className="field-label">{kind === 'cargo' ? t('Тип загрузки — какая нужна') : t('Тип загрузки — по устройству машины')}<span className="opt"> · {t('необязательно')}</span></span>
               <Chips options={opts(meta.loading, LOADING_L)} value={f.loading} onChange={(v) => set({ loading: v })} />
             </div>
-            <details className="opt-block" open={extraIsOpen} onToggle={(e) => setExtraOpen(e.currentTarget.open)}>
+            {shownBlocks.current.extra && <details className="opt-block" open={extraIsOpen} onToggle={(e) => setExtraOpen(e.currentTarget.open)}>
               <summary>
                 <span className="opt-title">{t('Опасный груз и международные документы')}{extraCount > 0 && <span className="badge inline">{extraCount}</span>}</span>
                 <span className="opt-note">{t('необязательно — для опасных грузов и международных рейсов')}</span>
@@ -737,7 +744,7 @@ export function ListingForm() {
                   <span className="field-hint">{t('Для международных рейсов: CMR — накладная, TIR — книжка МДП, ЕКМТ — разрешение, T1 — транзитная декларация.')}</span>
                 </div>
               </div>
-            </details>
+            </details>}
             {/* брокер — отдельная услуга, а не про опасный груз: отметка всегда на виду, по ней брокерам приходит уведомление */}
             {kind === 'cargo' && meta.flags.includes('customs') && intlRoute && (
               <label className="switch customs-switch">

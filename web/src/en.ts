@@ -1317,7 +1317,7 @@ export const EN: Record<string, string> = {
   'Вид': 'View',
   'Уведомления вкл.': 'Notifications on',
   'Уведомления выкл.': 'Notifications off',
-  'Только проверенные': 'Verified only',
+  'Документы проверены': 'Documents checked',
   'Только разгрузка': 'Unloading only',
   'Маршрут груза': 'Load route',
   'Маршрут транспорта': 'Truck route',

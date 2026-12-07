@@ -712,7 +712,7 @@ export default function SearchPage() {
             <div className={`quick-filters ${broker ? 'two' : ''}`}>
               <button className={`chip-btn ${f.verified === '1' ? 'on' : ''}`} aria-pressed={f.verified === '1'} onClick={() => set('verified', f.verified === '1' ? '' : '1')}>
                 {/* в выключенном виде без значка-галочки: иначе фильтр кажется уже включённым */}
-                {f.verified === '1' && <Check size={15} />} {t('Только проверенные')}
+                {f.verified === '1' && <Check size={15} />} {t('Документы проверены')}
               </button>
               {broker && (
                 <button className={`chip-btn ${flags.includes('customs') ? 'on' : ''}`} aria-pressed={flags.includes('customs')} onClick={() => toggleFlag('customs')}>

@@ -1061,7 +1061,7 @@ input[aria-invalid='true']:focus, select[aria-invalid='true']:focus, textarea[ar
   .stage-bar { position: fixed; left: 10px; right: 10px; z-index: 35; padding: 8px; background: #fff; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 28px rgba(15, 27, 51, 0.22); }
   .trip-page.has-bar { padding-bottom: 84px; }
   .notify-card .notify-text { font-size: var(--fs-13); }
-  /* «Найдено: N» и «Только проверенные» — в одну строку */
+  /* «Найдено: N» и «Документы проверены» — в одну строку */
   .quick-filters { margin-left: auto; width: auto; }
   /* шрифт полей 16 px: иначе iPhone увеличивает страницу при нажатии на поле */
   input:not([type='checkbox']):not([type='radio']):not(.code-input), textarea, select, .sfield-r select, .copy-row input, .doc-in { font-size: 16px; }
