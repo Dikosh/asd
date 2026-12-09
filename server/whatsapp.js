@@ -28,6 +28,7 @@ export const wa = {
   secret: env('WHATSAPP_APP_SECRET'),
   verify: env('WHATSAPP_VERIFY_TOKEN'),
   monthMax: Number(env('WHATSAPP_MONTH_MAX') || 950),
+  forward: env('WHATSAPP_FORWARD_URL'), // второй продукт на этом же номере (Dala), см. forwardWebhook
 };
 export const WA_WAIT = 15 * 60_000; // сколько ждём сообщение от человека
 const ready = () => !!(wa.number && wa.phoneId && wa.token && wa.secret && wa.verify);
@@ -160,5 +161,31 @@ export async function handleWebhook(data) {
         console.error('[whatsapp]', err);
       }
     }
+  }
+}
+
+// Номер общий с Dala (приложение для хозяйств): Meta шлёт все сообщения номера сюда, а входы в Dala разбирает сервер Dala.
+// Пересылаем только уведомления с сообщениями Dala — метка «#DALA-…» или трёхзначное число с экрана Dala; переписка
+// людей с Ovi туда не уходит. Тело идёт как есть с подписью Meta: Dala проверяет её тем же ключом приложения.
+// Метки и числа не пересекаются: у Ovi метка — 10 знаков без дефиса, число — двузначное.
+const forDala = (data) => (data?.entry || []).some((e) => (e.changes || []).some((c) => (c.value?.messages || []).some((m) => {
+  const body = m?.type === 'text' ? String(m.text?.body || '') : '';
+  return /#DALA-[A-Z2-9]{8}(?![A-Z0-9])/.test(body) || /^\s*\d{3}\s*$/.test(body);
+})));
+/** Переслать уведомление Meta на сервер Dala (WHATSAPP_FORWARD_URL). Ошибка Dala не мешает Ovi. */
+export async function forwardWebhook(raw, signature, data) {
+  if (!wa.forward || !forDala(data)) return false;
+  try {
+    const res = await fetch(wa.forward, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': String(signature || '') },
+      body: raw,
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) console.error(`[whatsapp] пересылка в Dala: ${res.status}`);
+    return res.ok;
+  } catch (e) {
+    console.error(`[whatsapp] пересылка в Dala не удалась: ${e.message}`);
+    return false;
   }
 }

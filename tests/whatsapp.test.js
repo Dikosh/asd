@@ -215,3 +215,31 @@ test('проверяющий из App Store входит своим постоя
   assert.equal((await me('POST', '/api/auth/verify', { phone: '+77010000091', code: '482915' })).status, 200);
   for (const p of ['+77077770001', '+77077770002', '+77077770003']) assert.equal((await ask(visitor(), p)).status, 200);
 });
+
+test('номер общий с Dala: её сообщения пересылаются туда как есть с подписью Meta, переписка с Ovi — нет', async () => {
+  const got = [];
+  const dala = http.createServer(async (req, res) => {
+    let raw = '';
+    for await (const c of req) raw += c;
+    got.push({ raw, sig: req.headers['x-hub-signature-256'] });
+    res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"ok":true}');
+  });
+  dala.listen(0);
+  await new Promise((r) => dala.once('listening', r));
+  wa.forward = `http://127.0.0.1:${dala.address().port}/api/v1/webhooks/whatsapp`;
+  try {
+    const before = sent.length;
+    assert.equal(await say('77088880001', 'Войти в Dala. Не меняйте это сообщение, просто отправьте его: #DALA-ABCD2345'), 200);
+    assert.equal(await say('77088880001', ' 427 '), 200);
+    assert.equal(await say('77088880001', 'Здравствуйте, груз ещё актуален?'), 200);
+    assert.equal(await say('77088880001', '47'), 200);
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(got.length, 2);
+    for (const g of got) assert.equal(g.sig, 'sha256=' + crypto.createHmac('sha256', 'shh').update(g.raw).digest('hex'));
+    assert.match(JSON.parse(got[0].raw).entry[0].changes[0].value.messages[0].text.body, /#DALA-ABCD2345/);
+    assert.equal(sent.length, before); // Ovi на сообщения Dala не отвечает
+  } finally {
+    wa.forward = '';
+    dala.close();
+  }
+});

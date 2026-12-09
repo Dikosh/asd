@@ -22,7 +22,7 @@ import { loadRates } from './rates.js';
 import { checkHealth, reportFailure } from './health.js';
 import { seed } from './seed.js';
 import { startTelegram } from './telegram.js';
-import { handleWebhook, signed, wa } from './whatsapp.js';
+import { forwardWebhook, handleWebhook, signed, wa } from './whatsapp.js';
 import { closeReview } from './review.js';
 import { syncSamples } from './samples.js';
 
@@ -80,6 +80,7 @@ export function createApp() {
     }
     res.json({ ok: true }); // ответ сразу: иначе Meta присылает то же самое ещё раз
     handleWebhook(data).catch((e) => console.error('[whatsapp]', e));
+    forwardWebhook(req.body, req.get('x-hub-signature-256'), data);
   });
   // большое тело запроса нужно только для загрузки файла: вошедшему — до 8 МБ, по ссылке водителя — тоже (право даёт ссылка),
   // и таких загрузок с одного адреса или аккаунта — не больше 20 в минуту
