@@ -38,6 +38,8 @@ test('assetlinks.json: пакет Android и отпечаток ключа', asy
   assert.deepEqual(x.relation, ['delegate_permission/common.handle_all_urls']);
   assert.equal(x.target.package_name, 'kz.ovi.app');
   assert.ok(x.target.sha256_cert_fingerprints.length >= 1);
+  // сборка из Google Play подписана ключом Play — без него ссылки /d/ и /t/ не открывают приложение
+  assert.ok(x.target.sha256_cert_fingerprints.includes('0E:A4:D8:63:2A:7B:4D:AA:36:FC:2C:54:76:98:ED:9E:10:4D:CA:58:F6:BD:2C:52:FC:A2:BC:FF:AC:6C:75:4B'));
   for (const f of x.target.sha256_cert_fingerprints) assert.match(f, /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
 });
 

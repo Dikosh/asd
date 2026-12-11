@@ -119,7 +119,9 @@ export function createApp() {
   // Отпечатки ключей Android: ключ загрузки и ключ подписи Google Play (ANDROID_CERT_SHA256 — через запятую, если сменится).
   const IOS_APP_ID = process.env.IOS_APP_ID || 'BZ8254969M.kz.ovi.mobile';
   const ANDROID_PACKAGE = process.env.ANDROID_PACKAGE || 'kz.ovi.app';
-  const ANDROID_CERTS = (process.env.ANDROID_CERT_SHA256 || '4C:A7:C2:83:FE:C3:E5:CF:C4:2E:3D:51:7B:24:E2:2F:3C:B5:55:3C:32:34:F2:43:27:A3:8C:67:FD:93:8E:BA')
+  const ANDROID_CERTS = (process.env.ANDROID_CERT_SHA256
+    || '0E:A4:D8:63:2A:7B:4D:AA:36:FC:2C:54:76:98:ED:9E:10:4D:CA:58:F6:BD:2C:52:FC:A2:BC:FF:AC:6C:75:4B,' // ключ подписи Google Play (сборки из магазина)
+    + '4C:A7:C2:83:FE:C3:E5:CF:C4:2E:3D:51:7B:24:E2:2F:3C:B5:55:3C:32:34:F2:43:27:A3:8C:67:FD:93:8E:BA') // ключ загрузки (свои сборки)
     .split(',').map((x) => x.trim().toUpperCase()).filter(Boolean);
   const APP_PATHS = ['/d/*', '/t/*'];
   app.get(['/.well-known/apple-app-site-association', '/apple-app-site-association'], (_req, res) => {
