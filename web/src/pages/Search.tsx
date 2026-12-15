@@ -3,10 +3,10 @@
 // а после возврата из объявления поиск остаётся тем же и на том же месте.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeftRight, ArrowUpDown, Bell, BellOff, BellRing, Bookmark, Check, ChevronDown, ChevronRight, HelpCircle, History, List, Map as MapIcon, PanelLeftClose, Plus, Save, Search, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowLeftRight, Bell, BellOff, BellRing, Bookmark, Check, ChevronDown, ChevronRight, HelpCircle, History, List, Map as MapIcon, PanelLeftClose, Plus, Save, Search, SlidersHorizontal, X } from 'lucide-react';
 import { api, BODY_L, CARGO_L, cargoGroups, COUNTRY_L, FLAG_L, fmtDates, Listing, LOADING_L, money, num, opts, PAY_L, t, useApp, useLoad } from '../core';
 import { Chips, CitySelect, Empty, Field, Loading, LoadError, MapView, Modal, SearchSelect, Select, Tabs } from '../ui';
-import { ListingCard, RouteTitle } from '../listing';
+import { ListingCard, ListingRow, RouteTitle } from '../listing';
 import { AiSearch, AiSearchBox } from '../ai';
 
 type Filter = Record<string, string>;
@@ -171,6 +171,14 @@ export default function SearchPage() {
     return data;
   }, [query, limit]);
   const data = res.data ?? (lastResult?.query === query ? lastResult.data : null);
+  // «Обновлять»: выдача сама перечитывается раз в минуту, пока вкладка открыта, — как на привычных биржах; выбор запоминается
+  const [live, setLive] = useState(() => { try { return localStorage.getItem('search.live') === '1'; } catch { return false; } });
+  const toggleLive = (on: boolean) => { setLive(on); try { localStorage.setItem('search.live', on ? '1' : '0'); } catch { /* приватный режим */ } };
+  useEffect(() => {
+    if (!live) return;
+    const id = setInterval(() => { if (document.visibilityState === 'visible') res.reload(); }, 60_000);
+    return () => clearInterval(id);
+  }, [live, query, limit]); // eslint-disable-line react-hooks/exhaustive-deps
   const saved = useLoad(() => api<{ id: number; kind: string; name: string; params: Filter; notify: boolean; newCount?: number }[]>('/searches'));
   // поиски с колокольчиком — первыми: это подписки, их ищут чаще
   const mySaved = (saved.data || []).filter((s) => s.kind === kind).sort((a, b) => Number(!!b.notify) - Number(!!a.notify));
@@ -358,6 +366,15 @@ export default function SearchPage() {
     </Field>
   );
 
+  const pairField = (lo: string, hi: string, label: string) => (
+    <fieldset className="field pair-field">
+      <legend className="field-label">{label}</legend>
+      <div className="pair">
+        <input inputMode="decimal" autoComplete="off" placeholder={t('мин.')} aria-label={`${label}: ${t('мин.')}`} value={f[lo] || ''} onChange={(e) => set(lo, decimal(e.target.value))} />
+        <input inputMode="decimal" autoComplete="off" placeholder={t('макс.')} aria-label={`${label}: ${t('макс.')}`} value={f[hi] || ''} onChange={(e) => set(hi, decimal(e.target.value))} />
+      </div>
+    </fieldset>
+  );
   // радиус у погрузки и у разгрузки — свой; без выбранного города выбирать нечего
   const radiusSelect = (k: 'radius' | 'rTo', value: string, off: boolean) => (
     <label className="sfield-r">
@@ -400,15 +417,19 @@ export default function SearchPage() {
     setPanel(false);
   };
 
-  const filters = (
+  // итог условий под маршрутом в свёрнутой строке: «Тент · 0–22 т · до 86 м³ · с 16 дек. +7»
+  const range = (lo?: string, hi?: string, unit = '') => lo || hi ? `${lo ? num(Number(lo)) : '0'}–${hi ? num(Number(hi)) : '…'} ${unit}` : '';
+  const summary = [
+    f.body ? t(BODY_L[f.body] || f.body) : '',
+    range(f.wMin, f.wMax, t('т')),
+    range(f.vMin, f.vMax, t('м³')),
+    f.dateFrom ? `${t('с {d}', { d: fmtDates(f.dateFrom, f.dateFrom) })}${days ? ` +${days}` : ''}` : '',
+    f.actual === '1' ? t('актуальные') : '',
+    extraActive ? t('ещё условий: {n}', { n: extraActive }) : '',
+  ].filter(Boolean).join(' · ');
+  // основные условия — те же поля, что на fa-fa и других биржах: откуда и куда с радиусом, кузов, вес, объём, дата
+  const basic = (
     <>
-      <div className="fpanel-head">
-        <b>{t('Фильтр')}{active > 0 && <span className="badge inline">{active}</span>}</b>
-        <button className="link" onClick={() => setHint(true)}><HelpCircle size={15} /> {t('Как пользоваться')}</button>
-        <button className="icon-btn fpanel-close" onClick={() => setPanel(false)} aria-label={t('Закрыть')}><X size={20} /></button>
-        <button className="icon-btn fpanel-hide hide-s" onClick={toggleFilter} aria-label={t('Скрыть фильтр')} title={t('Скрыть фильтр')}><PanelLeftClose size={18} /></button>
-      </div>
-      <div className="fpanel-body filters">
         <div className="field">
           <span className="field-label">{t('Место погрузки')}</span>
           <div className="sfield">
@@ -438,13 +459,10 @@ export default function SearchPage() {
           </div>
         </div>
         <Field label={t('Тип кузова')}><Select value={f.body || ''} onChange={(v) => set('body', v)} placeholder={t('Любой')} options={opts(meta.body, BODY_L)} /></Field>
+        {/* вес и объём — одной строкой «от — до», как на привычных биржах: форма помещается на экран телефона */}
         <div className="grid2">
-          {numField('wMin', t('Вес от, т'))}
-          {numField('wMax', t('Вес до, т'))}
-        </div>
-        <div className="grid2">
-          {numField('vMin', t('Объём от, м³'))}
-          {numField('vMax', t('Объём до, м³'))}
+          {pairField('wMin', 'wMax', t('Вес, т'))}
+          {pairField('vMin', 'vMax', t('Объём, м³'))}
         </div>
         <div className="grid2">
           <Field label={t('Дата погрузки')}><input type="date" value={f.dateFrom || ''} onChange={(e) => setDate(e.target.value)} /></Field>
@@ -457,6 +475,19 @@ export default function SearchPage() {
         <label className="switch small" title={t('Размещены за последние 3 дня или подняты в топ')}>
           <input type="checkbox" checked={f.actual === '1'} onChange={(e) => set('actual', e.target.checked ? '1' : '')} /><span>{t('Только актуальные заявки')}</span>
         </label>
+    </>
+  );
+
+  const filters = (
+    <>
+      <div className="fpanel-head">
+        <b>{t('Фильтр')}{active > 0 && <span className="badge inline">{active}</span>}</b>
+        <button className="link" onClick={() => setHint(true)}><HelpCircle size={15} /> {t('Как пользоваться')}</button>
+        <button className="icon-btn fpanel-close" onClick={() => setPanel(false)} aria-label={t('Закрыть')}><X size={20} /></button>
+        <button className="icon-btn fpanel-hide hide-s" onClick={toggleFilter} aria-label={t('Скрыть фильтр')} title={t('Скрыть фильтр')}><PanelLeftClose size={18} /></button>
+      </div>
+      <div className="fpanel-body filters">
+        {basic}
         <button className="btn primary block hide-s" onClick={runSearch}><Search size={16} /> {kind === 'cargo' ? t('Найти груз') : t('Найти транспорт')}</button>
 
         <button className={`more-toggle ${more ? 'open' : ''}`} onClick={() => setMore(!more)} aria-expanded={more} aria-controls="more-filters">
@@ -536,9 +567,9 @@ export default function SearchPage() {
               <SlidersHorizontal size={16} /> {t('Показать фильтр')}{active > 0 && <span className="badge inline">{active}</span>}
             </button>
           )}
-          <button className="btn soft only-s" onClick={() => setPanel(true)}>
+          {collapsed && <button className="btn soft only-s" onClick={() => setPanel(true)}>
             <SlidersHorizontal size={16} /> {t('Фильтр')}{active > 0 && <span className="badge inline">{active}</span>}
-          </button>
+          </button>}
           <div className="seg" role="group" aria-label={t('Вид')}>
             <button className={view === 'list' ? 'on' : ''} onClick={() => setView('list')} aria-label={t('Список')} aria-pressed={view === 'list'} title={t('Список')}><List size={17} /></button>
             <button className={view === 'map' ? 'on' : ''} onClick={() => setView('map')} aria-label={t('Карта')} aria-pressed={view === 'map'} title={t('Карта')}><MapIcon size={17} /></button>
@@ -548,28 +579,28 @@ export default function SearchPage() {
 
       {meta.ai && <AiSearchBox onResult={aiSearch} />}
 
-      {/* на телефоне главное — откуда, куда и большая кнопка поиска; на компьютере то же в панели фильтра слева */}
+      {/* на телефоне — форма целиком, как на привычных биржах (fa-fa и др.): откуда и куда с радиусом, кузов, вес, объём, дата
+          и большая кнопка; после поиска она сворачивается в строку с итогом условий, а выдача сразу на экране */}
       {collapsed ? (
         <button type="button" className="card msearch-line only-s" onClick={() => setCollapsed(false)} aria-expanded={false}>
           <Search size={17} />
-          {/* число условий видно на кнопке «Фильтр» рядом — здесь только маршрут, а поиск брокера по таможне называем словами */}
-          {/* маршрута нет — подсказка «Откуда — куда», как на главной */}
-          {!f.from && !f.to && !onlyCustoms ? <span className="grow muted msearch-ph">{t('Откуда — куда')}</span> : <span className="grow">{[
-            f.from || f.to || !onlyCustoms ? `${f.from ? cityName(f.from) : t('Любой город')} → ${f.to ? cityName(f.to) : t('Любой город')}` : '',
-            onlyCustoms ? t('Грузы с таможней') : '',
-          ].filter(Boolean).join(' · ')}</span>}
-          <ChevronDown size={17} />
+          {!hasTerms(f) ? <span className="grow muted msearch-ph">{t('Откуда — куда')}</span> : (
+            <span className="grow msearch-sum">
+              <b>{onlyCustoms && !f.from && !f.to ? t('Грузы с таможней') : `${f.from ? cityName(f.from) : t('Любой город')} → ${f.to ? cityName(f.to) : t('Любой город')}`}</b>
+              {summary && <small>{summary}</small>}
+            </span>
+          )}
+          <span className="link small">{t('Изменить')}</span>
         </button>
       ) : (
-      <div className="card msearch only-s">
-        <div className="msearch-route">
-          <div className="msearch-cities">
-            <CitySelect value={f.from || null} onChange={(v) => set('from', v)} placeholder={t('Откуда')} />
-            <CitySelect value={f.to || null} onChange={(v) => set('to', v)} placeholder={t('Куда')} />
-          </div>
-          <button className="icon-btn" onClick={() => setF(clean({ ...f, from: f.to || '', to: f.from || '' }))} disabled={!f.from && !f.to} aria-label={t('Поменять местами')} title={t('Поменять местами')}><ArrowUpDown size={18} /></button>
-        </div>
+      <div className="card msearch filters only-s">
+        {basic}
+        {rangeErrors.length > 0 && <div className="form-error" role="alert">{rangeErrors.join('. ')}</div>}
         <button className="btn primary block big" onClick={runSearch}><Search size={18} /> {kind === 'cargo' ? t('Найти груз') : t('Найти транспорт')}</button>
+        <div className="row between msearch-foot">
+          <button className="link" onClick={() => setPanel(true)}><SlidersHorizontal size={15} /> {t('Расширенный поиск')}{extraActive > 0 && <span className="badge inline">{extraActive}</span>}</button>
+          {active > 0 && <button className="link" onClick={() => setF({})}><X size={15} /> {t('Сбросить')}</button>}
+        </div>
       </div>
       )}
 
@@ -708,6 +739,9 @@ export default function SearchPage() {
           <div className="results-head">
             <b>{foundLabel}</b>
             {data && data.total > data.items.length && <span className="muted small">{t('показаны первые {n}', { n: data.items.length })}</span>}
+            <label className="switch small live-toggle" title={t('Список обновляется сам раз в минуту')}>
+              <input type="checkbox" checked={live} onChange={(e) => toggleLive(e.target.checked)} /><span>{t('Обновлять')}</span>
+            </label>
             {/* обычные переключаемые чипы в один ряд; включённый — светлый с галочкой, а не большая синяя кнопка */}
             <div className={`quick-filters ${broker ? 'two' : ''}`}>
               <button className={`chip-btn ${f.verified === '1' ? 'on' : ''}`} aria-pressed={f.verified === '1'} onClick={() => set('verified', f.verified === '1' ? '' : '1')}>
@@ -755,7 +789,9 @@ export default function SearchPage() {
           )}
           {res.loading && !data ? <Loading /> : res.error && !data ? <LoadError error={res.error} onRetry={res.reload} /> : (
             <div className="list">
-              {data?.items.map((l) => <ListingCard key={l.id} l={l} onChange={res.reload} hideKind />)}
+              {narrow
+                ? data && data.items.length > 0 && <div className="card lrows">{data.items.map((l) => <ListingRow key={l.id} l={l} onChange={res.reload} />)}</div>
+                : data?.items.map((l) => <ListingCard key={l.id} l={l} onChange={res.reload} hideKind />)}
               {data && data.items.length < Math.min(data.total, PAGE_MAX) && (
                 <button className="btn soft" disabled={res.loading} onClick={() => setShown({ query, limit: Math.min(limit + PAGE, PAGE_MAX) })}>{t('Показать ещё')}</button>
               )}

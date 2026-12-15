@@ -26,15 +26,26 @@ export default function companyRoutes(app) {
   // ---------- каталог компаний ----------
   app.get('/api/companies', auth, (req, res) => {
     L.browseLimit(req);
-    const term = `%${String(req.query.q || '').trim()}%`;
+    const raw = String(req.query.q || '').trim();
+    const term = `%${raw}%`;
     const kind = L.ROLES.includes(req.query.kind) ? req.query.kind : null;
+    const city = cityById.has(String(req.query.city || '')) ? String(req.query.city) : null;
+    // проверка по номеру телефона, как на привычных биржах: только точное совпадение и только у тех, кто не скрыл номер
+    // (сам номер в ответе не возвращается — только компания, которой он принадлежит)
+    let phone = null;
+    if (/^[\d\s()+-]{10,}$/.test(raw)) {
+      try { phone = L.normPhone(raw); } catch { /* не номер — ищем как текст */ }
+    }
     res.json(
       q(
-        `SELECT * FROM company_stats cs WHERE (name LIKE :t OR bin LIKE :t) AND (:k IS NULL OR kind = :k)
+        `SELECT * FROM company_stats cs WHERE (name LIKE :t OR bin LIKE :t
+             OR (:p IS NOT NULL AND EXISTS (SELECT 1 FROM users pu WHERE pu.company_id = cs.id AND pu.phone = :p
+               AND COALESCE(json_extract(pu.settings, '$.showPhone'), 1) != 0)))
+           AND (:k IS NULL OR kind = :k) AND (:c IS NULL OR city_id = :c)
            AND id NOT IN (SELECT company_id FROM users WHERE is_admin = 1) AND ${L.SAME_SIDE('cs.id')} AND (cs.is_sample = 0 OR :s = 1)
            AND EXISTS (SELECT 1 FROM users u WHERE u.company_id = cs.id AND u.phone NOT LIKE 'deleted-%')
          ORDER BY (verified = 'verified') DESC, trips DESC, reviews DESC, id DESC LIMIT 100`,
-        { t: term, k: kind, rv: L.sideOf(req.user), s: SAMPLES_ON && !L.DEMO ? 1 : 0 },
+        { t: term, p: phone, k: kind, c: city, rv: L.sideOf(req.user), s: SAMPLES_ON && !L.DEMO ? 1 : 0 },
       ).map((c) => ({ ...L.companyOut(c), cityId: c.city_id, bin: c.bin })),
     );
   });

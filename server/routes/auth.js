@@ -396,7 +396,7 @@ export default function authRoutes(app) {
   const meSchema = z.object({
     name: L.safeName(z.string().trim().min(2).max(100)).optional(),
     email: z.string().trim().email().max(120).optional(),
-    settings: z.object({ showPhone: z.boolean(), news: z.boolean(), nearCargo: z.boolean(), lang: z.enum(['ru', 'kz', 'en', 'zh']), aiConsent: z.literal(false) }).partial().strict().optional(),
+    settings: z.object({ showPhone: z.boolean(), news: z.boolean(), nearCargo: z.boolean(), lang: z.enum(['ru', 'kz', 'en', 'zh']), ui: z.enum(['classic', 'modern']), aiConsent: z.literal(false) }).partial().strict().optional(),
   });
   app.patch('/api/me', L.auth, (req, res) => {
     const b = parse(meSchema, req.body);
@@ -405,7 +405,7 @@ export default function authRoutes(app) {
     if (b.settings) {
       const cur = L.j(req.user.settings, {});
       // согласие на помощника ставит только сам помощник (ai.js) при первом разборе; здесь его можно лишь отозвать
-      const next = { showPhone: cur.showPhone, news: cur.news, nearCargo: cur.nearCargo, lang: cur.lang, aiConsent: cur.aiConsent, ...b.settings };
+      const next = { showPhone: cur.showPhone, news: cur.news, nearCargo: cur.nearCargo, lang: cur.lang, ui: cur.ui, aiConsent: cur.aiConsent, ...b.settings };
       if (next.aiConsent === false) delete next.aiConsent;
       run('UPDATE users SET settings = ? WHERE id = ?', JSON.stringify(next), req.user.id);
     }

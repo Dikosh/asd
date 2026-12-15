@@ -230,6 +230,11 @@ CREATE INDEX IF NOT EXISTS services_cat ON services(category, paid_until);`);
 db.exec(`CREATE TABLE IF NOT EXISTS shippers(
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, url TEXT NOT NULL, about TEXT NOT NULL DEFAULT '', cities TEXT NOT NULL DEFAULT '[]', cargo TEXT NOT NULL DEFAULT '[]',
   logo TEXT, visible INTEGER NOT NULL DEFAULT 1, clicks INTEGER NOT NULL DEFAULT 0, sort INTEGER NOT NULL DEFAULT 0, created_at ${TS})`);
+// «Полезные телефоны» (как Helplist на других биржах): тёплые боксы, отогрев, мастера, запчасти по городам — ведёт администратор
+db.exec(`CREATE TABLE IF NOT EXISTS helplist(
+  id INTEGER PRIMARY KEY, city_id TEXT NOT NULL, category TEXT NOT NULL, name TEXT NOT NULL, phone TEXT NOT NULL,
+  address TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', created_at ${TS})`);
+db.exec('CREATE INDEX IF NOT EXISTS helplist_city ON helplist(city_id, category)');
 // когда человек последний раз заходил — для показателей активности
 addColumn('users', 'last_seen', 'TEXT');
 // устройства мобильного приложения для push через Firebase (FCM): токен устройства, платформа 'android' | 'ios'

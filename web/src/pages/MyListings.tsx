@@ -6,6 +6,7 @@ import { api, BODY_L, bodyGroups, CARGO_L, cargoGroups, CUR, FLAG_L, fmtDates, f
 import { Chips, CitySelect, Empty, Field, Loading, LoadError, SearchSelect, Select, Tabs } from '../ui';
 import { ListingCard, MenuButton, MenuItem, RouteTitle } from '../listing';
 import { AiFill, AiListing, AiNote } from '../ai';
+import { uiOf } from '../sidemenu';
 
 type Kind = 'cargo' | 'truck';
 
@@ -281,6 +282,8 @@ export function ListingForm() {
   const copyId = editId ? null : query.get('copy');
   // машину ищут под рейс, который уже взят у заказчика (кнопка «Найти машину на Ovi» в рейсе)
   const tripId = !editId && kind === 'cargo' ? Number(query.get('trip')) || null : null;
+  // «Отправить посылку» из бокового меню: груз с типом «Посылки и почта» и малым весом — остаются маршрут, дата и цена
+  const parcel = !editId && !copyId && !tripId && kind === 'cargo' && query.get('parcel') === '1';
   const { meta, toast, cityName, city, me } = useApp();
   const nav = useNavigate();
   const [base, setBase] = useState<Form | null>(null); // с чего форма началась; null — ещё загружается
@@ -346,7 +349,7 @@ export function ListingForm() {
     setAiUsed(true);
     setTried({});
   };
-  const draftKey = `jolda.draft.${kind}${editId ? `.edit${editId}` : tripId ? `.trip${tripId}` : copyId ? `.copy${copyId}` : ''}`;
+  const draftKey = `jolda.draft.${kind}${editId ? `.edit${editId}` : tripId ? `.trip${tripId}` : copyId ? `.copy${copyId}` : parcel ? '.parcel' : ''}`;
   const listUrl = tripId ? `/trip/${tripId}` : `/my/${kind}`;
 
   /** Черновик из хранилища приводим к виду формы: чужие и устаревшие значения отбрасываем. */
@@ -396,7 +399,7 @@ export function ListingForm() {
     };
     const src = editId || copyId;
     if (tripId) api<Trip>(`/trips/${tripId}`).then((tr) => init(fromTrip(tr))).catch(() => !off && nav('/cabinet/trips', { replace: true }));
-    else if (!src) init(empty());
+    else if (!src) init(parcel ? { ...empty(), cargoType: 'parcels', weight: '0.1', description: t('Конверт (посылка)') } : empty());
     else api<Listing>(`/listings/${src}`).then((l) => {
       // чужое объявление редактировать нельзя — не показываем форму, которую потом не сохранить
       if (editId && l.company.id !== me?.company.id) {
@@ -417,6 +420,8 @@ export function ListingForm() {
 
   const pts = f.points.filter(Boolean) as string[];
   const errs = validate(f, kind, !editId);
+  // классический вид (как fa-fa): все поля на одной странице, без шагов
+  const one = uiOf(me?.user.settings) === 'classic';
   const stepBad = [
     errs.points.some(Boolean),
     !!(errs.brand || errs.bodyType || errs.weight || errs.volume || errs.trucks || errs.adrClass),
@@ -432,7 +437,8 @@ export function ListingForm() {
   const urlStep = Math.min(3, Math.max(0, (Number(query.get('step')) || 1) - 1));
   const firstBad = stepBad.findIndex(Boolean);
   // дальше первого шага с ошибкой не пускаем: например, после перезагрузки без черновика или перехода «Вперёд»
-  const step = firstBad >= 0 ? Math.min(urlStep, firstBad) : urlStep;
+  const step = one ? 0 : firstBad >= 0 ? Math.min(urlStep, firstBad) : urlStep;
+  const vis = (i: number) => one || step === i;
   const stepUrl = (i: number) => {
     const q = new URLSearchParams(loc.search);
     if (i > 0) q.set('step', String(i + 1));
@@ -447,7 +453,7 @@ export function ListingForm() {
     else nav(stepUrl(i), { replace: true, state: { jf: 0 } });
   };
   useEffect(() => {
-    if (!base || step === urlStep) return;
+    if (one || !base || step === urlStep) return;
     setTried((x) => ({ ...x, [step]: true }));
     nav(stepUrl(step), { replace: true, state: { jf: 0 } });
   }, [base, step, urlStep]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -539,7 +545,8 @@ export function ListingForm() {
       if (e.code !== 'duplicate') toast(text, 'error');
       if (at >= 0) {
         setTried((x) => ({ ...x, [at]: true }));
-        go(at); // возвращаем на шаг, где это поле вводится
+        if (one) setTimeout(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(), 0);
+        else go(at); // возвращаем на шаг, где это поле вводится
       }
       setBusy(false);
       return;
@@ -558,7 +565,11 @@ export function ListingForm() {
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (step < 3) next();
+    if (one) {
+      if (!stepBad.some(Boolean)) return save();
+      setTried({ 0: true, 1: true, 2: true, 3: true });
+      setTimeout(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(), 0);
+    } else if (step < 3) next();
     else if (!stepBad.some(Boolean)) save();
   };
 
@@ -585,9 +596,9 @@ export function ListingForm() {
 
   return (
     <div className="narrow stack">
-      <h1 className="page-title">{editId ? t('Изменить объявление') : tripId ? t('Найти машину на рейс №{n}', { n: tripId }) : kind === 'cargo' ? t('Разместить груз') : t('Разместить транспорт')}</h1>
+      <h1 className="page-title">{editId ? t('Изменить объявление') : tripId ? t('Найти машину на рейс №{n}', { n: tripId }) : parcel ? t('Отправить посылку') : kind === 'cargo' ? t('Разместить груз') : t('Разместить транспорт')}</h1>
       {tripId && <div className="info-line">{t('Груз, маршрут и адреса взяты из рейса. Укажите свою ставку для водителя: цену заказчика он не видит. Когда примете отклик, машина и водитель сами попадут в рейс заказчика.')}</div>}
-      <ol className="stepper">
+      {!one && <ol className="stepper">
         {steps.map((s, i) => (
           <li key={s} className={i === step ? 'on' : i < step ? 'done' : ''}>
             <button type="button" disabled={i > step && !(editId && !stepBad.slice(0, i).some(Boolean))} aria-current={i === step ? 'step' : undefined} aria-label={t('Шаг {n} из 4: {s}', { n: i + 1, s })} onClick={() => go(i)}>
@@ -596,9 +607,9 @@ export function ListingForm() {
             </button>
           </li>
         ))}
-      </ol>
+      </ol>}
       {/* на телефоне под полосками — одна строка, как в приложении */}
-      <p className="step-cap only-s" aria-hidden="true">{t('Шаг {n} из 4: {s}', { n: step + 1, s: steps[step] })}</p>
+      {!one && <p className="step-cap only-s" aria-hidden="true">{t('Шаг {n} из 4: {s}', { n: step + 1, s: steps[step] })}</p>}
 
       {restored && (
         <div className="info-line draft-note">
@@ -609,8 +620,8 @@ export function ListingForm() {
 
       {aiRes && <AiNote r={aiRes} onClose={() => setAiRes(null)} />}
 
-      <form className="card form" ref={formRef} onSubmit={submit} noValidate>
-        {step === 0 && (
+      <form className={`card form ${one ? 'one-page' : ''}`} ref={formRef} onSubmit={submit} noValidate>
+        {vis(0) && (
           <>
             {meta.ai && fresh && <AiFill kind={kind} onFill={applyAi} />}
             {lastRoutes.length > 0 && (
@@ -679,7 +690,7 @@ export function ListingForm() {
           </>
         )}
 
-        {step === 1 && (
+        {vis(1) && (
           <>
             {kind === 'truck' && (
               <>
@@ -758,7 +769,7 @@ export function ListingForm() {
           </>
         )}
 
-        {step === 2 && (
+        {vis(2) && (
           <>
             <div className="grid2 lf-pair">
               <F label={t('Дата с')} req error={shown('dateFrom')} errId="lf-dateFrom-err">
@@ -799,13 +810,13 @@ export function ListingForm() {
           </>
         )}
 
-        {step === 3 && (
+        {vis(3) && (
           <>
             <Field label={t('Описание (необязательно)')}>
               <textarea rows={4} value={f.description} onChange={(e) => set({ description: e.target.value })} maxLength={2000}
                 placeholder={kind === 'cargo' ? t('Упаковка, количество мест, особые условия погрузки…') : t('Состояние машины, документы, готовность взять догруз…')} />
             </Field>
-            <div className="summary">
+            {!one && <div className="summary">
               <b>{pts.map(cityName).join(' → ')}</b>
               <span>{num(km)} {t('км')} · {fmtDates(f.dateFrom, f.dateTo)}{kind === 'cargo' && Number(f.trucks) > 1 ? ` · ${t('Нужно машин: {n}', { n: f.trucks })}` : ''}</span>
               {kind === 'cargo' && (f.loadAddress || f.unloadAddress) && <span>{[f.loadAddress, f.unloadAddress].filter(Boolean).join(' → ')}{f.loadTime ? ` · ${f.loadTime}` : ''}</span>}
@@ -814,11 +825,11 @@ export function ListingForm() {
                   ...f.loading.map((x) => t(LOADING_L[x])), f.adrClass && `ADR ${f.adrClass}`, ...f.flags.map((x) => t(FLAG_L[x] || x))].filter(Boolean).join(' · ')}
               </span>
               <span>{money(f.withRate ? Number(f.rate.replace(/\s+/g, '')) : null, f.currency)}{f.payTerms.length ? ` · ${f.payTerms.map((p) => t(PAY_L[p])).join(', ')}` : ''}</span>
-            </div>
+            </div>}
           </>
         )}
 
-        {serverErr && serverErr.step === step && (
+        {serverErr && (one || serverErr.step === step) && (
           serverErr.duplicate ? (
             <div className="form-error form-error-rich" role="alert">
               <b>{t('Такое объявление у вас уже размещено')}</b>
@@ -834,11 +845,11 @@ export function ListingForm() {
         )}
         <div className="form-actions">
           <button type="button" className="btn ghost fa-cancel" onClick={cancel}>{t('Отмена')}</button>
-          {step > 0 && <button type="button" className="btn soft fa-back" onClick={() => go(step - 1)}><ArrowLeft size={16} /> {t('Назад')}</button>}
-          {step < 3 ? (
+          {!one && step > 0 && <button type="button" className="btn soft fa-back" onClick={() => go(step - 1)}><ArrowLeft size={16} /> {t('Назад')}</button>}
+          {!one && step < 3 ? (
             <button type="submit" className="btn primary fa-next">{t('Далее')} <ArrowRight size={16} /></button>
           ) : (
-            <button type="submit" className="btn primary fa-next" disabled={busy || stepBad.some(Boolean)}>{editId ? t('Сохранить') : t('Разместить')}</button>
+            <button type="submit" className="btn primary fa-next" disabled={busy || (!one && stepBad.some(Boolean))}>{editId ? t('Сохранить') : t('Разместить')}</button>
           )}
         </div>
       </form>

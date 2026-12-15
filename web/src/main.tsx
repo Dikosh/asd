@@ -1,10 +1,11 @@
 import { Component, lazy, ReactNode, StrictMode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Link, BrowserRouter, NavLink, Route, Routes, useLocation } from 'react-router-dom';
-import { Bell, Bookmark, Briefcase, Building, Building2, Calculator, CarFront, Megaphone, ChevronDown, Home as HomeIcon, Inbox, LifeBuoy, MessageSquare, Package, Route as RouteIcon, Search as SearchIcon, TrendingUp, Truck, UserRound, Ban, Sparkles } from 'lucide-react';
+import { Link, BrowserRouter, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
+import { Bell, Bookmark, Briefcase, Building, Building2, Calculator, CarFront, Megaphone, ChevronDown, Home as HomeIcon, Inbox, LifeBuoy, MessageSquare, Package, Route as RouteIcon, Search as SearchIcon, TrendingUp, Truck, UserRound, Ban, Sparkles, Menu as MenuIcon, PhoneCall } from 'lucide-react';
 import './styles.css';
 import { api, AppCtx, City, claimDrafts, clearDrafts, connectEvents, Ctx, getLang, Lang, loadLang, Me, Meta, placeName, storeLang, t, Trip, useApp, useEvent } from './core';
 import { registerWorker } from './push';
+import { SideMenu, uiOf } from './sidemenu';
 import { Empty, Loading, Logo, LangSwitch, Modal, StarPick } from './ui';
 import AuthPage from './pages/Auth';
 import HomePage from './pages/Home';
@@ -22,6 +23,7 @@ const RelocationPage = lazy(() => import('./pages/Relocation'));
 const RelocationForm = lazy(() => import('./pages/Relocation').then((m) => ({ default: m.RelocationForm })));
 const ServicesPage = lazy(() => import('./pages/Services'));
 const ShippersPage = lazy(() => import('./pages/Shippers'));
+const HelplistPage = lazy(() => import('./pages/Helplist'));
 const ToolsPage = lazy(() => import('./pages/Tools'));
 const PricesPage = lazy(() => import('./pages/Prices'));
 const HelpPage = lazy(() => import('./pages/Help'));
@@ -135,6 +137,13 @@ function Layout() {
     return isActive || (!!n.match && loc.pathname.startsWith(n.match));
   };
   const messagesInTabs = tabs.includes(messagesTab);
+  // классический вид (как fa-fa): на телефоне сразу поиск, нижнего меню нет — всё в «≡»
+  const classic = uiOf(me!.user.settings) === 'classic';
+  const phone = typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 900px)').matches;
+  useEffect(() => {
+    document.documentElement.classList.toggle('classic', classic);
+  }, [classic]);
+  const classicHome = classic && phone && !teamDriver;
   // верхнее меню компьютера — те же разделы и названия, что внизу на телефоне; сообщения и кабинет — значками справа.
   // Второй вид поиска открывается переключателем «Найти груз / Найти транспорт» на странице поиска
   const nav: Tab[] = [
@@ -149,12 +158,14 @@ function Layout() {
     ...(meta.stats.shippers > 0 || me!.user.isAdmin ? [{ to: '/shippers', icon: <Building size={17} />, label: t('Заказчики') }] : []),
     { to: '/prices', icon: <TrendingUp size={17} />, label: t('Цены') },
     { to: '/tools', icon: <Calculator size={17} />, label: t('Инструменты') },
-    { to: '/cabinet/catalog', icon: <Building2 size={17} />, label: t('Каталог компаний') },
+    { to: '/cabinet/catalog', icon: <Building2 size={17} />, label: t('Проверка компаний') },
     { to: '/marked', icon: <Bookmark size={17} />, label: t('Отмеченные') },
+    { to: '/helplist', icon: <PhoneCall size={17} />, label: t('Полезные телефоны') },
     { to: '/help', icon: <LifeBuoy size={17} />, label: t('Помощь') },
     // водителю из команды объявления и ставки закрыты, поэтому разделов с ними в меню нет
   ].filter((m) => !teamDriver || !['/relocation', '/prices', '/marked'].includes(m.to));
   const [menu, setMenu] = useState(false);
+  const [side, setSide] = useState(false); // боковое меню телефона
   const [chat, setChat] = useState(false);
   const menuBox = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -175,6 +186,10 @@ function Layout() {
     <div className={`app ${chat ? 'chat-open' : ''}`}>
       <header className="topbar">
         <div className="topbar-in">
+          {/* «≡» — все разделы в боковом меню, как на привычных биржах; на компьютере их показывает верхнее меню */}
+          <button type="button" className="icon-btn side-btn only-s" onClick={() => setSide(true)} aria-label={t('Меню')} aria-expanded={side}>
+            <MenuIcon size={24} />
+          </button>
           <NavLink to="/" aria-label="Ovi"><Logo /></NavLink>
           <nav className="topnav">
             {nav.map((n) => (
@@ -209,7 +224,7 @@ function Layout() {
             </NavLink>
             {/* на телефоне сообщения — во вкладке нижнего меню, второй значок со счётчиком не нужен */}
             {!teamDriver && (
-              <NavLink to="/cabinet/messages" className={`icon-btn ${messagesInTabs ? 'hide-s' : ''}`} aria-label={t('Сообщения')} title={t('Сообщения')}>
+              <NavLink to="/cabinet/messages" className={`icon-btn ${messagesInTabs && !classic ? 'hide-s' : ''}`} aria-label={t('Сообщения')} title={t('Сообщения')}>
                 <MessageSquare size={20} />
                 {me!.counters.unread > 0 && <span className="badge">{me!.counters.unread}</span>}
               </NavLink>
@@ -222,6 +237,7 @@ function Layout() {
           </div>
         </div>
       </header>
+      <SideMenu open={side} onClose={() => setSide(false)} />
       <main className="content">
         {me!.company.banned && (
           <Link to="/help/support" className="banner bad ban-banner">
@@ -231,7 +247,7 @@ function Layout() {
         )}
         <Suspense fallback={<Loading />}>
         <Routes>
-          <Route path="/" element={<HomePage />} />
+          <Route path="/" element={classicHome ? <Navigate to={role === 'customer' ? '/search/truck' : '/search/cargo'} replace /> : <HomePage />} />
           <Route path="/my/:kind" element={<MyListings />} />
           <Route path="/my/:kind/new" element={<ListingForm />} />
           <Route path="/my/:kind/:id/edit" element={<ListingForm />} />
@@ -242,6 +258,7 @@ function Layout() {
           <Route path="/relocation" element={<RelocationPage />} />
           <Route path="/services" element={<ServicesPage />} />
           <Route path="/shippers" element={<ShippersPage />} />
+          <Route path="/helplist" element={<HelplistPage />} />
           <Route path="/relocation/new" element={<RelocationForm />} />
           <Route path="/relocation/:id/edit" element={<RelocationForm />} />
           <Route path="/cabinet" element={<Cabinet />} />
@@ -263,7 +280,7 @@ function Layout() {
         </Routes>
         </Suspense>
       </main>
-      <nav className="bottomnav">
+      {!classic && <nav className="bottomnav">
         {tabs.map((n) => (
           <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => (tabOn(n, isActive) ? 'on' : '')}
             aria-label={n.n ? `${n.label}: ${n.n}` : undefined}>
@@ -272,7 +289,7 @@ function Layout() {
             {!!n.n && <span className="badge" aria-hidden="true">{n.n > 99 ? '99+' : n.n}</span>}
           </NavLink>
         ))}
-      </nav>
+      </nav>}
       {chat && <Suspense fallback={null}><AssistantPanel onClose={() => setChat(false)} /></Suspense>}
       <ReviewGate />
       <GpsBeacon />

@@ -5,7 +5,7 @@ import {
   ArrowRight, Ban, Bookmark, BookmarkCheck, Check, EyeOff, Eye, ExternalLink, FileCheck2, Flag, Globe2, Handshake, MessageCircle, MoreHorizontal, Phone, Share2, StickyNote,
   TriangleAlert, X, Zap,
 } from 'lucide-react';
-import { api, BODY_L, CARGO_L, Company, FLAG_L, fmtDates, KIND_L, licenseLabel, Listing, LOADING_L, money, num, PAY_L, RELOC_VEHICLE_L, ROLE_L, t, useApp, waLink } from './core';
+import { api, BODY_L, CARGO_L, Company, FLAG_L, fmtDates, fmtWhen, KIND_L, licenseLabel, Listing, LOADING_L, money, num, PAY_L, RELOC_VEHICLE_L, ROLE_L, t, useApp, waLink } from './core';
 import { CompanyBadge, Field, Modal, Select } from './ui';
 
 /** Маршрут точками сверху вниз: погрузка — синий кружок, выгрузка — красная точка, промежуточные — серые. */
@@ -345,6 +345,89 @@ export function specLine(l: Listing) {
     ...l.loading.map((x) => t(LOADING_L[x])),
     ...l.payTerms.map((p) => t(PAY_L[p])),
   ].filter(Boolean).join(' · ');
+}
+
+/**
+ * Строка выдачи на телефоне — плотный список, привычный по другим биржам грузов Казахстана:
+ * слева даты, в середине маршрут, кузов с погрузкой и что везут, справа «т / м³» и ставка.
+ * Нажатие раскрывает строку на месте: расстояние, описание, компания, звонок и отклик — без перехода на другую страницу.
+ */
+/** Короткая дата «19.12» — для узкой колонки дат в строке выдачи. */
+const dm = (iso: string) => {
+  const d = new Date(iso);
+  return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}`;
+};
+export function ListingRow({ l, onChange }: { l: Listing; onChange: () => void }) {
+  const { routeName, me } = useApp();
+  const [open, setOpen] = useState(false);
+  const broker = me?.company.kind === 'broker';
+  const respond = canRespondTo(l, broker);
+  const customs = !!l.flags?.includes('customs') && !!l.international;
+  const body = l.kind === 'relocation' && l.vehicleKind ? t(RELOC_VEHICLE_L[l.vehicleKind]) : l.bodyType ? t(BODY_L[l.bodyType]) : l.kind !== 'cargo' ? l.brand : '';
+  const loading = l.loading.map((x) => t(LOADING_L[x]).toLowerCase()).join(', ');
+  const what = l.kind === 'cargo' && l.cargoType ? t(CARGO_L[l.cargoType]) : '';
+  const size = [l.weight != null ? `${num(l.weight)} ${t('т')}` : '', l.volume != null ? `${num(l.volume)} ${t('м³')}` : ''].filter(Boolean).join(' / ');
+  const pay = l.payTerms.length ? t(PAY_L[l.payTerms[0]]) : '';
+  const perKm = l.rate && l.distanceKm > 0 && l.currency === 'KZT' ? `${num(Math.round(l.rate / l.distanceKm))} ₸/${t('км')}` : '';
+  // важные метки видны и в свёрнутой строке: им доверяют или из-за них отказываются
+  const flags = [
+    l.company.indicator === 'red' && <span key="red" className="tag red">{l.company.banned ? t('Заблокирована') : t('Плохая репутация')}</span>,
+    l.boosted && <span key="top" className="tag top"><Zap size={12} /> {t('В топе')}</span>,
+    customs && broker && <span key="customs" className="tag customs"><FileCheck2 size={12} /> {t(FLAG_L.customs)}</span>,
+    l.international && <span key="intl" className="tag intl"><Globe2 size={12} /> {t('Международный')}</span>,
+    l.myResponse?.status === 'sent' && <span key="sent" className="tag sent">{t('Вы откликнулись')}</span>,
+    l.tripId && <span key="trip" className="tag trip">{t('В рейсе')}</span>,
+    l.mark.marked && <span key="marked" className="tag marked"><BookmarkCheck size={12} /> {t('Отмечено')}</span>,
+  ].filter(Boolean);
+  const more = [
+    l.distanceKm > 0 ? `${num(l.distanceKm)} ${t('км')}` : '',
+    perKm,
+    l.detourKm ? t('крюк ~{n} км', { n: l.detourKm }) : '',
+    l.kind !== 'truck' && l.trucks > 1 ? (l.booked > 0 ? t('Машин: {a} из {b}', { a: l.booked, b: l.trucks }) : t('Нужно машин: {n}', { n: l.trucks })) : '',
+    l.adrClass != null ? `ADR ${l.adrClass}` : '',
+    ...(l.flags || []).filter((x) => x !== 'customs' || (customs && !broker)).map((x) => t(FLAG_L[x])),
+    ...l.payTerms.slice(1).map((p) => t(PAY_L[p])),
+  ].filter(Boolean);
+  return (
+    <article className={`lrow ${open ? 'open' : ''} ${l.boosted ? 'boosted' : ''}`}>
+      <button type="button" className="lrow-main" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={`${routeName(l.points)}, ${money(l.rate, l.currency)}`}>
+        <span className="lrow-date">
+          <b>{dm(l.dateFrom)}</b>
+          {l.dateTo && l.dateTo !== l.dateFrom && <span>–{dm(l.dateTo)}</span>}
+        </span>
+        <span className="lrow-body">
+          <b className="lrow-route"><RouteTitle points={l.points} /></b>
+          {(body || loading) && <span className="lrow-spec">{body && <b>{body}</b>}{loading && <> ({loading})</>}</span>}
+          {what && <i className="lrow-what">{what}</i>}
+          {flags.length > 0 && <span className="lrow-flags">{flags}</span>}
+        </span>
+        <span className="lrow-side">
+          {size && <b className="lrow-size">{size}</b>}
+          <span className={`lrow-rate ${l.rate ? '' : 'muted'}`}>{money(l.rate, l.currency)}</span>
+          {l.rate != null && pay && <small>{pay}</small>}
+        </span>
+      </button>
+      {open && (
+        <div className="lrow-more">
+          {more.length > 0 && <p className="lrow-facts">{more.join(' · ')}</p>}
+          <p className="lrow-facts muted">{t('Добавлено')}: {fmtWhen(l.createdAt)}</p>
+          {l.description && <p className="desc">{l.description}</p>}
+          {l.mark.note && <p className="note"><StickyNote size={14} /> {l.mark.note}</p>}
+          {l.mine
+            ? <div className="lcard-who muted small"><Eye size={14} /> {t('просмотров: {n}', { n: l.views })}</div>
+            : <div className="lcard-who"><CompanyBadge c={l.company} link={false} warn={false} />{ROLE_L[l.company.kind] && <span className="muted small">· {t(ROLE_L[l.company.kind])}</span>}</div>}
+          <div className="lrow-actions">
+            {!l.mine && l.user.phone && <ContactButtons phone={l.user.phone} text={`${t('Здравствуйте! Пишу по объявлению на Ovi')}: ${routeName(l.points)}`} full />}
+            <ActionsMenu l={l} onChange={onChange} />
+            {respond
+              ? <Link to={`/listing/${l.id}#respond`} className="btn primary grow">{broker ? t('Предложить услуги') : t('Откликнуться')}</Link>
+              : <Link to={`/listing/${l.id}`} className="btn soft grow">{t('Открыть')}</Link>}
+          </div>
+          {respond && <Link to={`/listing/${l.id}`} className="link small lrow-open">{t('Открыть объявление')} <ArrowRight size={14} /></Link>}
+        </div>
+      )}
+    </article>
+  );
 }
 
 /**

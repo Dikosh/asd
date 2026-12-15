@@ -1,6 +1,7 @@
 // Кабинет: профиль и документы, отклики, сообщения, рейсы, машины, сотрудники, баланс, каталог, чёрный список, настройки.
+import { ViewSwitch } from '../sidemenu';
 import { Fragment, ReactNode, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft, BadgeCheck, BarChart3, Ban, Bookmark, Briefcase, Building, Building2, Calculator, CarFront, Megaphone, ChevronRight, Clock, FileCheck2, FileText, Flag, Handshake, Inbox, LifeBuoy, LogOut, MessageSquare, Paperclip, Pencil, Plus,
   Route as RouteIcon, Search, Send, Settings, Share2, ShieldCheck, Trash2, TrendingUp, Truck, Upload, UserRound, Users, UsersRound, Wallet,
@@ -30,7 +31,7 @@ export default function Cabinet() {
     { key: 'team', label: t('Команда'), icon: <UsersRound size={19} />, el: <People tab="team" /> },
     { key: 'employees', label: t('Водители и персонал'), icon: <Users size={19} />, el: <People tab="employees" /> },
     { key: 'balance', label: t('Баланс и тариф'), icon: <Wallet size={19} />, el: <Balance /> },
-    { key: 'catalog', label: t('Каталог компаний'), icon: <Building2 size={19} />, el: <Catalog /> },
+    { key: 'catalog', label: t('Проверка компаний'), icon: <Building2 size={19} />, el: <Catalog /> },
     { key: 'partners', label: t('Партнёры'), icon: <Handshake size={19} />, el: <Partners /> },
     { key: 'blacklist', label: t('Чёрный список'), icon: <Ban size={19} />, el: <Blacklist /> },
     { key: 'settings', label: t('Настройки'), icon: <Settings size={19} />, el: <SettingsTab /> },
@@ -739,15 +740,23 @@ function Balance() {
 // ---------- каталог компаний ----------
 function Catalog() {
   const { meta, cityName } = useApp();
+  const loc = useLocation();
   const [q, setQ] = useState('');
-  const [kind, setKind] = useState(new URLSearchParams(location.search).get('kind') || '');
-  const { data, loading } = useLoad(() => api<(Company & { cityId: string | null; bin: string | null })[]>(`/companies?q=${encodeURIComponent(q)}&kind=${kind}`), [q, kind]);
+  const [kind, setKind] = useState(new URLSearchParams(loc.search).get('kind') || '');
+  const [city, setCity] = useState<string | null>(null);
+  // пункт бокового меню «Логисты по городам» открывает тот же каталог с ?kind=logist — переключаемся и без перезагрузки
+  useEffect(() => { setKind(new URLSearchParams(loc.search).get('kind') || ''); }, [loc.search]);
+  const { data, loading } = useLoad(() => api<(Company & { cityId: string | null; bin: string | null })[]>(`/companies?${new URLSearchParams({ q, kind, city: city || '' })}`), [q, kind, city]);
+  const logists = kind === 'logist';
   return (
     <div className="stack">
-      <h1 className="page-title">{t('Каталог компаний')}</h1>
-      <p className="muted">{t('Проверяйте контрагента до сделки: сколько рейсов выполнено, какая оценка, есть ли записи в чёрном списке.')}</p>
-      <div className="row wrap">
-        <div className="search-input grow"><Search size={17} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Название или БИН')} /></div>
+      <h1 className="page-title">{logists ? t('Логисты по городам') : t('Проверка компаний')}</h1>
+      <p className="muted">{logists
+        ? t('Оказались в чужом городе и нужен груз? Выберите город — покажем логистов и экспедиторов, которые там работают.')
+        : t('Проверяйте контрагента до сделки: сколько рейсов выполнено, какая оценка, есть ли записи в чёрном списке.')}</p>
+      <div className="row wrap catalog-filter">
+        <div className="search-input grow"><Search size={17} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Название, БИН или телефон')} inputMode="search" /></div>
+        <div className="catalog-city"><CitySelect value={city} onChange={setCity} placeholder={t('Любой город')} /></div>
         <Select value={kind} onChange={setKind} placeholder={t('Все участники')} options={opts(meta.roles, ROLE_L)} />
       </div>
       {loading ? <Loading /> : (
@@ -839,6 +848,11 @@ function SettingsTab() {
       <div className="card form">
         <h3>{t('Язык интерфейса')}</h3>
         <LangSwitch />
+      </div>
+      <div className="card form">
+        <h3>{t('Вид на телефоне')}</h3>
+        <p className="muted small">{t('Классический — как на привычных биржах: сразу поиск, все разделы в меню «≡», объявление размещается одной страницей. Современный — главная с подборкой и нижнее меню.')}</p>
+        <ViewSwitch />
       </div>
       <div className="card form">
         <h3>{t('Уведомления')}</h3>

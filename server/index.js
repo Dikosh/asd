@@ -15,6 +15,7 @@ import relocationRoutes from './routes/relocation.js';
 import serviceRoutes from './routes/services.js';
 import brokerRoutes, { autoCompleteBrokerJobs } from './routes/brokers.js';
 import shipperRoutes from './routes/shippers.js';
+import helplistRoutes from './routes/helplist.js';
 import aiRoutes from './ai.js';
 import assistantRoutes from './assistant.js';
 import surveyRoutes from './survey.js';
@@ -108,6 +109,7 @@ export function createApp() {
   serviceRoutes(app);
   brokerRoutes(app);
   shipperRoutes(app);
+  helplistRoutes(app);
   surveyRoutes(app);
   aiRoutes(app);
   assistantRoutes(app);
