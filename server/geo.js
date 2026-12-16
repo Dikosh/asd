@@ -122,6 +122,65 @@ for (const c of CITIES) {
     if (!byName.get(k).includes(c)) byName.get(k).push(c);
   }
 }
+// Название, записанное на слух или в падеже («астану», «Шымкенте», «Алматыдан», «алма аты», «Костаная»):
+// сначала отрезается окончание падежа (русское или казахское), потом допускается одна ошибка в букве
+// (в длинных названиях — две). Только среди городов от 10 000 жителей: посёлок с опечаткой человек
+// выберет сам — это лучше, чем подставить не тот.
+const TOWN_POP = 10000;
+const ENDINGS = ['дан', 'ден', 'тан', 'тен', 'нан', 'нен', 'ға', 'ге', 'қа', 'ке', 'да', 'де', 'та', 'те',
+  'ом', 'ой', 'ем', 'ей', 'ою', 'ах', 'ям', 'ам', 'у', 'ю', 'е', 'ы', 'и', 'а', 'я'];
+const squash = (s) => s.replace(/ /g, '');
+const towns = new Map();
+for (const [k, list] of byName) {
+  const big = list.filter((c) => (c.pop || 0) >= TOWN_POP);
+  if (!big.length) continue;
+  const s = squash(k);
+  towns.set(s, [...new Set([...(towns.get(s) || []), ...big])]);
+}
+/** Расстояние Левенштейна, но не больше max + 1 (дальше считать незачем). */
+function editDistance(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let best = i;
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      best = Math.min(best, cur[j]);
+    }
+    if (best > max) return max + 1;
+    prev = cur;
+  }
+  return prev[b.length];
+}
+function looseMatch(k) {
+  const s = squash(k);
+  if (s.length < 4) return [];
+  const forms = new Set([s]);
+  for (const e of ENDINGS) {
+    if (s.endsWith(e) && s.length - e.length >= 4) {
+      const stem = s.slice(0, -e.length);
+      forms.add(stem);
+      forms.add(stem + 'а');
+    }
+  }
+  const exact = [...forms].flatMap((f) => towns.get(f) || []);
+  if (exact.length) return exact;
+  let best = 3;
+  let found = [];
+  for (const f of forms) {
+    const max = f.length >= 8 ? 2 : f.length >= 5 ? 1 : 0;
+    if (!max) continue;
+    for (const [t, list] of towns) {
+      const d = editDistance(f, t, max);
+      if (d > max || d > best) continue;
+      if (d < best) { best = d; found = []; }
+      found.push(...list);
+    }
+  }
+  return found;
+}
+
 /**
  * Место по названию и (необязательно) области или стране. Одноимённых посёлков много (Аксу — 19), поэтому при
  * нескольких совпадениях берётся то, что в названной области, иначе самое крупное. Не нашли — null.
@@ -131,7 +190,7 @@ export function findPlace(name, region = '') {
   if (!k) return null;
   const alias = OLD_NAMES[k];
   if (alias && cityById.has(alias)) return cityById.get(alias);
-  const list = byName.get(k) || byName.get(k.replace(/^(г|город|пос|поселок|село|с)\s+/, '')) || [];
+  const list = byName.get(k) || byName.get(k.replace(/^(г|город|пос|поселок|село|с)\s+/, '')) || looseMatch(k);
   if (!list.length) return null;
   const r = normName(region);
   const inRegion = r ? list.filter((c) => normName(c.region).includes(r) || normName(c.region).split(' ')[0] === r.split(' ')[0] || normName(c.country) === r) : [];

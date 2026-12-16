@@ -148,6 +148,24 @@ test('незнакомый город — человеку на выбор, да
   assert.equal(none.data.error, 'ai_nothing');
 });
 
+test('город на слух или в падеже — находится среди городов, посёлок с ошибкой — человеку на выбор', async () => {
+  const { findPlace } = await import('../server/geo.js');
+  const name = (n) => findPlace(n)?.ru ?? null;
+  for (const [said, city] of [['алма аты', 'Алматы'], ['астану', 'Астана'], ['Шымкенте', 'Шымкент'], ['Алматыдан', 'Алматы'],
+    ['Астанаға', 'Астана'], ['караганде', 'Караганда'], ['Костаная', 'Костанай'], ['петропавлавск', 'Петропавловск'], ['Ташкенте', 'Ташкент']]) {
+    assert.equal(name(said), city, said);
+  }
+  assert.equal(name('Кукуево'), null);
+  assert.equal(name('тент'), null, 'короткое слово не превращается в город');
+  // модель вернула город в падеже — форма всё равно заполнена
+  const c = await signIn('carrier');
+  reply = () => ({ status: 200, body: message({ ...empty, from: { name: 'Алматыдан', region: '' }, to: { name: 'астану', region: '' } }) });
+  const r = await c.post('/api/ai/listing', { kind: 'cargo', text: 'Алматыдан астану жүк', consent: true });
+  assert.deepEqual([AI.placeName(r.fields.from), AI.placeName(r.fields.to)], ['Алматы', 'Астана']);
+  assert.deepEqual(r.unresolved, []);
+  assert.match(AI.COMMON, /голосового ввода/);
+});
+
 test('фото заявки уходит картинкой; неверный файл — отказ', async () => {
   const c = await signIn('customer');
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
