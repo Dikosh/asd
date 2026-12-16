@@ -741,11 +741,16 @@ function Balance() {
 function Catalog() {
   const { meta, cityName } = useApp();
   const loc = useLocation();
-  const [q, setQ] = useState('');
+  // ?q= — проверка номера из карточки объявления (значок рядом с телефоном, как на fa-fa)
+  const [q, setQ] = useState(new URLSearchParams(loc.search).get('q') || '');
   const [kind, setKind] = useState(new URLSearchParams(loc.search).get('kind') || '');
   const [city, setCity] = useState<string | null>(null);
   // пункт бокового меню «Логисты по городам» открывает тот же каталог с ?kind=logist — переключаемся и без перезагрузки
-  useEffect(() => { setKind(new URLSearchParams(loc.search).get('kind') || ''); }, [loc.search]);
+  useEffect(() => {
+    const p = new URLSearchParams(loc.search);
+    setKind(p.get('kind') || '');
+    if (p.get('q')) setQ(p.get('q')!);
+  }, [loc.search]);
   const { data, loading } = useLoad(() => api<(Company & { cityId: string | null; bin: string | null })[]>(`/companies?${new URLSearchParams({ q, kind, city: city || '' })}`), [q, kind, city]);
   const logists = kind === 'logist';
   return (

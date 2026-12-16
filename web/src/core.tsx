@@ -464,6 +464,17 @@ export function fmtDate(iso: string) {
   if (lang === 'zh') return `${d.getMonth() + 1}月${d.getDate()}日`;
   return d.toLocaleDateString(lang === 'en' ? 'en-GB' : 'ru-RU', { day: 'numeric', month: 'short' });
 }
+const KZ_MONTHS_LONG = ['қаңтар', 'ақпан', 'наурыз', 'сәуір', 'мамыр', 'маусым', 'шілде', 'тамыз', 'қыркүйек', 'қазан', 'қараша', 'желтоқсан'];
+const KZ_DAYS = ['Жс', 'Дс', 'Сс', 'Ср', 'Бс', 'Жм', 'Сб'];
+// «16 декабря (Ср)»
+export function fmtDay(iso: string) {
+  const d = new Date(`${iso}T00:00:00`);
+  if (lang === 'kz') return `${d.getDate()} ${KZ_MONTHS_LONG[d.getMonth()]} (${KZ_DAYS[d.getDay()]})`;
+  if (lang === 'zh') return `${d.getMonth() + 1}月${d.getDate()}日 (${d.toLocaleDateString('zh-CN', { weekday: 'short' })})`;
+  const loc = lang === 'en' ? 'en-GB' : 'ru-RU';
+  const wd = d.toLocaleDateString(loc, { weekday: 'short' }).replace('.', '');
+  return `${d.toLocaleDateString(loc, { day: 'numeric', month: 'long' })} (${wd.charAt(0).toUpperCase()}${wd.slice(1)})`;
+}
 export const fmtDates = (a: string, b: string) => (a === b ? fmtDate(a) : `${fmtDate(a)} — ${fmtDate(b)}`);
 export const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 export function fmtWhen(iso: string) {

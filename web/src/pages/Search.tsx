@@ -3,11 +3,12 @@
 // а после возврата из объявления поиск остаётся тем же и на том же месте.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeftRight, Bell, BellOff, BellRing, Bookmark, Check, ChevronDown, ChevronRight, HelpCircle, History, List, Map as MapIcon, PanelLeftClose, Plus, Save, Search, Send, SlidersHorizontal, X } from 'lucide-react';
-import { api, BODY_L, CARGO_L, cargoGroups, COUNTRY_L, FLAG_L, fmtDates, Listing, LOADING_L, money, num, opts, PAY_L, t, useApp, useLoad } from '../core';
+import { ArrowLeftRight, ArrowUpDown, Bell, BellOff, BellRing, Bookmark, Check, ChevronDown, ChevronRight, HelpCircle, History, List, Map as MapIcon, PanelLeftClose, Plus, Save, Search, Send, SlidersHorizontal, X } from 'lucide-react';
+import { api, BODY_L, CARGO_L, cargoGroups, COUNTRY_L, FLAG_L, fmtDates, fmtDay, Listing, LOADING_L, money, num, opts, PAY_L, t, useApp, useLoad } from '../core';
 import { Chips, CitySelect, Empty, Field, Loading, LoadError, MapView, Modal, SearchSelect, Select, Tabs } from '../ui';
 import { ListingCard, ListingRow, RouteTitle } from '../listing';
 import { AiSearch, AiSearchBox } from '../ai';
+import { uiOf } from '../sidemenu';
 
 type Filter = Record<string, string>;
 type View = 'list' | 'map';
@@ -23,6 +24,13 @@ const SHARED = ['from', 'to', 'via', 'radius', 'rTo', 'actual', 'dateFrom', 'dat
 const RADII = [0, 25, 50, 100, 200, 300];
 const DAYS = [0, 1, 2, 3, 5, 7, 14, 30];
 const addDays = (d: string, k: number) => new Date(Date.parse(d) + k * 86400_000).toISOString().slice(0, 10);
+// классический вид: вес, объём и дата — выпадающими списками, как на fa-fa
+const W_LO = Array.from({ length: 21 }, (_, i) => i); // от 0 до 20 т
+const W_HI = Array.from({ length: 25 }, (_, i) => i + 1); // до 1 … до 25 т, дальше — «больше 25 т»
+const V_LO = [0, 1, 3, 5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 92, 100, 110, 120, 130];
+const V_HI = [1, 3, 5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 92, 100, 110, 120, 130];
+const RADII_FA = [0, 50, 100, 200, 300, 400, 500];
+const DAYS_FA = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 30, 40, 50, 60];
 const today = () => new Date().toISOString().slice(0, 10);
 const DECIMAL = ['wMin', 'wMax', 'vMin', 'vMax'];
 const INTEGER = ['rateMin', 'rateMax', 'radius', 'rTo'];
@@ -79,6 +87,7 @@ const sameQuery = (a: Filter, b: Filter) => new URLSearchParams(clean(a)).toStri
 export default function SearchPage() {
   const kind = useParams().kind === 'truck' ? 'truck' : 'cargo';
   const { meta, city, cityName, act, me } = useApp();
+  const classic = uiOf(me?.user.settings) === 'classic';
   const nav = useNavigate();
   const loc = useLocation();
   const navType = useNavigationType();
@@ -394,8 +403,8 @@ export default function SearchPage() {
     <label className="sfield-r">
       <span className="sr-only">{t('Радиус от города')}</span>
       <select value={off ? '' : value} disabled={off} onChange={(e) => set(k, k === 'radius' && e.target.value === '50' ? '' : e.target.value)} title={t('Радиус от города')}>
-        {off && <option value="">± {t('км')}</option>}
-        {RADII.map((r) => <option key={r} value={String(r)}>{`± ${r} ${t('км')}`}</option>)}
+        {off && <option value="">{classic ? `+0 ${t('км')}` : `± ${t('км')}`}</option>}
+        {[...new Set([...(classic ? RADII_FA : RADII), ...(value && !off ? [Number(value)] : [])])].sort((a, b) => a - b).map((r) => <option key={r} value={String(r)}>{classic ? `+${r} ${t('км')}` : `± ${r} ${t('км')}`}</option>)}
       </select>
     </label>
   );
@@ -489,6 +498,64 @@ export default function SearchPage() {
         <label className="switch small" title={t('Размещены за последние 3 дня или подняты в топ')}>
           <input type="checkbox" checked={f.actual === '1'} onChange={(e) => set('actual', e.target.checked ? '1' : '')} /><span>{t('Только актуальные заявки')}</span>
         </label>
+    </>
+  );
+
+  // классический вид на телефоне — форма fa-fa: без подписей над полями, всё выпадающими списками
+  const steps = (list: number[], cur?: string) => [...new Set([...list, ...(cur ? [Number(cur)] : [])])].filter((n) => Number.isFinite(n)).sort((a, b) => a - b);
+  // «от» без значения — 0, «до» без значения — без ограничения («больше 25 т»), как на fa-fa
+  const stepSelect = (k: string, list: number[], label: (n: string) => string, aria: string, none: string) => (
+    <Select value={f[k] || ''} onChange={(v) => set(k, v)} label={aria} placeholder={none}
+      options={steps(list, f[k]).filter((n) => n > 0).map((n) => ({ value: String(n), label: label(num(n)) }))} />
+  );
+  const dayOpts = (() => {
+    const out: string[] = [];
+    for (let i = 0; i <= 59; i++) out.push(addDays(today(), i));
+    if (f.dateFrom && !out.includes(f.dateFrom)) out.unshift(f.dateFrom);
+    return out;
+  })();
+  const faBasic = (
+    <>
+      <div className="sfield">
+        <CitySelect value={f.from || null} onChange={(v) => set('from', v)} placeholder={t('Пункт погрузки')} />
+        {radiusSelect('radius', f.radius || '50', !f.from && !f.via)}
+      </div>
+      {f.via || viaOpen ? (
+        <div className="sfield">
+          <CitySelect value={f.via || null} onChange={(v) => set('via', v)} placeholder={t('Промежуточный пункт')} />
+          <button className="icon-btn" onClick={() => { set('via', ''); setViaOpen(false); }} aria-label={t('Убрать')} title={t('Убрать')}><X size={17} /></button>
+        </div>
+      ) : (
+        <div className="fa-via">
+          <button className="fa-swap" onClick={() => setF(clean({ ...f, from: f.to || '', to: f.from || '' }))} aria-label={t('Поменять местами')} title={t('Поменять местами')}><ArrowUpDown size={20} /></button>
+          <button className="link" onClick={() => setViaOpen(true)}>{t('Добавить промежуточный пункт')}</button>
+        </div>
+      )}
+      <div className="sfield">
+        <CitySelect value={f.to || null} onChange={(v) => set('to', v)} placeholder={t('Пункт разгрузки')} />
+        {radiusSelect('rTo', f.rTo || f.radius || '50', !f.to && !f.via)}
+      </div>
+      <div className="fa-sel">
+        <Select value={f.body || ''} onChange={(v) => set('body', v)} placeholder={t('Любой кузов')} label={t('Тип кузова')} options={opts(meta.body, BODY_L)} />
+        <div className="grid2">
+          {stepSelect('wMin', W_LO, (n) => t('от {n} т', { n }), t('Вес, т'), t('от {n} т', { n: 0 }))}
+          {stepSelect('wMax', W_HI, (n) => t('до {n} т', { n }), t('Вес, т'), `> ${num(25)} ${t('т')}`)}
+        </div>
+        <div className="grid2">
+          {stepSelect('vMin', V_LO, (n) => t('от {n} м³', { n }), t('Объём, м³'), t('от {n} м³', { n: 0 }))}
+          {stepSelect('vMax', V_HI, (n) => t('до {n} м³', { n }), t('Объём, м³'), `> ${num(130)} ${t('м³')}`)}
+        </div>
+        <div className="fa-dates">
+          <Select value={f.dateFrom || ''} onChange={setDate} label={t('Дата погрузки')} placeholder={t('любая дата')}
+            options={dayOpts.map((d) => ({ value: d, label: t('с {d}', { d: fmtDay(d) }) }))} />
+          <span aria-hidden="true">+</span>
+          <Select value={days} onChange={setDays} label={t('Дней')}
+            options={[{ value: '', label: t('и позже') }, ...[...new Set([0, ...DAYS_FA, ...(days ? [Number(days)] : [])])].sort((a, b) => a - b)
+              .map((d) => ({ value: String(d), label: d ? t('{n} дн.', { n: d }) : t('Только этот день') }))]} />
+        </div>
+        <Select value={f.actual === '1' ? '1' : ''} onChange={(v) => set('actual', v)} label={t('Только актуальные заявки')}
+          options={[{ value: '', label: t('Все заявки') }, { value: '1', label: t('Только актуальные заявки') }]} />
+      </div>
     </>
   );
 
@@ -607,10 +674,10 @@ export default function SearchPage() {
           <span className="link small">{t('Изменить')}</span>
         </button>
       ) : (
-      <div className="card msearch filters only-s">
-        {basic}
+      <div className={`card msearch filters only-s ${classic ? 'fa-search' : ''}`}>
+        {classic ? faBasic : basic}
         {rangeErrors.length > 0 && <div className="form-error" role="alert">{rangeErrors.join('. ')}</div>}
-        <button className="btn primary block big" onClick={runSearch}><Search size={18} /> {kind === 'cargo' ? t('Найти груз') : t('Найти транспорт')}</button>
+        <button className="btn primary block big" onClick={runSearch}><Search size={18} /> {classic ? (kind === 'cargo' ? t('Искать груз') : t('Искать транспорт')) : kind === 'cargo' ? t('Найти груз') : t('Найти транспорт')}</button>
         <div className="row between msearch-foot">
           <button className="link" onClick={() => setPanel(true)}><SlidersHorizontal size={15} /> {t('Расширенный поиск')}{extraActive > 0 && <span className="badge inline">{extraActive}</span>}</button>
           {active > 0 && <button className="link" onClick={() => setF({})}><X size={15} /> {t('Сбросить')}</button>}

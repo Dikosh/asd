@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight, Ban, Bookmark, BookmarkCheck, Check, EyeOff, Eye, ExternalLink, FileCheck2, Flag, Globe2, Handshake, MessageCircle, MoreHorizontal, Phone, Share2, StickyNote,
   TriangleAlert, X, Zap,
+  ShieldCheck,
 } from 'lucide-react';
 import { api, BODY_L, CARGO_L, Company, FLAG_L, fmtDates, fmtWhen, KIND_L, licenseLabel, Listing, LOADING_L, money, num, PAY_L, RELOC_VEHICLE_L, ROLE_L, t, useApp, waLink } from './core';
 import { CompanyBadge, Field, Modal, Select } from './ui';
@@ -253,6 +254,8 @@ export function ContactButtons({ phone, text, full }: { phone: string; text?: st
       <a className="btn soft wa" href={waLink(phone, text)} target="_blank" rel="noreferrer" aria-label={t('Написать в WhatsApp')} title={t('Написать в WhatsApp')}>
         <MessageCircle size={16} /> <span className={hide}>WhatsApp</span>
       </a>
+      {/* проверка номера: рейтинг, отзывы и чёрный список того, кто размещает (как значок рядом с телефоном на fa-fa) */}
+      <Link className="btn soft" to={`/cabinet/catalog?q=${encodeURIComponent(phone)}`} aria-label={t('Проверить номер')} title={t('Проверить номер')}><ShieldCheck size={16} /> <span className="hide-s">{t('Проверить')}</span></Link>
     </>
   );
 }
@@ -360,6 +363,15 @@ const dm = (iso: string) => {
 export function ListingRow({ l, onChange }: { l: Listing; onChange: () => void }) {
   const { routeName, me } = useApp();
   const [open, setOpen] = useState(false);
+  // как на fa-fa: раскрыл строку — сразу телефон. Берётся из карточки объявления, в тот же суточный счёт контактов
+  const [card, setCard] = useState<Listing | null>(null);
+  useEffect(() => {
+    if (!open || card || l.mine || l.user.phone || l.company.sample) return;
+    let off = false;
+    api<Listing>(`/listings/${l.id}`).then((x) => !off && setCard(x)).catch(() => {});
+    return () => { off = true; };
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const who = card ? card.user : l.user;
   const broker = me?.company.kind === 'broker';
   const respond = canRespondTo(l, broker);
   const customs = !!l.flags?.includes('customs') && !!l.international;
@@ -416,8 +428,12 @@ export function ListingRow({ l, onChange }: { l: Listing; onChange: () => void }
           {l.mine
             ? <div className="lcard-who muted small"><Eye size={14} /> {t('просмотров: {n}', { n: l.views })}</div>
             : <div className="lcard-who"><CompanyBadge c={l.company} link={false} warn={false} />{ROLE_L[l.company.kind] && <span className="muted small">· {t(ROLE_L[l.company.kind])}</span>}</div>}
+          {!l.mine && who.phone && (
+            <p className="lrow-phone">{who.name && <span className="muted">{who.name}:</span>} <a href={`tel:${who.phone}`}>{who.phone}</a></p>
+          )}
+          {!l.mine && card?.contactLimit && <p className="form-error small">{t('Сегодня вы открыли слишком много контактов. Телефон появится завтра, а откликнуться и написать в чат можно уже сейчас.')}</p>}
           <div className="lrow-actions">
-            {!l.mine && l.user.phone && <ContactButtons phone={l.user.phone} text={`${t('Здравствуйте! Пишу по объявлению на Ovi')}: ${routeName(l.points)}`} full />}
+            {!l.mine && who.phone && <ContactButtons phone={who.phone} text={`${t('Здравствуйте! Пишу по объявлению на Ovi')}: ${routeName(l.points)}`} full />}
             <ActionsMenu l={l} onChange={onChange} />
             {respond
               ? <Link to={`/listing/${l.id}#respond`} className="btn primary grow">{broker ? t('Предложить услуги') : t('Откликнуться')}</Link>

@@ -1371,7 +1371,17 @@ html.side-open, html.side-open body { overflow: hidden; }
 /* ---------- классический вид (как fa-fa): синяя шапка, серый фон, плотные строгие блоки; только на телефоне ---------- */
 .view-switch { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 @media (max-width: 900px) {
-  html.classic { --r: 6px; --bg: #e8ecf2; --shadow: none; }
+  /* цвета fa-fa: шапка #476187, серый фон #ebecf0, кнопки с переходом от светло- к тёмно-синему */
+  html.classic { --r: 6px; --bg: #ebecf0; --shadow: none; --blue: #476187; --blue-d: #3a5070; --blue-l: #e3e8f1; }
+  html.classic .btn.primary { background: linear-gradient(#6b8ac2, #3e5e9c); border-color: #3e5e9c; color: #fff; }
+  html.classic .btn.primary:hover { background: linear-gradient(#5f7fb8, #34538f); }
+  html.classic input::placeholder, html.classic textarea::placeholder { font-style: italic; color: #888; }
+  html.classic .city-select input::placeholder { font-style: italic; }
+  html.classic .fa-search, html.classic .fa-form { background: var(--bg); border: 0; box-shadow: none; padding-left: 0; padding-right: 0; }
+  html.classic .fa-search input, html.classic .fa-form input, html.classic .fa-form textarea { border-radius: 0; border-color: #ccc; background: #fff; }
+  html.classic .fa-via .link, html.classic .fa-addpt { color: #000; }
+  html.classic .fa-swap { color: #3d9be9; }
+  html.classic .fa-done { background: #5f7fb8; border-radius: 0; }
   html.classic .topbar { background: var(--blue); border-bottom: 0; }
   html.classic .topbar .logo { color: #fff; }
   html.classic .topbar .logo rect { fill: #fff; }
@@ -1391,3 +1401,41 @@ html.side-open, html.side-open body { overflow: hidden; }
   html.classic .one-page { gap: 10px; }
   html.classic .one-page .form-actions { position: sticky; bottom: 0; background: var(--card); padding: 10px 0 calc(10px + env(safe-area-inset-bottom)); margin-bottom: -12px; border-top: 1px solid var(--line); }
 }
+
+/* классический вид: форма поиска как на fa-fa — поля без подписей, всё выпадающими списками */
+.fa-search { gap: 12px; }
+.fa-via { display: flex; align-items: center; justify-content: center; gap: 14px; margin: -2px 0; }
+.fa-via .link { text-decoration: underline; font-size: var(--fs-15); }
+.fa-swap { display: inline-grid; place-items: center; width: 36px; height: 36px; border: 0; background: none; color: var(--blue); cursor: pointer; border-radius: 50%; }
+.fa-swap:hover { background: var(--soft, #eef2fb); }
+.fa-sel { display: flex; flex-direction: column; gap: 12px; padding: 6px 2% 0; }
+.fa-sel .grid2 { gap: 12px; }
+.fa-sel .select select { border-radius: 999px; background: #f1f3f6; padding-left: 14px; padding-right: 30px; }
+.fa-sel .select svg { right: 10px; }
+.fa-dates { display: grid; grid-template-columns: minmax(0, 1.7fr) auto minmax(0, 1fr); align-items: center; gap: 4px; }
+.fa-dates > span { font-weight: 700; }
+.fa-search .sfield-r select { border-radius: 999px; background: #f1f3f6; }
+
+/* классический вид: форма объявления как на fa-fa */
+.fa-head { position: sticky; top: calc(56px + env(safe-area-inset-top)); z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--bg); margin: -10px -8px 0; padding: 6px 0 6px 8px; }
+.fa-head .page-title { margin: 0; }
+.fa-done { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 4px; background: var(--blue); color: #fff; font: inherit; font-weight: 700; font-size: var(--fs-17); padding: 10px 16px; cursor: pointer; }
+.fa-done:disabled { opacity: 0.6; }
+.fa-form { gap: 12px; }
+.fa-f { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.fa-addpt { align-self: center; text-decoration: underline; }
+.fa-inner { display: flex; flex-direction: column; gap: 12px; padding: 4px 2%; }
+.fa-inner .select select { border-radius: 999px; background: #f1f3f6; padding-left: 14px; padding-right: 30px; }
+.fa-inner .select svg { right: 10px; }
+.fa-pair { gap: 12px; }
+.fa-price { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.7fr) minmax(0, 1fr); gap: 8px; align-items: center; }
+.fa-form textarea { min-height: 0; }
+.fa-more { margin-top: 2px; }
+.fa-actions { display: none; }
+/* классический вид: заголовок формы — продолжением синей шапки, «Готово» справа, как на fa-fa */
+html.classic .fa-head { background: var(--blue); padding: 0 0 0 12px; min-height: 52px; }
+html.classic .fa-head .page-title { color: #fff; font-weight: 400; font-size: var(--fs-17); }
+html.classic .fa-done { align-self: stretch; padding: 0 16px; }
+/* телефон в раскрытой строке — крупно, как на fa-fa */
+.lrow-phone { margin: 2px 0; font-size: var(--fs-17); }
+.lrow-phone a { font-size: 22px; font-weight: 700; color: var(--ink); text-decoration: none; }

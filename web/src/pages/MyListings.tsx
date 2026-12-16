@@ -2,7 +2,7 @@
 import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Archive, ArrowLeft, ArrowRight, Check, Copy, History, Package, Pencil, Plus, Route as RouteIcon, RotateCcw, Trash2, Truck, Undo2, Users, Zap } from 'lucide-react';
-import { api, BODY_L, bodyGroups, CARGO_L, cargoGroups, CUR, FLAG_L, fmtDates, fmtWhen, Listing, LOADING_L, money, num, opts, PAY_L, t, todayStr, Trip, useApp, useLoad } from '../core';
+import { api, BODY_L, bodyGroups, CARGO_L, cargoGroups, CUR, FLAG_L, fmtDates, fmtDay, fmtWhen, Listing, LOADING_L, money, num, opts, PAY_L, t, todayStr, Trip, useApp, useLoad } from '../core';
 import { Chips, CitySelect, Empty, Field, Loading, LoadError, SearchSelect, Select, Tabs } from '../ui';
 import { ListingCard, MenuButton, MenuItem, RouteTitle } from '../listing';
 import { AiFill, AiListing, AiNote } from '../ai';
@@ -172,6 +172,9 @@ const MAX_WEIGHT = 500;
 const MAX_VOLUME = 1000;
 const MAX_RATE = 1e9;
 const MAX_DAYS = 180;
+// классический вид: вес и объём — выбором из списка, как на fa-fa
+const FA_W = [0.1, 0.5, ...Array.from({ length: 25 }, (_, i) => i + 1)];
+const FA_V = [1, 3, 5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 82, 86, 90, 92, 100, 110, 120, 130, 140];
 /** Число из поля ввода: пусто — null, «1,5» — 1.5, не число — NaN. */
 const toNum = (s: string) => {
   const x = s.replace(/\s+/g, '').replace(',', '.');
@@ -419,9 +422,9 @@ export function ListingForm() {
   }, [f, base]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pts = f.points.filter(Boolean) as string[];
-  const errs = validate(f, kind, !editId);
-  // классический вид (как fa-fa): все поля на одной странице, без шагов
+  // классический вид (как fa-fa): все поля на одной странице, без шагов; пустая ставка — «Договорная»
   const one = uiOf(me?.user.settings) === 'classic';
+  const errs = validate(one && !f.rate.trim() ? { ...f, withRate: false } : f, kind, !editId);
   const stepBad = [
     errs.points.some(Boolean),
     !!(errs.brand || errs.bodyType || errs.weight || errs.volume || errs.trucks || errs.adrClass),
@@ -525,7 +528,7 @@ export function ListingForm() {
     const body = {
       kind, points: pts, brand: f.brand, bodyType: f.bodyType, cargoType: kind === 'cargo' ? f.cargoType : null, weight: toNum(f.weight), volume: toNum(f.volume),
       loading: f.loading, adrClass: f.adrClass ? Number(f.adrClass) : null, flags: f.flags, dateFrom: f.dateFrom, dateTo: f.dateTo, payTerms: f.payTerms,
-      rate: f.withRate ? Number(f.rate.replace(/\s+/g, '')) : null, currency: f.currency, description: f.description,
+      rate: f.withRate && f.rate.trim() ? Number(f.rate.replace(/\s+/g, '')) : null, currency: f.currency, description: f.description,
       trucks: kind === 'cargo' ? Number(toNum(f.trucks)) || 1 : 1,
       loadAddress: kind === 'cargo' ? f.loadAddress.trim() : '', unloadAddress: kind === 'cargo' ? f.unloadAddress.trim() : '', loadTime: kind === 'cargo' ? f.loadTime.trim() : '',
       ...(kind === 'cargo' ? { loadContact: f.loadContact.trim(), loadPhone: f.loadPhone.trim(), unloadContact: f.unloadContact.trim(), unloadPhone: f.unloadPhone.trim() } : {}),
@@ -590,69 +593,11 @@ export function ListingForm() {
   const extraCount = (f.adrClass ? 1 : 0) + f.flags.filter((x) => x !== 'customs').length;
   const extraIsOpen = extraOpen ?? (extraCount > 0 || intl || f.cargoType === 'adr');
   const hasAddr = !!(f.loadAddress || f.unloadAddress || f.loadTime || f.loadContact || f.loadPhone || f.unloadContact || f.unloadPhone);
-  // скрытый блок, раз показавшись, остаётся до закрытия формы (shownBlocks — выше, до раннего return)
-  if (SHOW_ADDRESSES || hasAddr) shownBlocks.current.addr = true;
-  if (SHOW_EXTRA_DOCS || extraCount > 0 || (kind === 'cargo' && f.cargoType === 'adr')) shownBlocks.current.extra = true;
 
-  return (
-    <div className="narrow stack">
-      <h1 className="page-title">{editId ? t('Изменить объявление') : tripId ? t('Найти машину на рейс №{n}', { n: tripId }) : parcel ? t('Отправить посылку') : kind === 'cargo' ? t('Разместить груз') : t('Разместить транспорт')}</h1>
-      {tripId && <div className="info-line">{t('Груз, маршрут и адреса взяты из рейса. Укажите свою ставку для водителя: цену заказчика он не видит. Когда примете отклик, машина и водитель сами попадут в рейс заказчика.')}</div>}
-      {!one && <ol className="stepper">
-        {steps.map((s, i) => (
-          <li key={s} className={i === step ? 'on' : i < step ? 'done' : ''}>
-            <button type="button" disabled={i > step && !(editId && !stepBad.slice(0, i).some(Boolean))} aria-current={i === step ? 'step' : undefined} aria-label={t('Шаг {n} из 4: {s}', { n: i + 1, s })} onClick={() => go(i)}>
-              <span className="step-n">{i < step ? <Check size={14} /> : i + 1}</span>
-              <span className="step-l">{s}</span>
-            </button>
-          </li>
-        ))}
-      </ol>}
-      {/* на телефоне под полосками — одна строка, как в приложении */}
-      {!one && <p className="step-cap only-s" aria-hidden="true">{t('Шаг {n} из 4: {s}', { n: step + 1, s: steps[step] })}</p>}
-
-      {restored && (
-        <div className="info-line draft-note">
-          <span>{t('Мы восстановили несохранённый черновик.')}</span>
-          <button type="button" className="link" onClick={startOver}>{t('Очистить форму')}</button>
-        </div>
-      )}
-
-      {aiRes && <AiNote r={aiRes} onClose={() => setAiRes(null)} />}
-
-      <form className={`card form ${one ? 'one-page' : ''}`} ref={formRef} onSubmit={submit} noValidate>
-        {vis(0) && (
-          <>
-            {meta.ai && fresh && <AiFill kind={kind} onFill={applyAi} />}
-            {lastRoutes.length > 0 && (
-              <div className="field">
-                <span className="field-label">{t('Последние маршруты')}</span>
-                <div className="chips-select">
-                  {lastRoutes.map((pts) => (
-                    <button type="button" key={pts.join('>')} className={`chip-btn ${f.points.join('>') === pts.join('>') ? 'on' : ''}`} onClick={() => set({ points: [...pts] })}>
-                      <History size={14} /> <RouteTitle points={pts} />
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-            {f.points.map((p, i) => (
-              <Field key={i} label={i === 0 ? t('Откуда') : i === f.points.length - 1 ? t('Куда') : t('Промежуточный пункт')}>
-                <div className="row">
-                  <CitySelect value={p} error={tried[0] ? errs.points[i] : undefined} onChange={(id) => set({ points: f.points.map((x, k) => (k === i ? id : x)) })} />
-                  {i > 0 && i < f.points.length - 1 && (
-                    <button type="button" className="icon-btn" aria-label={t('Удалить пункт')} onClick={() => set({ points: f.points.filter((_, k) => k !== i) })}><Trash2 size={18} /></button>
-                  )}
-                </div>
-              </Field>
-            ))}
-            {f.points.length < 8 && (
-              <button type="button" className="btn soft" onClick={() => set({ points: [...f.points.slice(0, -1), null, f.points[f.points.length - 1]] })}>
-                <Plus size={16} /> {t('Добавить пункт')}
-              </button>
-            )}
-            {km > 0 && <div className="info-line">{t('Расстояние по маршруту: ~{n} км', { n: num(km) })}</div>}
-            {kind === 'cargo' && shownBlocks.current.addr && (
+  // части формы, общие для обоих видов
+  const addrBlock = (
+    <>
+      {kind === 'cargo' && shownBlocks.current.addr && (
               <details className="opt-block" open={hasAddr}>
                 <summary>
                   <span className="opt-title">{t('Адреса, время и контакты')}</span>
@@ -687,6 +632,224 @@ export function ListingForm() {
                 </div>
               </details>
             )}
+    </>
+  );
+  const trucksField = (
+    <>
+      {kind === 'cargo' && !tripId && (
+              <F label={t('Сколько машин нужно')} req error={shown('trucks')} errId="lf-trucks-err">
+                <input inputMode="numeric" value={f.trucks} onChange={(e) => set({ trucks: e.target.value.replace(/\D/g, '') })} maxLength={2} aria-required="true" {...inv('trucks')} />
+              </F>
+            )}
+    </>
+  );
+  const loadingField = (
+    <div className="field">
+              <span className="field-label">{kind === 'cargo' ? t('Тип загрузки — какая нужна') : t('Тип загрузки — по устройству машины')}<span className="opt"> · {t('необязательно')}</span></span>
+              <Chips options={opts(meta.loading, LOADING_L)} value={f.loading} onChange={(v) => set({ loading: v })} />
+            </div>
+  );
+  const extraBlock = (
+    <>
+      {shownBlocks.current.extra && <details className="opt-block" open={extraIsOpen} onToggle={(e) => setExtraOpen(e.currentTarget.open)}>
+              <summary>
+                <span className="opt-title">{t('Опасный груз и международные документы')}{extraCount > 0 && <span className="badge inline">{extraCount}</span>}</span>
+                <span className="opt-note">{t('необязательно — для опасных грузов и международных рейсов')}</span>
+              </summary>
+              <div className="opt-body">
+                <Field label={kind === 'cargo' ? t('Опасный груз (ADR)') : t('Допуск к опасным грузам (ADR)')}>
+                  <Select value={f.adrClass} onChange={(v) => set({ adrClass: v })} placeholder={kind === 'cargo' ? t('Груз не опасный') : t('Нет допуска')}
+                    options={[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({ value: String(n), label: t('Класс {n}', { n }) }))} />
+                  {errs.adrClass && (tried[1] || f.cargoType === 'adr') && <span className="field-error">{errs.adrClass}</span>}
+                </Field>
+                <div className="field">
+                  <span className="field-label">{kind === 'cargo' ? t('Документы, которые нужны для рейса') : t('Документы, которые есть у перевозчика')}</span>
+                  <Chips options={opts(docFlags, FLAG_L)} value={f.flags.filter((x) => x !== 'customs')} onChange={(v: string[]) => set({ flags: [...v, ...f.flags.filter((x) => x === 'customs')] })} />
+                  <span className="field-hint">{t('Для международных рейсов: CMR — накладная, TIR — книжка МДП, ЕКМТ — разрешение, T1 — транзитная декларация.')}</span>
+                </div>
+              </div>
+            </details>}
+    </>
+  );
+  const customsField = (
+    <>
+      {kind === 'cargo' && meta.flags.includes('customs') && intlRoute && (
+              <label className="switch customs-switch">
+                <input type="checkbox" checked={f.flags.includes('customs')} onChange={(e) => set({ flags: e.target.checked ? [...f.flags, 'customs'] : f.flags.filter((x) => x !== 'customs') })} />
+                <span>
+                  <b>{t(FLAG_L.customs)}</b>
+                  <span className="field-hint">{t('Таможенные брокеры получат уведомление и смогут откликнуться. Перевозчик тоже может взять растаможку вместе с перевозкой.')}</span>
+                </span>
+              </label>
+            )}
+    </>
+  );
+  // скрытый блок, раз показавшись, остаётся до закрытия формы (shownBlocks — выше, до раннего return)
+  if (SHOW_ADDRESSES || hasAddr) shownBlocks.current.addr = true;
+  if (SHOW_EXTRA_DOCS || extraCount > 0 || (kind === 'cargo' && f.cargoType === 'adr')) shownBlocks.current.extra = true;
+
+  // классический вид — форма как на fa-fa: короткая, поля без подписей, «Готово» в шапке; редкое — под «Ещё условия»
+  const spanDays = Math.max(0, Math.round((Date.parse(f.dateTo) - Date.parse(f.dateFrom)) / 86400_000)) || 0;
+  const faDays = [...new Set([0, 1, 2, 3, 5, 7, 10, 14, 21, 30, spanDays])].sort((a, b) => a - b);
+  const faStart = (() => {
+    const out: string[] = [];
+    for (let i = 0; i <= 30; i++) out.push(todayStr(i));
+    if (f.dateFrom && !out.includes(f.dateFrom)) out.unshift(f.dateFrom);
+    return out;
+  })();
+  const plusDays = (d: string, n: number) => new Date(Date.parse(d) + n * 86400_000).toISOString().slice(0, 10);
+  const faList = (list: number[], cur: string) => {
+    const c = Number(cur.replace(',', '.'));
+    return [...new Set([...list, ...(cur && Number.isFinite(c) && c > 0 ? [c] : [])])].sort((a, b) => a - b);
+  };
+  const err = (k: FieldKey) => shown(k) ? <span className="field-error" id={`lf-${k}-err`}>{shown(k)}</span> : null;
+  const faBody = (
+    <>
+      {meta.ai && fresh && <AiFill kind={kind} onFill={applyAi} />}
+      {f.points.map((p, i) => {
+        const last = i === f.points.length - 1;
+        return (
+          <div className="fa-f" key={i}>
+            <div className="row">
+              <CitySelect value={p} error={tried[0] ? errs.points[i] : undefined} onChange={(id) => set({ points: f.points.map((x, k) => (k === i ? id : x)) })}
+                placeholder={i === 0 ? t('Пункт отправки') : last ? t('Пункт доставки') : t('Промежуточный пункт')} />
+              {i > 0 && !last && <button type="button" className="icon-btn" aria-label={t('Удалить пункт')} onClick={() => set({ points: f.points.filter((_, k) => k !== i) })}><Trash2 size={18} /></button>}
+            </div>
+          </div>
+        );
+      })}
+      {f.points.length < 8 && (
+        <button type="button" className="link fa-addpt" onClick={() => set({ points: [...f.points.slice(0, -1), null, f.points[f.points.length - 1]] })}>{t('Добавить промежуточный пункт')}</button>
+      )}
+      {km > 0 && <div className="muted small">{t('Расстояние по маршруту: ~{n} км', { n: num(km) })}</div>}
+      <div className="fa-inner">
+        <div className="fa-f">
+          <div className="fa-dates">
+            <Select value={f.dateFrom} label={t('Дата с')} onChange={(v) => set({ dateFrom: v, dateTo: plusDays(v, spanDays) })}
+              options={faStart.map((d) => ({ value: d, label: t('с {d}', { d: fmtDay(d) }) }))} />
+            <span aria-hidden="true">+</span>
+            <Select value={String(spanDays)} label={t('Дата по')} onChange={(v) => set({ dateTo: plusDays(f.dateFrom, Number(v)) })}
+              options={faDays.map((n) => ({ value: String(n), label: n ? t('{n} дн.', { n }) : t('только этот день') }))} />
+          </div>
+          {err('dateFrom') || err('dateTo')}
+        </div>
+        {kind === 'truck' && (
+          <div className="fa-f">
+            <input value={f.brand} onChange={(e) => set({ brand: e.target.value })} placeholder={t('Марка транспорта')} aria-label={t('Марка транспорта')} maxLength={60} {...inv('brand')} />
+            {err('brand')}
+          </div>
+        )}
+        {kind === 'cargo' && (
+          <SearchSelect value={f.cargoType || ''} onChange={(v) => set({ cargoType: v || null })} placeholder={t('Тип груза')} groups={cargoGroups(meta.cargo)} />
+        )}
+        <div className="fa-f">
+          <SearchSelect value={f.bodyType || ''} onChange={(v) => set({ bodyType: v || null })} placeholder={kind === 'cargo' ? t('Любой кузов') : t('Тип кузова')} groups={bodyGroups(meta.body, kind === 'cargo' ? f.cargoType : null)} />
+          {err('bodyType')}
+        </div>
+        <div className="grid2 fa-pair">
+          <div className="fa-f">
+            <Select value={f.weight} label={kind === 'cargo' ? t('Вес, т') : t('Грузоподъёмность, т')} placeholder={kind === 'cargo' ? t('Вес, т') : t('Грузоподъёмность, т')} onChange={(v) => { set({ weight: v }); touch('weight')(); }}
+              options={faList(FA_W, f.weight).map((n) => ({ value: String(n), label: n === 0.1 ? t('до 100 кг') : n === 0.5 ? t('до 500 кг') : t('{n} т', { n: num(n) }) }))} />
+            {err('weight')}
+          </div>
+          <div className="fa-f">
+            <Select value={f.volume} label={t('Объём, м³')} placeholder={t('Объём, м³')} onChange={(v) => set({ volume: v })}
+              options={faList(FA_V, f.volume).map((n) => ({ value: String(n), label: t('{n} м³', { n: num(n) }) }))} />
+            {err('volume')}
+          </div>
+        </div>
+        <Select value={f.loading[0] || ''} label={t('Тип загрузки')} placeholder={t('Загрузка — любая')} onChange={(v) => set({ loading: v ? [v] : [] })} options={opts(meta.loading, LOADING_L)} />
+        <div className="fa-f">
+          <div className="fa-price">
+            <input inputMode="numeric" value={f.withRate ? f.rate : ''} onChange={(e) => { const v = e.target.value.replace(/[^\d\s.,-]/g, ''); set({ rate: v, withRate: !!v.trim() }); }}
+              placeholder={t('Договорная')} aria-label={t('Ставка')} maxLength={14} {...inv('rate')} />
+            <Select value={f.currency} label={t('Валюта')} onChange={(v) => set({ currency: v })} options={meta.currencies.map((c) => ({ value: c, label: CUR[c] || c }))} />
+            <Select value={f.payTerms[0] || ''} label={t('Условия оплаты')} placeholder={t('оплата')} onChange={(v) => set({ payTerms: v ? [v] : [] })} options={opts(meta.pay, PAY_L)} />
+          </div>
+          {err('rate')}
+        </div>
+      </div>
+      <textarea rows={2} value={f.description} onChange={(e) => set({ description: e.target.value })} maxLength={2000} aria-label={t('Примечание')}
+        placeholder={kind === 'cargo' ? t('Примечание: подвезут/заберут, упаковка, особые условия') : t('Примечание: готов взять догруз, документы')} />
+      {customsField}
+      <details className="opt-block fa-more" open={!!(errs.trucks && tried[0]) || undefined}>
+        <summary><span className="opt-title">{t('Ещё условия')}</span><span className="opt-note">{kind === 'cargo' ? t('сколько машин, адреса, документы') : t('тип загрузки, документы')}</span></summary>
+        <div className="opt-body">
+          {trucksField}
+          {addrBlock}
+          {extraBlock}
+        </div>
+      </details>
+    </>
+  );
+
+  return (
+    <div className="narrow stack">
+      {one ? (
+        <div className="fa-head">
+          <h1 className="page-title">{editId ? t('Изменить объявление') : kind === 'cargo' ? t('Добавление груза') : t('Добавление транспорта')}</h1>
+          <button type="submit" form="lf-form" className="fa-done" disabled={busy}><Check size={20} /> {t('Готово')}</button>
+        </div>
+      ) : (
+        <h1 className="page-title">{editId ? t('Изменить объявление') : tripId ? t('Найти машину на рейс №{n}', { n: tripId }) : parcel ? t('Отправить посылку') : kind === 'cargo' ? t('Разместить груз') : t('Разместить транспорт')}</h1>
+      )}
+      {tripId && <div className="info-line">{t('Груз, маршрут и адреса взяты из рейса. Укажите свою ставку для водителя: цену заказчика он не видит. Когда примете отклик, машина и водитель сами попадут в рейс заказчика.')}</div>}
+      {!one && <ol className="stepper">
+        {steps.map((s, i) => (
+          <li key={s} className={i === step ? 'on' : i < step ? 'done' : ''}>
+            <button type="button" disabled={i > step && !(editId && !stepBad.slice(0, i).some(Boolean))} aria-current={i === step ? 'step' : undefined} aria-label={t('Шаг {n} из 4: {s}', { n: i + 1, s })} onClick={() => go(i)}>
+              <span className="step-n">{i < step ? <Check size={14} /> : i + 1}</span>
+              <span className="step-l">{s}</span>
+            </button>
+          </li>
+        ))}
+      </ol>}
+      {/* на телефоне под полосками — одна строка, как в приложении */}
+      {!one && <p className="step-cap only-s" aria-hidden="true">{t('Шаг {n} из 4: {s}', { n: step + 1, s: steps[step] })}</p>}
+
+      {restored && (
+        <div className="info-line draft-note">
+          <span>{t('Мы восстановили несохранённый черновик.')}</span>
+          <button type="button" className="link" onClick={startOver}>{t('Очистить форму')}</button>
+        </div>
+      )}
+
+      {aiRes && <AiNote r={aiRes} onClose={() => setAiRes(null)} />}
+
+      <form id="lf-form" className={`card form ${one ? 'one-page fa-form' : ''}`} ref={formRef} onSubmit={submit} noValidate>
+        {one ? faBody : <>
+        {vis(0) && (
+          <>
+            {meta.ai && fresh && <AiFill kind={kind} onFill={applyAi} />}
+            {lastRoutes.length > 0 && (
+              <div className="field">
+                <span className="field-label">{t('Последние маршруты')}</span>
+                <div className="chips-select">
+                  {lastRoutes.map((pts) => (
+                    <button type="button" key={pts.join('>')} className={`chip-btn ${f.points.join('>') === pts.join('>') ? 'on' : ''}`} onClick={() => set({ points: [...pts] })}>
+                      <History size={14} /> <RouteTitle points={pts} />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {f.points.map((p, i) => (
+              <Field key={i} label={i === 0 ? t('Откуда') : i === f.points.length - 1 ? t('Куда') : t('Промежуточный пункт')}>
+                <div className="row">
+                  <CitySelect value={p} error={tried[0] ? errs.points[i] : undefined} onChange={(id) => set({ points: f.points.map((x, k) => (k === i ? id : x)) })} />
+                  {i > 0 && i < f.points.length - 1 && (
+                    <button type="button" className="icon-btn" aria-label={t('Удалить пункт')} onClick={() => set({ points: f.points.filter((_, k) => k !== i) })}><Trash2 size={18} /></button>
+                  )}
+                </div>
+              </Field>
+            ))}
+            {f.points.length < 8 && (
+              <button type="button" className="btn soft" onClick={() => set({ points: [...f.points.slice(0, -1), null, f.points[f.points.length - 1]] })}>
+                <Plus size={16} /> {t('Добавить пункт')}
+              </button>
+            )}
+            {km > 0 && <div className="info-line">{t('Расстояние по маршруту: ~{n} км', { n: num(km) })}</div>}
+            {addrBlock}
           </>
         )}
 
@@ -712,11 +875,7 @@ export function ListingForm() {
                 </F>
               </>
             )}
-            {kind === 'cargo' && !tripId && (
-              <F label={t('Сколько машин нужно')} req error={shown('trucks')} errId="lf-trucks-err">
-                <input inputMode="numeric" value={f.trucks} onChange={(e) => set({ trucks: e.target.value.replace(/\D/g, '') })} maxLength={2} aria-required="true" {...inv('trucks')} />
-              </F>
-            )}
+            {trucksField}
             {kind === 'cargo' && (
               <F label={t('Тип груза')} opt>
                 <SearchSelect value={f.cargoType || ''} onChange={(v) => set({ cargoType: v || null })} placeholder={t('Не выбран')} groups={cargoGroups(meta.cargo)} />
@@ -734,38 +893,10 @@ export function ListingForm() {
                 <input inputMode="decimal" value={f.volume} onChange={(e) => set({ volume: e.target.value })} placeholder="82" maxLength={12} {...inv('volume')} />
               </F>
             </div>
-            <div className="field">
-              <span className="field-label">{kind === 'cargo' ? t('Тип загрузки — какая нужна') : t('Тип загрузки — по устройству машины')}<span className="opt"> · {t('необязательно')}</span></span>
-              <Chips options={opts(meta.loading, LOADING_L)} value={f.loading} onChange={(v) => set({ loading: v })} />
-            </div>
-            {shownBlocks.current.extra && <details className="opt-block" open={extraIsOpen} onToggle={(e) => setExtraOpen(e.currentTarget.open)}>
-              <summary>
-                <span className="opt-title">{t('Опасный груз и международные документы')}{extraCount > 0 && <span className="badge inline">{extraCount}</span>}</span>
-                <span className="opt-note">{t('необязательно — для опасных грузов и международных рейсов')}</span>
-              </summary>
-              <div className="opt-body">
-                <Field label={kind === 'cargo' ? t('Опасный груз (ADR)') : t('Допуск к опасным грузам (ADR)')}>
-                  <Select value={f.adrClass} onChange={(v) => set({ adrClass: v })} placeholder={kind === 'cargo' ? t('Груз не опасный') : t('Нет допуска')}
-                    options={[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({ value: String(n), label: t('Класс {n}', { n }) }))} />
-                  {errs.adrClass && (tried[1] || f.cargoType === 'adr') && <span className="field-error">{errs.adrClass}</span>}
-                </Field>
-                <div className="field">
-                  <span className="field-label">{kind === 'cargo' ? t('Документы, которые нужны для рейса') : t('Документы, которые есть у перевозчика')}</span>
-                  <Chips options={opts(docFlags, FLAG_L)} value={f.flags.filter((x) => x !== 'customs')} onChange={(v: string[]) => set({ flags: [...v, ...f.flags.filter((x) => x === 'customs')] })} />
-                  <span className="field-hint">{t('Для международных рейсов: CMR — накладная, TIR — книжка МДП, ЕКМТ — разрешение, T1 — транзитная декларация.')}</span>
-                </div>
-              </div>
-            </details>}
+            {loadingField}
+            {extraBlock}
             {/* брокер — отдельная услуга, а не про опасный груз: отметка всегда на виду, по ней брокерам приходит уведомление */}
-            {kind === 'cargo' && meta.flags.includes('customs') && intlRoute && (
-              <label className="switch customs-switch">
-                <input type="checkbox" checked={f.flags.includes('customs')} onChange={(e) => set({ flags: e.target.checked ? [...f.flags, 'customs'] : f.flags.filter((x) => x !== 'customs') })} />
-                <span>
-                  <b>{t(FLAG_L.customs)}</b>
-                  <span className="field-hint">{t('Таможенные брокеры получат уведомление и смогут откликнуться. Перевозчик тоже может взять растаможку вместе с перевозкой.')}</span>
-                </span>
-              </label>
-            )}
+            {customsField}
           </>
         )}
 
@@ -829,6 +960,7 @@ export function ListingForm() {
           </>
         )}
 
+        </>}
         {serverErr && (one || serverErr.step === step) && (
           serverErr.duplicate ? (
             <div className="form-error form-error-rich" role="alert">
@@ -843,7 +975,7 @@ export function ListingForm() {
             <div className="form-error" role="alert">{serverErr.text}</div>
           )
         )}
-        <div className="form-actions">
+        <div className={`form-actions ${one ? 'fa-actions' : ''}`}>
           <button type="button" className="btn ghost fa-cancel" onClick={cancel}>{t('Отмена')}</button>
           {!one && step > 0 && <button type="button" className="btn soft fa-back" onClick={() => go(step - 1)}><ArrowLeft size={16} /> {t('Назад')}</button>}
           {!one && step < 3 ? (
