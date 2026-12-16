@@ -5,7 +5,7 @@ import { Bell, Bookmark, Briefcase, Building, Building2, Calculator, CarFront, M
 import './styles.css';
 import { api, AppCtx, City, claimDrafts, clearDrafts, connectEvents, Ctx, getLang, Lang, loadLang, Me, Meta, placeName, storeLang, t, Trip, useApp, useEvent } from './core';
 import { registerWorker } from './push';
-import { SideMenu, uiOf } from './sidemenu';
+import { SideMenu, uiOf, ViewSwitch } from './sidemenu';
 import { Empty, Loading, Logo, LangSwitch, Modal, StarPick } from './ui';
 import AuthPage from './pages/Auth';
 import HomePage from './pages/Home';
@@ -228,6 +228,7 @@ function Layout() {
           </nav>}
           <div className="topbar-right">
             <span className="hide-s lang-top"><LangSwitch /></span>
+            {!teamDriver && <span className="hide-s view-top"><ViewSwitch compact /></span>}
             {meta.chat && !teamDriver && (
               <button type="button" className={`ast-btn ${chat ? 'on' : ''}`} onClick={() => setChat(!chat)} aria-expanded={chat} aria-label={t('Помощник')} title={t('Помощник')}>
                 <Sparkles size={18} />

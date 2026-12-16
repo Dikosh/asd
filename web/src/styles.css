@@ -606,7 +606,11 @@ div.line:not(.card) { padding: 10px 0; border-top: 1px solid var(--line); }
 /* шапка на компьютере: длинное имя обрезается; на узком экране переключатель языка остаётся только в кабинете */
 .user-chip > .hide-s { max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (min-width: 901px) and (max-width: 1320px) {
-  .topbar-right > .lang-top { display: none; }
+  .topbar-right > .lang-top, .topbar-right > .view-top { display: none; }
+}
+/* в классическом виде на компьютере верхнего меню разделов нет — языки и вид помещаются всегда */
+@media (min-width: 901px) {
+  html.classic .fa-desk .topbar-right > .lang-top, html.classic .fa-desk .topbar-right > .view-top { display: inline-flex; }
 }
 @media (min-width: 901px) and (max-width: 1080px) {
   .topbar-in { padding: 0 14px; gap: 12px; }

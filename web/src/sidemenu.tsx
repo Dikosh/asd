@@ -150,14 +150,15 @@ export function SideMenu({ open, onClose }: { open: boolean; onClose: () => void
   );
 }
 
-/** Вид сайта на телефоне: «Классический» — как на fa-fa (сразу поиск, всё через «≡», формы одной страницей), «Современный» — с главной и нижним меню. */
-export function ViewSwitch() {
+/** Вид сайта: «Классический» — как на fa-fa (на телефоне сразу поиск и «≡», на компьютере синее меню и выдача строками), «Современный» — с главной и нижним меню.
+ *  compact — без подписи, для шапки на компьютере. */
+export function ViewSwitch({ compact }: { compact?: boolean }) {
   const { me, setMe, act } = useApp();
   const cur = uiOf(me?.user.settings);
   const pick = (ui: 'classic' | 'modern') => ui !== cur && act(async () => setMe(await api('/me', 'PATCH', { settings: { ui } })));
   return (
-    <div className="view-switch" role="group" aria-label={t('Вид')}>
-      <span className="muted small">{t('Вид')}</span>
+    <div className="view-switch" role="group" aria-label={t('Вид сайта')} title={compact ? t('Вид сайта') : undefined}>
+      {!compact && <span className="muted small">{t('Вид')}</span>}
       <div className="lang">
         <button type="button" className={cur === 'classic' ? 'on' : ''} aria-pressed={cur === 'classic'} onClick={() => pick('classic')}>{t('Классический')}</button>
         <button type="button" className={cur === 'modern' ? 'on' : ''} aria-pressed={cur === 'modern'} onClick={() => pick('modern')}>{t('Современный')}</button>
