@@ -418,6 +418,8 @@ export function ListingRow({ l, onChange }: { l: Listing; onChange: () => void }
           <span className={`lrow-rate ${l.rate ? '' : 'muted'}`}>{money(l.rate, l.currency)}</span>
           {l.rate != null && pay && <small>{pay}</small>}
         </span>
+        {/* классический вид на компьютере — отдельная колонка, как на fa-fa */}
+        {!l.mine && <span className="lrow-cta" aria-hidden="true">{open ? t('Скрыть контакты') : t('Показать контакты')}</span>}
       </button>
       {open && (
         <div className="lrow-more">

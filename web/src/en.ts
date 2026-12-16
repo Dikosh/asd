@@ -2606,4 +2606,10 @@ export const EN: Record<string, string> = {
   "сколько машин, адреса, документы": "number of trucks, addresses, documents",
   "Тип загрузки": "Loading type",
   "Проверить номер": "Check number",
+  "Показать контакты": "Show contacts",
+  "Скрыть контакты": "Hide contacts",
+  "Поиск грузов": "Cargo search",
+  "Поиск транспорта": "Truck search",
+  "Грузоперевозки в Казахстане и СНГ": "Freight in Kazakhstan and the CIS",
+  "Поиск машин и грузов": "Find trucks and cargo",
 };

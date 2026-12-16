@@ -144,6 +144,21 @@ function Layout() {
     document.documentElement.classList.toggle('classic', classic);
   }, [classic]);
   const classicHome = classic && phone && !teamDriver;
+  // классический вид на компьютере — меню fa-fa.kz: синяя полоса с главными разделами, остальное в «Ещё»
+  const faDesk = classic && !phone && !teamDriver;
+  const faItems: Tab[] = [
+    { to: '/cabinet', icon: null, label: t('Кабинет'), end: true },
+    { to: '/my/cargo', icon: null, label: `+ ${t('Мои грузы')}` },
+    { to: '/my/truck', icon: null, label: `+ ${t('Мои машины')}` },
+    { to: '/search/cargo', icon: null, label: t('Найти груз') },
+    { to: '/search/truck', icon: null, label: t('Найти транспорт') },
+    { to: '/marked', icon: null, label: t('Отмеченные') },
+  ];
+  const faMore = [
+    { to: '/', icon: <HomeIcon size={17} />, label: t('Главная') },
+    { to: '/cabinet/trips', icon: <RouteIcon size={17} />, label: t('Рейсы') },
+    { to: '/jobs', icon: <Briefcase size={17} />, label: t('Работа') },
+  ];
   // верхнее меню компьютера — те же разделы и названия, что внизу на телефоне; сообщения и кабинет — значками справа.
   // Второй вид поиска открывается переключателем «Найти груз / Найти транспорт» на странице поиска
   const nav: Tab[] = [
@@ -183,7 +198,7 @@ function Layout() {
     };
   }, [menu]);
   return (
-    <div className={`app ${chat ? 'chat-open' : ''}`}>
+    <div className={`app ${chat ? 'chat-open' : ''} ${faDesk ? 'fa-desk' : ''}`}>
       <header className="topbar">
         <div className="topbar-in">
           {/* «≡» — все разделы в боковом меню, как на привычных биржах; на компьютере их показывает верхнее меню */}
@@ -191,7 +206,8 @@ function Layout() {
             <MenuIcon size={24} />
           </button>
           <NavLink to="/" aria-label="Ovi"><Logo /></NavLink>
-          <nav className="topnav">
+          {faDesk && <span className="fa-tag">{t('Грузоперевозки в Казахстане и СНГ')}<br />{t('Поиск машин и грузов')}</span>}
+          {!faDesk && <nav className="topnav">
             {nav.map((n) => (
               <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => (isActive || (n.match && loc.pathname.startsWith(n.match)) ? 'on' : '')}>
                 {n.label}
@@ -209,7 +225,7 @@ function Layout() {
                 </div>
               )}
             </div>
-          </nav>
+          </nav>}
           <div className="topbar-right">
             <span className="hide-s lang-top"><LangSwitch /></span>
             {meta.chat && !teamDriver && (
@@ -236,6 +252,25 @@ function Layout() {
             </NavLink>
           </div>
         </div>
+        {faDesk && (
+          <nav className="fa-menu" aria-label={t('Меню')}>
+            {faItems.map((n) => (
+              <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => (isActive ? 'on' : '')}>{n.label}</NavLink>
+            ))}
+            <div className="menu-wrap" ref={menuBox}>
+              <button className={`nav-more ${[...faMore, ...more].some((m) => m.to !== '/' && m.to !== '/marked' && loc.pathname.startsWith(m.to)) ? 'on' : ''}`} onClick={() => setMenu(!menu)} aria-haspopup="menu" aria-expanded={menu}>
+                {t('Ещё')} <ChevronDown size={15} />
+              </button>
+              {menu && (
+                <div className="menu down" role="menu">
+                  {[...faMore, ...more.filter((m) => m.to !== '/marked')].map((m) => (
+                    <NavLink key={m.to} to={m.to} end={m.to === '/'} role="menuitem">{m.icon} {m.label}</NavLink>
+                  ))}
+                </div>
+              )}
+            </div>
+          </nav>
+        )}
       </header>
       <SideMenu open={side} onClose={() => setSide(false)} />
       <main className="content">

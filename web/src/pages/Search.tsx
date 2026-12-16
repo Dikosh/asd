@@ -328,6 +328,9 @@ export default function SearchPage() {
   const mapFull = fitted === map.fitKey;
   const narrow = typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 900px)').matches; // на телефоне карта ниже: под ней сразу видны легенда и объявления города
   const wide = typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 1280px)').matches; // широкий экран: карта рядом со списком
+  // классический вид на компьютере — как fa-fa.kz: форма поиска над списком, выдача строками, расширенный поиск — сбоку по кнопке
+  const faDesk = classic && !narrow;
+  const [faAdv, setFaAdv] = useState(false);
   const selGroup = sel ? map.groups.find((g) => g.id === sel) : null;
   const onMapPick = (e: React.MouseEvent | React.KeyboardEvent) => {
     if ('key' in e && e.key !== 'Enter') return;
@@ -565,10 +568,10 @@ export default function SearchPage() {
         <b>{t('Фильтр')}{active > 0 && <span className="badge inline">{active}</span>}</b>
         <button className="link" onClick={() => setHint(true)}><HelpCircle size={15} /> {t('Как пользоваться')}</button>
         <button className="icon-btn fpanel-close" onClick={() => setPanel(false)} aria-label={t('Закрыть')}><X size={20} /></button>
-        <button className="icon-btn fpanel-hide hide-s" onClick={toggleFilter} aria-label={t('Скрыть фильтр')} title={t('Скрыть фильтр')}><PanelLeftClose size={18} /></button>
+        <button className="icon-btn fpanel-hide hide-s" onClick={faDesk ? () => setFaAdv(false) : toggleFilter} aria-label={t('Скрыть фильтр')} title={t('Скрыть фильтр')}><PanelLeftClose size={18} /></button>
       </div>
       <div className="fpanel-body filters">
-        {basic}
+        {!faDesk && basic}
         <button className="btn primary block hide-s" onClick={runSearch}><Search size={16} /> {kind === 'cargo' ? t('Найти груз') : t('Найти транспорт')}</button>
 
         <button className={`more-toggle ${more ? 'open' : ''}`} onClick={() => setMore(!more)} aria-expanded={more} aria-controls="more-filters">
@@ -635,15 +638,15 @@ export default function SearchPage() {
   return (
     <div className="stack">
       <div className="page-head">
-        <Tabs items={[{ value: 'cargo', label: t('Найти груз') }, { value: 'truck', label: t('Найти транспорт') }]} value={kind} onChange={(v) => {
+        {faDesk ? <span /> : <Tabs items={[{ value: 'cargo', label: t('Найти груз') }, { value: 'truck', label: t('Найти транспорт') }]} value={kind} onChange={(v) => {
           // общие условия (маршрут, даты, вес, кузов, надёжность) переносим на другую вкладку
           const keep = new URLSearchParams();
           for (const k of SHARED) if (f[k]) keep.set(k, f[k]);
           const s = keep.toString();
           nav(`/search/${v}${s ? `?${s}` : ''}`);
-        }} />
+        }} />}
         <div className="row">
-          {hideFilter && (
+          {hideFilter && !faDesk && (
             <button className="btn soft hide-s" onClick={toggleFilter} aria-expanded={false}>
               <SlidersHorizontal size={16} /> {t('Показать фильтр')}{active > 0 && <span className="badge inline">{active}</span>}
             </button>
@@ -659,6 +662,22 @@ export default function SearchPage() {
       </div>
 
       {meta.ai && <AiSearchBox onResult={aiSearch} />}
+
+      {faDesk && (
+        <div className="card fa-desk-search">
+          <div className="fa-bar">{kind === 'cargo' ? t('Поиск грузов') : t('Поиск транспорта')}</div>
+          <div className="fa-search fa-grid">{faBasic}</div>
+          {rangeErrors.length > 0 && <div className="form-error" role="alert">{rangeErrors.join('. ')}</div>}
+          <div className="fa-desk-foot">
+            <button className="link" onClick={() => setFaAdv(!faAdv)} aria-expanded={faAdv}><SlidersHorizontal size={15} /> {t('Расширенный поиск')}{extraActive > 0 && <span className="badge inline">{extraActive}</span>}</button>
+            <button className="btn primary fa-go" onClick={runSearch}>{kind === 'cargo' ? t('Искать груз') : t('Искать транспорт')}</button>
+            <span className="row">
+              <button className="link" onClick={() => setSaveName(defaultName)}><Save size={15} /> {t('Сохранить поиск')}</button>
+              {active > 0 && <button className="link" onClick={() => setF({})}><X size={15} /> {t('Сбросить')}</button>}
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* на телефоне — форма целиком, как на привычных биржах (fa-fa и др.): откуда и куда с радиусом, кузов, вес, объём, дата
           и большая кнопка; после поиска она сворачивается в строку с итогом условий, а выдача сразу на экране */}
@@ -824,7 +843,7 @@ export default function SearchPage() {
         );
       })()}
 
-      <div className={`search-layout ${hideFilter ? 'no-filter' : ''}`}>
+      <div className={`search-layout ${(faDesk ? !faAdv : hideFilter) ? 'no-filter' : ''}`}>
         <aside className={`filter-panel card fpanel ${panel ? 'open' : ''}`} aria-label={t('Фильтр')}>
           {filters}
         </aside>
@@ -882,7 +901,7 @@ export default function SearchPage() {
           )}
           {res.loading && !data ? <Loading /> : res.error && !data ? <LoadError error={res.error} onRetry={res.reload} /> : (
             <div className="list">
-              {narrow
+              {narrow || faDesk
                 ? data && data.items.length > 0 && <div className="card lrows">{data.items.map((l) => <ListingRow key={l.id} l={l} onChange={res.reload} />)}</div>
                 : data?.items.map((l) => <ListingCard key={l.id} l={l} onChange={res.reload} hideKind />)}
               {data && data.items.length < Math.min(data.total, PAGE_MAX) && (
