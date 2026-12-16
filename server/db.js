@@ -115,6 +115,7 @@ addColumn('listings', 'views', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('searches', 'notify', 'INTEGER NOT NULL DEFAULT 0');
 // когда сохранённый поиск открывали в последний раз — от этого времени считается «+N новых» (пусто — с создания)
 addColumn('searches', 'seen_at', 'TEXT');
+addColumn('searches', 'tg', 'INTEGER NOT NULL DEFAULT 0'); // новые объявления по поиску — в Telegram (server/tgfeed.js)
 addColumn('companies', 'plan', `TEXT NOT NULL DEFAULT 'free'`);
 addColumn('companies', 'plan_until', 'TEXT');
 addColumn('companies', 'banned', 'INTEGER NOT NULL DEFAULT 0');

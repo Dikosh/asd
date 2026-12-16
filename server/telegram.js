@@ -9,6 +9,7 @@
 // токеном будут перехватывать сообщения друг у друга.
 import { q1, run } from './db.js';
 import { normPhone } from './lib.js';
+import { feedText, stopFeed } from './tgfeed.js';
 
 /** Настройки: адрес API подменяется в тестах, имя бота узнаётся у Telegram при запуске. */
 export const tg = {
@@ -166,11 +167,22 @@ export async function handleUpdate(update) {
     run('INSERT INTO tg_links(phone, chat_id, lang) VALUES(?, ?, ?)', phone, chatId, lang);
     const start = pending.get(chatId)?.start;
     pending.delete(chatId);
+    // пришёл подключить рассылку объявлений, а не за кодом
+    if (start === 'feed') return say(chatId, feedText('feedLinked', lang), hideKeyboard);
     return deliver({ phone, chatId, lang }, start);
   }
 
-  const start = /^\/start(?:@\w+)?\s+([A-Za-z0-9_-]{8,64})$/.exec(m.text || '')?.[1];
+  const feed = /^\/start(?:@\w+)?\s+feed$/.test(m.text || '');
+  if (/^\/stop(?:@\w+)?$/.test(m.text || '')) {
+    if (linked) stopFeed(linked.phone);
+    return say(chatId, feedText('stopped', lang), hideKeyboard);
+  }
+  const start = feed ? 'feed' : /^\/start(?:@\w+)?\s+([A-Za-z0-9_-]{8,64})$/.exec(m.text || '')?.[1];
   if (linked) {
+    if (feed) {
+      if (linked.lang !== lang) run('UPDATE tg_links SET lang = ? WHERE chat_id = ?', lang, chatId);
+      return say(chatId, feedText('feedLinked', lang), hideKeyboard);
+    }
     if (linked.lang !== lang) run('UPDATE tg_links SET lang = ? WHERE chat_id = ?', lang, chatId);
     if (start) return deliver({ ...linked, lang }, start);
     return say(chatId, text('ready', lang, { phone: linked.phone }), hideKeyboard);

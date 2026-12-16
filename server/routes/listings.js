@@ -7,6 +7,7 @@ import { notify } from '../notify.js';
 import { alertBrokers } from './brokers.js';
 import { toKzt } from '../rates.js';
 import { contactAllowed } from '../contacts.js';
+import { feedListing, feedLinked, feedUrl } from '../tgfeed.js';
 import * as L from '../lib.js';
 
 const { bad, parse, auth, staff } = L;
@@ -352,24 +353,30 @@ function alertDrivers(listingId, author) {
   }
 }
 
-/** Сообщить подписчикам сохранённых поисков о новом объявлении. */
+/** Сообщить подписчикам сохранённых поисков о новом объявлении: push и, у кого включено, сообщение в Telegram. */
 function alertSubscribers(listingId, author) {
   const subs = q(
-    `SELECT s.id, s.name, s.params, u.id AS user_id, u.company_id, u.name AS user_name FROM searches s JOIN users u ON u.id = s.user_id
-     WHERE s.notify = 1 AND s.kind = (SELECT kind FROM listings WHERE id = ?) AND u.company_id != ? AND u.is_review = 0`,
+    `SELECT s.id, s.name, s.params, s.notify, s.tg, u.id AS user_id, u.company_id, u.phone, u.settings FROM searches s JOIN users u ON u.id = s.user_id
+     WHERE (s.notify = 1 OR s.tg = 1) AND s.kind = (SELECT kind FROM listings WHERE id = ?) AND u.company_id != ? AND u.is_review = 0`,
     listingId,
     author.company_id,
   );
-  const sent = new Set();
+  const pushed = new Set();
+  const fed = new Set();
   const hourAgo = new Date(Date.now() - 3600_000).toISOString();
   for (const s of subs) {
-    if (sent.has(s.user_id)) continue;
-    // не больше одного уведомления в час от одной компании — пачка объявлений не превращается в спам
-    if (q1(`SELECT 1 FROM notifications n WHERE n.user_id = ? AND n.kind = 'match' AND n.created_at > ? AND json_extract(n.vars, '$.by') = ?`, s.user_id, hourAgo, author.company_id)) continue;
+    const wantPush = s.notify && !pushed.has(s.user_id);
+    const wantTg = s.tg && !fed.has(s.user_id);
+    if (!wantPush && !wantTg) continue;
     const viewer = { id: s.user_id, company_id: s.company_id };
     const [l] = L.listings(viewer, `l.id = :id AND ${VISIBLE}`, { id: listingId });
     if (!l || !passes(l, L.j(s.params, {}))) continue;
-    sent.add(s.user_id);
+    // в Telegram — каждое подходящее объявление, как на fa-fa (предел — в tgfeed.js)
+    if (wantTg && feedListing({ id: s.user_id, company_id: s.company_id, phone: s.phone, settings: s.settings }, listingId, s.name)) fed.add(s.user_id);
+    if (!wantPush) continue;
+    // push — не больше одного в час от одной компании: пачка объявлений не превращается в спам
+    if (q1(`SELECT 1 FROM notifications n WHERE n.user_id = ? AND n.kind = 'match' AND n.created_at > ? AND json_extract(n.vars, '$.by') = ?`, s.user_id, hourAgo, author.company_id)) continue;
+    pushed.add(s.user_id);
     notify(s.user_id, {
       kind: 'match',
       title: { cargo: 'Новый груз: {route}', truck: 'Новая машина: {route}', relocation: 'Новая заявка на перегон: {route}' }[l.kind],
@@ -522,11 +529,11 @@ export default function listingRoutes(app) {
     const pools = {};
     const pool = (kind) => (pools[kind] ??= L.lightListings(req.user, kind, { exceptCompany: req.user.company_id, samples: false }));
     res.json(
-      q('SELECT id, kind, name, params, notify, seen_at, created_at FROM searches WHERE user_id = ? ORDER BY id DESC', req.user.id).map(({ seen_at, created_at, ...s }) => {
+      q('SELECT id, kind, name, params, notify, tg, seen_at, created_at FROM searches WHERE user_id = ? ORDER BY id DESC', req.user.id).map(({ seen_at, created_at, ...s }) => {
         const params = L.j(s.params, {});
         const since = seen_at || created_at;
         const newCount = L.KINDS.includes(s.kind) ? pool(s.kind).filter((l) => l.createdAt > since && passes(l, params)).length : 0;
-        return { ...s, notify: !!s.notify, params, newCount };
+        return { ...s, notify: !!s.notify, tg: !!s.tg, params, newCount };
       }),
     );
   });
@@ -535,21 +542,32 @@ export default function listingRoutes(app) {
     run('UPDATE searches SET seen_at = ? WHERE id = ? AND user_id = ?', L.now(), Number(req.params.id), req.user.id);
     res.json({ ok: true });
   });
+  // подписки — push и Telegram вместе: поиск с любой из галочек считается одной подпиской
+  const subsCount = (user, exceptId = 0) => q1('SELECT COUNT(*) AS n FROM searches WHERE user_id = ? AND (notify = 1 OR tg = 1) AND id != ?', user.id, exceptId).n;
+  /** Состояние Telegram для ответа: привязан ли чат к номеру и ссылка на бота, чтобы привязать. */
+  const tgState = (user) => ({ linked: feedLinked(user.phone), url: feedUrl() });
   app.post('/api/searches', auth, (req, res) => {
-    const b = parse(z.object({ kind: z.enum(L.KINDS), name: z.string().trim().min(1).max(80), params: z.record(z.enum(FILTER_KEYS), z.string().max(120)), notify: z.boolean().default(false) }), req.body);
+    const b = parse(z.object({ kind: z.enum(L.KINDS), name: z.string().trim().min(1).max(80), params: z.record(z.enum(FILTER_KEYS), z.string().max(120)), notify: z.boolean().default(false), tg: z.boolean().default(false) }), req.body);
     if (q1('SELECT COUNT(*) AS n FROM searches WHERE user_id = ?', req.user.id).n >= 30) throw bad('limit', 'Не более 30 сохранённых поисков');
+    if (b.tg && !feedUrl()) throw bad('telegram_off', 'Рассылка в Telegram не подключена', 503);
     const limit = alertLimit(req.user);
-    if (b.notify && q1('SELECT COUNT(*) AS n FROM searches WHERE user_id = ? AND notify = 1', req.user.id).n >= limit)
+    if ((b.notify || b.tg) && subsCount(req.user) >= limit)
       throw L.tbad('alert_limit', 'На вашем тарифе доступно подписок: {n}. Снимите галочку уведомлений или подключите тариф Pro.', { n: limit }, 402);
-    res.json({ id: insert('INSERT INTO searches(user_id, kind, name, params, notify) VALUES(?, ?, ?, ?, ?)', req.user.id, b.kind, b.name, JSON.stringify(b.params), b.notify ? 1 : 0), notify: b.notify });
+    const id = insert('INSERT INTO searches(user_id, kind, name, params, notify, tg) VALUES(?, ?, ?, ?, ?, ?)', req.user.id, b.kind, b.name, JSON.stringify(b.params), b.notify ? 1 : 0, b.tg ? 1 : 0);
+    res.json({ id, notify: b.notify, tg: b.tg, ...(b.tg ? { telegram: tgState(req.user) } : {}) });
   });
   app.patch('/api/searches/:id', auth, (req, res) => {
-    const { notify: on } = parse(z.object({ notify: z.boolean() }), req.body);
+    const b = parse(z.object({ notify: z.boolean(), tg: z.boolean() }).partial().refine((v) => v.notify !== undefined || v.tg !== undefined, 'Нечего менять'), req.body);
+    const id = Number(req.params.id);
+    const cur = q1('SELECT notify, tg FROM searches WHERE id = ? AND user_id = ?', id, req.user.id);
+    if (!cur) throw bad('not_found', 'Поиск не найден', 404);
+    const next = { notify: b.notify ?? !!cur.notify, tg: b.tg ?? !!cur.tg };
+    if (b.tg && !feedUrl()) throw bad('telegram_off', 'Рассылка в Telegram не подключена', 503);
     const limit = alertLimit(req.user);
-    if (on && q1('SELECT COUNT(*) AS n FROM searches WHERE user_id = ? AND notify = 1 AND id != ?', req.user.id, Number(req.params.id)).n >= limit)
+    if ((next.notify || next.tg) && !(cur.notify || cur.tg) && subsCount(req.user, id) >= limit)
       throw L.tbad('alert_limit', 'На вашем тарифе доступно подписок: {n}. Тариф Pro снимает ограничение.', { n: limit }, 402);
-    run('UPDATE searches SET notify = ? WHERE id = ? AND user_id = ?', on ? 1 : 0, Number(req.params.id), req.user.id);
-    res.json({ ok: true });
+    run('UPDATE searches SET notify = ?, tg = ? WHERE id = ? AND user_id = ?', next.notify ? 1 : 0, next.tg ? 1 : 0, id, req.user.id);
+    res.json({ ok: true, ...next, ...(next.tg ? { telegram: tgState(req.user) } : {}) });
   });
   app.delete('/api/searches/:id', auth, (req, res) => {
     run('DELETE FROM searches WHERE id = ? AND user_id = ?', Number(req.params.id), req.user.id);

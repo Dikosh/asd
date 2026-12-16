@@ -230,7 +230,9 @@ export function housekeeping() {
     for (const table of ['push_subs', 'push_devices']) run(`DELETE FROM ${table} WHERE sid IS NOT NULL AND sid NOT IN (SELECT token FROM sessions)`);
     run(`DELETE FROM invites WHERE created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-14 days')`);
     // связка номера с чатом Telegram, которой полгода не входили: номер мог сменить владельца — пусть подтвердит заново
-    run(`DELETE FROM tg_links WHERE COALESCE(used_at, created_at) < strftime('%Y-%m-%dT%H:%M:%fZ','now','-180 days')`);
+    // связка, по которой идёт рассылка объявлений (server/tgfeed.js), пользуется — её не снимаем
+    run(`DELETE FROM tg_links WHERE COALESCE(used_at, created_at) < strftime('%Y-%m-%dT%H:%M:%fZ','now','-180 days')
+         AND NOT EXISTS (SELECT 1 FROM searches s JOIN users u ON u.id = s.user_id WHERE s.tg = 1 AND u.phone = tg_links.phone)`);
     run(`DELETE FROM route_cache WHERE created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-90 days')`);
     // отметка об удалённом аккаунте с плохой историей (не с блокировкой) живёт год
     run(`DELETE FROM departed WHERE banned = 0 AND created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-365 days')`);

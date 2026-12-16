@@ -3,7 +3,7 @@
 // а после возврата из объявления поиск остаётся тем же и на том же месте.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeftRight, Bell, BellOff, BellRing, Bookmark, Check, ChevronDown, ChevronRight, HelpCircle, History, List, Map as MapIcon, PanelLeftClose, Plus, Save, Search, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowLeftRight, Bell, BellOff, BellRing, Bookmark, Check, ChevronDown, ChevronRight, HelpCircle, History, List, Map as MapIcon, PanelLeftClose, Plus, Save, Search, Send, SlidersHorizontal, X } from 'lucide-react';
 import { api, BODY_L, CARGO_L, cargoGroups, COUNTRY_L, FLAG_L, fmtDates, Listing, LOADING_L, money, num, opts, PAY_L, t, useApp, useLoad } from '../core';
 import { Chips, CitySelect, Empty, Field, Loading, LoadError, MapView, Modal, SearchSelect, Select, Tabs } from '../ui';
 import { ListingCard, ListingRow, RouteTitle } from '../listing';
@@ -88,6 +88,20 @@ export default function SearchPage() {
   const [view, setView] = useState<View>(init.view);
   const [debounced, setDebounced] = useState<Filter>(init.f);
   const [notifyNew, setNotifyNew] = useState(true);
+  // рассылка в Telegram — каждое новое объявление по поиску сообщением с телефоном (как на fa-fa); есть, если подключён бот
+  const tgOn = !!meta.login?.telegram;
+  const [tgNew, setTgNew] = useState(false);
+  const [tgConnect, setTgConnect] = useState<string | null>(null);
+  type TgState = { telegram?: { linked: boolean; url: string } };
+  // Telegram ещё не привязан к номеру — показать ссылку на бота
+  const afterTg = (r?: TgState) => { if (r?.telegram && !r.telegram.linked && r.telegram.url) setTgConnect(r.telegram.url); };
+  const toggleTg = async (s: { id: number; tg?: boolean }) => {
+    let r: TgState | undefined;
+    if (await act(async () => { r = await api<TgState>(`/searches/${s.id}`, 'PATCH', { tg: !s.tg }); }, s.tg ? t('Рассылка в Telegram выключена') : t('Новые объявления по этому поиску придут в Telegram'))) {
+      saved.reload();
+      afterTg(r);
+    }
+  };
   const [panel, setPanel] = useState(false);
   // на компьютере фильтр можно спрятать, чтобы объявления шли во всю ширину; выбор запоминается в браузере
   const [hideFilter, setHideFilter] = useState(() => { try { return localStorage.getItem('search.hideFilter') === '1'; } catch { return false; } });
@@ -179,7 +193,7 @@ export default function SearchPage() {
     const id = setInterval(() => { if (document.visibilityState === 'visible') res.reload(); }, 60_000);
     return () => clearInterval(id);
   }, [live, query, limit]); // eslint-disable-line react-hooks/exhaustive-deps
-  const saved = useLoad(() => api<{ id: number; kind: string; name: string; params: Filter; notify: boolean; newCount?: number }[]>('/searches'));
+  const saved = useLoad(() => api<{ id: number; kind: string; name: string; params: Filter; notify: boolean; tg?: boolean; newCount?: number }[]>('/searches'));
   // поиски с колокольчиком — первыми: это подписки, их ищут чаще
   const mySaved = (saved.data || []).filter((s) => s.kind === kind).sort((a, b) => Number(!!b.notify) - Number(!!a.notify));
   const match = mySaved.find((s) => sameQuery(s.params, f));
@@ -620,13 +634,24 @@ export default function SearchPage() {
                 {s.notify ? <Bell size={13} /> : <BellOff size={13} />}
                 <span className="bell-label">{s.notify ? t('Уведомления вкл.') : t('Уведомления выкл.')}</span>
               </button>
+              {tgOn && (
+                <button
+                  className={s.tg ? 'bell on' : 'bell'}
+                  title={s.tg ? t('Telegram включён — нажмите, чтобы выключить') : t('Присылать новые объявления в Telegram')}
+                  aria-label={s.tg ? t('Выключить рассылку в Telegram') : t('Включить рассылку в Telegram')}
+                  aria-pressed={!!s.tg}
+                  onClick={() => toggleTg(s)}
+                >
+                  <Send size={13} />
+                </button>
+              )}
               <button className="saved-go" onClick={() => { setF(clean(s.params)); remember(s.params); }}>{s.name}</button>
               <button aria-label={t('Удалить поиск «{name}»', { name: s.name })} onClick={() => removeLater(`s${s.id}`, s.name, async () => { if (await act(() => api(`/searches/${s.id}`, 'DELETE'))) saved.reload(); })}><X size={13} /></button>
             </span>
           ) : (
             <button type="button" className={`quick-chip ${match?.id === s.id ? 'on' : ''}`} key={`s${s.id}`} onClick={() => { setF(clean(s.params)); remember(s.params); }}
               title={s.notify ? t('Уведомления включены') : undefined}>
-              {s.notify && <Bell size={13} className="qc-bell" />}<span>{s.name}</span>
+              {s.notify && <Bell size={13} className="qc-bell" />}{s.tg && <Send size={13} className="qc-bell" aria-label={t('Рассылка в Telegram включена')} />}<span>{s.name}</span>
             </button>
           ));
         const recentChips = quick.filter((r) => undo?.key !== `r${new URLSearchParams(r).toString()}`).map((r) => {
@@ -678,6 +703,7 @@ export default function SearchPage() {
                         <b>{s.name}</b>
                         {conditions(s.params) && <small>{conditions(s.params)}</small>}
                       </span>
+                      {s.tg && <Send size={15} className="sr-ic on" aria-label={t('Рассылка в Telegram включена')} />}
                       {!!s.newCount && <span className="sr-new" aria-label={t('Новых: {n}', { n: s.newCount })}>+{s.newCount}</span>}
                       <ChevronRight size={18} className="sr-chev" aria-hidden="true" />
                     </button>
@@ -726,7 +752,7 @@ export default function SearchPage() {
                 </span>
               )}
             </div>
-            {editQuick && mySaved.length > 0 && <p className="muted small quick-note">{t('Колокольчик — сообщать о новых объявлениях по этому поиску.')}</p>}
+            {editQuick && mySaved.length > 0 && <p className="muted small quick-note">{t('Колокольчик — сообщать о новых объявлениях по этому поиску.')}{tgOn && <> {t('Самолётик — присылать каждое новое объявление в Telegram.')}</>}</p>}
           </div>
         );
       })()}
@@ -819,6 +845,7 @@ export default function SearchPage() {
             <li><b>{t('Сортировка')}.</b> {t('«Выгоднее за километр» ставит наверх объявления с лучшей ставкой за км; сортировка по ставке работает в одной валюте (по умолчанию — тенге).')}</li>
             <li><b>{t('Сохранить поиск')}.</b> {t('Сохраняет все условия — потом они применяются одним нажатием.')}</li>
             <li><b>{t('Колокольчик')}.</b> {t('Включите его у сохранённого поиска — и платформа сама сообщит о новом подходящем объявлении, даже на телефон.')}</li>
+            {tgOn && <li><b>Telegram.</b> {t('Каждое новое объявление по сохранённому поиску придёт в Telegram отдельным сообщением с телефоном. Включается в «Изменить» у поиска.')}</li>}
           </ul>
         </Modal>
       )}
@@ -827,15 +854,28 @@ export default function SearchPage() {
           <Field label={t('Название')}><input autoFocus value={saveName} onChange={(e) => setSaveName(e.target.value)} maxLength={80} /></Field>
           <label className="switch"><input type="checkbox" checked={notifyNew} onChange={(e) => setNotifyNew(e.target.checked)} /><span>{t('Сообщать о новых объявлениях по этому поиску')}</span></label>
           <p className="muted small">{t('Уведомление придёт в уведомления Ovi и сообщением на телефон, если разрешить их в разделе «Уведомления».')} <Link to="/notifications">{t('Открыть уведомления')}</Link></p>
+          {tgOn && <label className="switch"><input type="checkbox" checked={tgNew} onChange={(e) => setTgNew(e.target.checked)} /><span>{t('Присылать в Telegram каждое новое объявление с телефоном')}</span></label>}
           <p className="muted small">{t('Условий в фильтре: {n}', { n: num(active) })}</p>
           <div className="row end">
             <button className="btn ghost" onClick={() => setSaveName(null)}>{t('Отмена')}</button>
             <button className="btn primary" disabled={!saveName.trim()} onClick={async () => {
-              if (await act(() => api('/searches', 'POST', { kind, name: saveName, params: clean(f), notify: notifyNew }), t('Поиск сохранён'))) {
+              let r: TgState | undefined;
+              if (await act(async () => { r = await api<TgState>('/searches', 'POST', { kind, name: saveName, params: clean(f), notify: notifyNew, ...(tgOn && tgNew ? { tg: true } : {}) }); }, t('Поиск сохранён'))) {
                 saved.reload();
                 setSaveName(null);
+                afterTg(r);
               }
             }}>{t('Сохранить')}</button>
+          </div>
+        </Modal>
+      )}
+      {tgConnect && (
+        <Modal title={t('Подключите Telegram')} onClose={() => setTgConnect(null)}>
+          <p>{t('Откройте бота Ovi в Telegram и нажмите «Поделиться номером». После этого новые объявления по поиску будут приходить в чат — каждое с телефоном.')}</p>
+          <p className="muted small">{t('Нужен тот же номер, с которым вы входите в Ovi. Выключить рассылку — командой /stop в боте или здесь, у поиска.')}</p>
+          <div className="row end">
+            <button className="btn ghost" onClick={() => setTgConnect(null)}>{t('Позже')}</button>
+            <a className="btn primary" href={tgConnect} target="_blank" rel="noopener noreferrer" onClick={() => setTgConnect(null)}><Send size={16} /> {t('Открыть Telegram')}</a>
           </div>
         </Modal>
       )}
