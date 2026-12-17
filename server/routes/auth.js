@@ -16,6 +16,7 @@ import { WA_WAIT, newPick, newStart, waLang, waOn, waUrl } from '../whatsapp.js'
 import { AI_CONSENT_FROM, aiOn, voiceOn } from '../ai.js';
 import { chatOn } from '../assistant.js';
 import { ecpOn } from '../ecp.js';
+import { analyticsEnv, analyticsKey, deviceOf, platformOf, track } from '../analytics.js';
 
 const PLACES_JSON = Buffer.from(JSON.stringify(CITIES.map((c) => [c.id, c.ru, c.kz, c.en, c.country, c.lat, c.lon, c.region, c.zh === c.en ? '' : c.zh])));
 const PLACES_GZ = zlib.gzipSync(PLACES_JSON);
@@ -103,6 +104,8 @@ export default function authRoutes(app) {
       chat: chatOn(), // помощник-чат (server/assistant.js)
       voice: voiceOn(), // кнопка «Сказать»: голос → текст (Yandex SpeechKit)
       ecp: ecpOn(), // проверка компании подписью ЭЦП через NCALayer (server/ecp.js)
+      amplitude: analyticsKey(), // аналитика на сайте (server/analytics.js): пусто — сайт ничего не отправляет
+      amplitudeEnv: analyticsEnv(),
       // приложение в магазинах: ссылка Google Play появится, когда приложение выйдет из закрытого теста (APP_ANDROID_URL)
       apps: { ios: process.env.APP_IOS_URL ?? 'https://apps.apple.com/kz/app/ovi-freight-trucks/id6838824093', android: process.env.APP_ANDROID_URL || '' },
       aiConsentFrom: AI_CONSENT_FROM, // согласие раньше этой отметки спрашивается снова (текст изменился)
@@ -211,9 +214,10 @@ export default function authRoutes(app) {
       const start = newStart();
       const pick = newPick();
       const lang = waLang(req.body?.lang);
-      run(`INSERT INTO login_codes(ticket, phone, code, expires, ip, known, channel, wa_start, wa_pick, wa_lang, wa_state) VALUES(?, ?, ?, ?, ?, ?, 'wa', ?, ?, ?, 'new')`,
-        ticket, phone, L.token(8), Date.now() + WA_WAIT, L.ip(req), known, start, pick, lang);
+      run(`INSERT INTO login_codes(ticket, phone, code, expires, ip, known, channel, wa_start, wa_pick, wa_lang, wa_state, amp_device, amp_platform) VALUES(?, ?, ?, ?, ?, ?, 'wa', ?, ?, ?, 'new', ?, ?)`,
+        ticket, phone, L.token(8), Date.now() + WA_WAIT, L.ip(req), known, start, pick, lang, deviceOf(req), platformOf(req));
       L.setCookie(req, res, 'otp', ticket, 1800, '/api/auth');
+      track(req, 'Login Code Requested', { method: 'whatsapp', known_device: !!known });
       return res.json({ ok: true, via: 'whatsapp', whatsappUrl: waUrl(start, lang), pick: known ? '' : pick });
     }
     if (viaTelegram) {
@@ -228,6 +232,7 @@ export default function authRoutes(app) {
         }
         if (sent === 'ok') {
           L.setCookie(req, res, 'otp', ticket, 1800, '/api/auth');
+          track(req, 'Login Code Requested', { method: 'telegram', known_device: !!known, telegram_linked: true });
           // sent — код уже в чате; ссылка ведёт прямо в чат с ботом, чтобы человек не искал его сам
           return res.json({ ok: true, via: 'telegram', sent: true, telegramUrl: `https://t.me/${tgBot()}` });
         }
@@ -238,6 +243,7 @@ export default function authRoutes(app) {
       run(`INSERT INTO login_codes(ticket, phone, code, expires, ip, known, channel, tg_start) VALUES(?, ?, ?, ?, ?, ?, 'tg', ?)`,
         ticket, phone, code, Date.now() + TG_WAIT, L.ip(req), known, start);
       L.setCookie(req, res, 'otp', ticket, 1800, '/api/auth');
+      track(req, 'Login Code Requested', { method: 'telegram', known_device: !!known, telegram_linked: false });
       return res.json({ ok: true, via: 'telegram', sent: false, telegramUrl: `https://t.me/${tgBot()}?start=${start}` });
     }
     run('INSERT INTO login_codes(ticket, phone, code, expires, ip, known) VALUES(?, ?, ?, ?, ?, ?)', ticket, phone, code, Date.now() + CODE_TTL, L.ip(req), known);
@@ -248,6 +254,7 @@ export default function authRoutes(app) {
       throw e;
     }
     L.setCookie(req, res, 'otp', ticket, 1800, '/api/auth');
+    track(req, 'Login Code Requested', { method: 'sms', known_device: !!known });
     res.json({ ok: true, devCode: L.DEMO ? code : undefined });
   });
 
@@ -288,9 +295,13 @@ export default function authRoutes(app) {
     confirmed(req, res, phone, ticket);
   });
 
+  /** Способ входа для аналитики по каналу кода (login_codes.channel). */
+  const METHOD = { sms: 'sms', tg: 'telegram', wa: 'whatsapp', review: 'review' };
+
   /** Номер подтверждён: вход в аккаунт, а если его нет — право зарегистрироваться. */
   function confirmed(req, res, phone, ticket) {
     const user = q1('SELECT * FROM users WHERE phone = ?', phone);
+    const method = METHOD[q1('SELECT channel FROM login_codes WHERE ticket = ?', ticket)?.channel];
     if (user) {
       if (user.is_demo && !L.DEMO) throw bad('forbidden', 'Этот номер недоступен', 403);
       // код использован; строка остаётся — отправленное SMS учтено в суточных пределах
@@ -302,6 +313,7 @@ export default function authRoutes(app) {
       if (fresh) notify(user.id, { kind: 'system', title: 'Новый вход в аккаунт', body: 'В ваш аккаунт вошли с нового устройства. Если это были не вы, откройте настройки и нажмите «Выйти на всех устройствах».', link: '/cabinet/settings' });
       rememberDevice(req, res, phone);
       L.setCookie(req, res, 'otp', '', 0, '/api/auth');
+      track({ user, deviceId: deviceOf(req), platform: platformOf(req) }, 'Logged In', { method, new_device: fresh });
       return res.json({ ...L.meOut(q1('SELECT * FROM users WHERE id = ?', user.id)), registered: true });
     }
     const regToken = L.token();
@@ -358,6 +370,7 @@ export default function authRoutes(app) {
     L.startSession(req, res, userId);
     rememberDevice(req, res, otp.phone);
     L.setCookie(req, res, 'otp', '', 0, '/api/auth');
+    track({ user, deviceId: deviceOf(req), platform: platformOf(req) }, 'Signed Up', { method: METHOD[otp.channel], role: user.role, via_invite: !!invite });
     res.json(L.meOut(user));
   });
 

@@ -8,6 +8,7 @@ import { afterChoose, chooseBroker, isBroker, chooseTurnkey, dropTurnkey, finish
 import { rateLimit } from './auth.js';
 import { fileOut, fileSchema, saveFile, sendFile } from '../files.js';
 import { declineFullResponses, forgetRecommendations } from './listings.js';
+import { track } from '../analytics.js';
 
 const { bad, parse, auth, staff } = L;
 
@@ -549,6 +550,7 @@ export default function dealRoutes(app) {
     } else if (b.turnkey) {
       notify(staffOf(l.company_id), { kind: 'response', title: 'Отклик с растаможкой: {route}', vars: routeOf(l.id), body: 'Перевозка и таможенное оформление одной компанией', link: '/cabinet/responses' });
     } else notify(staffOf(l.company_id), { kind: 'response', title: 'Новый отклик: {route}', vars: routeOf(l.id), body: b.message.slice(0, 140), link: `/listing/${l.id}` });
+    track(req, 'Response Sent', { kind: l.kind, broker, turnkey: !!b.turnkey, has_price: b.price != null });
     res.json(out);
   });
 
@@ -678,6 +680,7 @@ export default function dealRoutes(app) {
     }
     if (brokerJobId) afterChoose(brokerJobId);
     L.push(both, 'response', { listingId: r.listing_id });
+    track(req, 'Response Decided', { kind: r.kind, action, broker: !!brokerJobId && !tripId });
     res.json({ ok: true, tripId, brokerJobId });
   });
 
@@ -738,7 +741,9 @@ export default function dealRoutes(app) {
     rateLimit('msg:' + req.user.id, 30, 60_000, 'Слишком много сообщений — подождите минуту');
     if (q1('SELECT 1 FROM blocks WHERE (company_id = :a AND blocked_id = :b) OR (company_id = :b AND blocked_id = :a)', { a: chat.owner_company, b: chat.peer_company }))
       throw bad('blocked', 'Переписка недоступна: одна из компаний скрыла другую', 403);
-    res.json({ id: postMessage(chat.id, req.user, text) });
+    const msgId = postMessage(chat.id, req.user, text);
+    track(req, 'Message Sent', { has_file: false });
+    res.json({ id: msgId });
   });
 
   // файл в чате: фото груза, документы, реквизиты — сообщением со ссылкой на файл
@@ -750,7 +755,9 @@ export default function dealRoutes(app) {
     if (q1('SELECT 1 FROM blocks WHERE (company_id = :a AND blocked_id = :b) OR (company_id = :b AND blocked_id = :a)', { a: chat.owner_company, b: chat.peer_company }))
       throw bad('blocked', 'Переписка недоступна: одна из компаний скрыла другую', 403);
     const fileId = saveFile(b, { scope: 'chat', refId: chat.id, userId: req.user.id, companyId: req.user.company_id });
-    res.json({ id: postMessage(chat.id, req.user, `📎 ${b.filename}`, fileId), fileId });
+    const msgId = postMessage(chat.id, req.user, `📎 ${b.filename}`, fileId);
+    track(req, 'Message Sent', { has_file: true });
+    res.json({ id: msgId, fileId });
   });
   // Просмотр файла — только участникам чата или рейса (водителю из команды — только своего рейса).
   app.get('/api/files/:id', auth, (req, res) => {
@@ -853,7 +860,10 @@ export default function dealRoutes(app) {
     return t;
   };
   app.post('/api/trips/:id/stage', auth, (req, res) => {
-    setStage(carrierOnly(req), parse(stageSchema, req.body).stage);
+    const t = carrierOnly(req);
+    const { stage } = parse(stageSchema, req.body);
+    setStage(t, stage);
+    track(req, 'Trip Stage Changed', { kind: t.l_kind, stage, by: req.user.company_role === 'driver' ? 'team_driver' : 'carrier' });
     res.json({ ok: true });
   });
   app.post('/api/trips/:id/gps', auth, (req, res) => {
@@ -869,7 +879,11 @@ export default function dealRoutes(app) {
   // Водитель без аккаунта ведёт рейс по личной ссылке: видит маршрут и контакт на погрузке, но не цену.
   app.get('/api/drive/:token', (req, res) => res.json(tripOut(tripByDriverToken(req), null, true, 'driver')));
   app.post('/api/drive/:token/stage', (req, res) => {
-    setStage(tripByDriverToken(req), parse(stageSchema, req.body).stage);
+    const t = tripByDriverToken(req);
+    const { stage } = parse(stageSchema, req.body);
+    setStage(t, stage);
+    // водитель по ссылке без аккаунта — событие только от его устройства (если сайт его передал)
+    track(req, 'Trip Stage Changed', { kind: t.l_kind, stage, by: 'driver_link' });
     res.json({ ok: true });
   });
   app.post('/api/drive/:token/gps', (req, res) => {
@@ -940,6 +954,7 @@ export default function dealRoutes(app) {
     if (!driverPhone.replace(/\D/g, '')) throw bad('validation', 'Водитель: укажите телефон водителя', 400);
     driverPhone = L.normPhone(driverPhone);
     const v = { brand, plate, bodyType, trailerPlate: b.trailerPlate.toUpperCase(), driverUser, driverName, driverPhone };
+    if (!t.confirmed_at) track(req, 'Trip Confirmed', { kind: t.l_kind, driver: driverUser ? 'team' : 'phone' });
     confirmTrip(t, v);
     if (driverUser && driverUser !== t.driver_user) notify(driverUser, { kind: 'trip', title: 'Вас назначили на рейс: {route}', vars: routeOf(t.listing_id), link: `/trip/${t.id}` });
     // машина найдена логистом на площадке — она же едет в рейсе его заказчика. Водитель чужой компании в рейс заказчика
@@ -1018,6 +1033,7 @@ export default function dealRoutes(app) {
     if (!isCustomer && Date.now() - Date.parse(deliveredAt(t.id) || L.now()) < AUTO_COMPLETE_HOURS * 3600_000)
       throw bad('forbidden', 'Завершение подтверждает заказчик. Если он не ответит за трое суток, рейс завершится сам', 403);
     completeTrip(t);
+    track(req, 'Trip Finished', { kind: t.l_kind, result: 'completed', by: isCustomer ? 'customer' : 'carrier', distance_km: t.distance_km ?? undefined });
     notify(isCustomer ? staffOf(t.carrier_company) : staffOf(t.customer_company), {
       kind: 'trip', title: 'Доставка подтверждена: {route}', vars: routeOf(t.listing_id), body: isCustomer ? 'Оставьте отзыв о заказчике' : '', link: `/trip/${t.id}`,
     });
@@ -1042,6 +1058,7 @@ export default function dealRoutes(app) {
       notify(staffOf(sub.carrier_company), { kind: 'trip', title: 'Рейс отменён: {route}', vars: routeOf(sub.listing_id), body: 'Заказчик отменил перевозку, под которую вас нашли', link: `/trip/${sub.id}` });
     }
     notify(staffOf(t.customer_company === req.user.company_id ? t.carrier_company : t.customer_company), { kind: 'trip', title: 'Рейс отменён: {route}', vars: routeOf(t.listing_id), link: `/trip/${t.id}` });
+    track(req, 'Trip Finished', { kind: t.l_kind, result: 'cancelled', by: t.customer_company === req.user.company_id ? 'customer' : 'carrier', stage: t.stage });
     res.json({ ok: true });
   });
 
@@ -1069,6 +1086,7 @@ export default function dealRoutes(app) {
       kind: 'trip', title: 'Рейс закрыт как сорванный: {route}', vars: routeOf(t.listing_id), body: reason.slice(0, 140), link: `/trip/${t.id}`,
     });
     for (const a of q('SELECT id FROM users WHERE is_admin = 1')) notify(a.id, { kind: 'system', title: 'Сорванный рейс №{n}', vars: { n: t.id }, body: reason.slice(0, 140), link: '/cabinet/admin' });
+    track(req, 'Trip Finished', { kind: t.l_kind, result: 'failed', by: t.customer_company === req.user.company_id ? 'customer' : 'carrier', stage: t.stage });
     res.json({ ok: true });
   });
 
@@ -1084,6 +1102,7 @@ export default function dealRoutes(app) {
     if (q1('SELECT 1 FROM driver_reviews WHERE trip_id = ? AND author_company = ?', t.id, req.user.company_id)) throw bad('duplicate', 'Отзыв уже оставлен', 409);
     run('INSERT INTO driver_reviews(trip_id, author_user, author_company, driver_phone, driver_name, rating, text) VALUES(?, ?, ?, ?, ?, ?, ?)',
       t.id, req.user.id, req.user.company_id, t.driver_phone, t.driver_name || '', b.rating, b.text);
+    track(req, 'Review Left', { target: 'driver', rating: b.rating, has_text: !!b.text });
     // водителю из команды и его компании — уведомление, что о нём оставили отзыв
     const to = [...new Set([...staffOf(t.carrier_company), ...(t.driver_user ? [t.driver_user] : [])])];
     notify(to, { kind: 'review', title: 'Водителю {name} оставили отзыв', vars: { name: t.driver_name || '' }, body: b.text.slice(0, 140), link: `/trip/${t.id}` });
@@ -1106,6 +1125,7 @@ export default function dealRoutes(app) {
     if (q1('SELECT 1 FROM reviews WHERE trip_id = ? AND author_company = ?', t.id, req.user.company_id)) throw bad('duplicate', 'Отзыв уже оставлен', 409);
     run('INSERT INTO reviews(trip_id, author_user, author_company, target_company, rating, text) VALUES(?, ?, ?, ?, ?, ?)',
       t.id, req.user.id, req.user.company_id, target, b.rating, b.text);
+    track(req, 'Review Left', { target: 'company', rating: b.rating, has_text: !!b.text });
     L.resetCompanyCache();
     notify(staffOf(target), { kind: 'review', title: 'О вашей компании оставили отзыв', body: 'Он станет виден, когда вы оставите свой отзыв по этому рейсу, или через 7 дней', link: `/trip/${t.id}` });
     res.json({ ok: true });

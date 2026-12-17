@@ -4,6 +4,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { ArrowRight, BadgeCheck, FileCheck2, Lock, MapPinned, MessageCircle, Phone, Send, Users } from 'lucide-react';
 import { api, ApiError, BODY_L, CARGO_L, fmtDates, getLang, Me, money, num, KIND_L, ROLE_HINT, ROLE_L, t, useApp, useLoad, waLink } from '../core';
 import { Field, LangSwitch, Logo, Select } from '../ui';
+import { track } from '../analytics';
 
 const CODES = [
   { value: '+7', label: '🇰🇿 +7' }, { value: '+998', label: '🇺🇿 +998' }, { value: '+996', label: '🇰🇬 +996' }, { value: '+992', label: '🇹🇯 +992' },
@@ -95,6 +96,7 @@ export default function AuthPage() {
   const smsButton = canSms || (!canTelegram && !canWhatsapp);
   const requestCode = (how: 'sms' | 'telegram' = via) =>
     run(async () => {
+      track('Login Started', { method: how });
       const r = await api('/auth/request-code', 'POST', how === 'telegram' ? { phone, via: 'telegram' } : { phone });
       setVia(how);
       setTgUrl(r.telegramUrl || '');
@@ -116,6 +118,7 @@ export default function AuthPage() {
   const verify = () => run(async () => confirmed(await api('/auth/verify', 'POST', { phone, code })));
   const requestWhatsapp = () =>
     run(async () => {
+      track('Login Started', { method: 'whatsapp' });
       const r = await api('/auth/request-code', 'POST', { phone, via: 'whatsapp', lang: getLang() });
       setWait(60);
       // без ссылки — у номера постоянный код (проверяющий магазина приложений): он вводится как обычный

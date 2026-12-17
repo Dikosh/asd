@@ -15,6 +15,7 @@ import { db, q, q1, run, insert } from './db.js';
 import * as L from './lib.js';
 import { BODY_RU, CARGO_RU, COMMON, PLACE, ai, aiOn, anthropic, budget, cleanListing, cleanSearch, consent, guard, scrub, todayKz } from './ai.js';
 import { marketRate } from './routes/listings.js';
+import { track } from './analytics.js';
 
 const { bad } = L;
 export const chatOn = () => aiOn() && process.env.AI_CHAT !== '0';
@@ -429,6 +430,7 @@ export default function assistantRoutes(app) {
       }
       const data = { ...(turn.search && { search: turn.search }), ...(turn.links.length && { links: turn.links }), ...(actionId && { action: actionId }) };
       const id = insert('INSERT INTO assistant_messages(user_id, role, text, data, memo) VALUES(?, ?, ?, ?, ?)', req.user.id, 'assistant', reply, JSON.stringify(data), turn.memo.join('; '));
+      track(req, 'AI Assistant Used', { mode: 'chat' });
       res.json({ messages: [messageOut(q1('SELECT * FROM assistant_messages WHERE id = ?', mine)), messageOut(q1('SELECT * FROM assistant_messages WHERE id = ?', id))] });
     } finally {
       busy.delete(req.user.id);
@@ -455,12 +457,14 @@ export default function assistantRoutes(app) {
     const mid = insert('INSERT INTO assistant_messages(user_id, role, text, data) VALUES(?, ?, ?, ?)', req.user.id, 'assistant', '', JSON.stringify({ done }));
     const message = messageOut(q1('SELECT * FROM assistant_messages WHERE id = ?', mid));
     if (!good) return res.status(r.status).json({ ...(r.data || { error: 'failed', message: 'Не получилось' }), message: r.data?.message || 'Не получилось', chat: message, action: actionOut(q1('SELECT * FROM assistant_actions WHERE id = ?', id)) });
+    track(req, 'AI Assistant Action', { result: 'confirmed' });
     res.json({ ok: true, result: r.data, chat: message, action: actionOut(q1('SELECT * FROM assistant_actions WHERE id = ?', id)) });
   });
 
   app.post('/api/assistant/actions/:id/cancel', L.auth, (req, res) => {
     on(req);
     run(`UPDATE assistant_actions SET status = 'cancelled' WHERE id = ? AND user_id = ? AND status = 'pending'`, String(req.params.id), req.user.id);
+    track(req, 'AI Assistant Action', { result: 'cancelled' });
     res.json({ ok: true, action: actionOut(q1('SELECT * FROM assistant_actions WHERE id = ? AND user_id = ?', String(req.params.id), req.user.id)) });
   });
 

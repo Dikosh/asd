@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { api, BODY_L, ROLE_L, t, useApp } from './core';
 import { LangSwitch } from './ui';
+import { track } from './analytics';
 
 type Item = { to: string; icon: ReactNode; label: string; n?: number };
 
@@ -155,7 +156,10 @@ export function SideMenu({ open, onClose }: { open: boolean; onClose: () => void
 export function ViewSwitch({ compact }: { compact?: boolean }) {
   const { me, setMe, act } = useApp();
   const cur = uiOf(me?.user.settings);
-  const pick = (ui: 'classic' | 'modern') => ui !== cur && act(async () => setMe(await api('/me', 'PATCH', { settings: { ui } })));
+  const pick = (ui: 'classic' | 'modern') => ui !== cur && act(async () => {
+    setMe(await api('/me', 'PATCH', { settings: { ui } }));
+    track('View Switched', { to: ui });
+  });
   return (
     <div className="view-switch" role="group" aria-label={t('Вид сайта')} title={compact ? t('Вид сайта') : undefined}>
       {!compact && <span className="muted small">{t('Вид')}</span>}

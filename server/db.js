@@ -269,6 +269,8 @@ addColumn('tg_links', 'used_at', 'TEXT');
 // new → pick (ждём число) → ok (можно входить); no — число не совпало, fail — ответить не удалось;
 // warned — на метку уже ответили отказом (срок вышел, не тот номер): с верного номера войти ещё можно, второго отказа не будет
 for (const c of ['wa_start', 'wa_pick', 'wa_lang', 'wa_state']) addColumn('login_codes', c, 'TEXT');
+// устройство и платформа Amplitude того, кто начал вход (server/analytics.js): WhatsApp подтверждает вход без его запроса
+for (const c of ['amp_device', 'amp_platform']) addColumn('login_codes', c, 'TEXT');
 db.exec(`CREATE INDEX IF NOT EXISTS login_codes_wa ON login_codes(wa_start) WHERE wa_start IS NOT NULL;`);
 addColumn('push_subs', 'sid', 'TEXT');
 addColumn('push_devices', 'sid', 'TEXT');

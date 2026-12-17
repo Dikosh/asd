@@ -15,6 +15,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { cityById, findPlace } from './geo.js';
 import { run } from './db.js';
 import * as L from './lib.js';
+import { track } from './analytics.js';
 
 const { bad } = L;
 export const ai = {
@@ -405,6 +406,7 @@ export default function aiRoutes(app) {
     const raw = await ask(LISTING_PROMPT(kind), content, LISTING_SCHEMA);
     const out = cleanListing(raw, kind, today.iso);
     if (!out.ok) throw bad('ai_nothing', 'Не нашли в тексте маршрута или груза — проверьте текст или заполните вручную', 422);
+    track(req, 'AI Assistant Used', { mode: 'form' });
     res.json(out);
   });
 
@@ -421,6 +423,7 @@ export default function aiRoutes(app) {
     budget('voice', stt.dailyMax);
     const text = await recognize(raw, ['kk', 'ru', 'en', 'zh'].includes(b.lang) ? b.lang : 'ru');
     if (!text) throw bad('voice_empty', 'Не расслышали — скажите ещё раз ближе к микрофону', 422);
+    track(req, 'AI Assistant Used', { mode: 'voice' });
     res.json({ text });
   });
 
@@ -434,6 +437,7 @@ export default function aiRoutes(app) {
     budget();
     const today = todayKz();
     const raw = await ask(SEARCH_PROMPT, [{ type: 'text', text: `Сегодня ${today.iso}, ${today.day}.\n\nФраза: ${scrub(text)}` }], SEARCH_SCHEMA);
+    track(req, 'AI Assistant Used', { mode: 'search' });
     res.json(cleanSearch(raw, today.iso));
   });
 }

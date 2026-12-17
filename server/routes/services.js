@@ -6,6 +6,7 @@ import { q, q1, run, insert, tx } from '../db.js';
 import { cityById } from '../geo.js';
 import * as L from '../lib.js';
 import { notify } from '../notify.js';
+import { track } from '../analytics.js';
 
 const { bad, parse, auth, staff } = L;
 
@@ -122,6 +123,7 @@ export default function serviceRoutes(app) {
       run(`INSERT INTO transactions(company_id, amount, kind, note) VALUES(?, ?, 'service', ?)`, req.user.company_id, -price, `Каталог услуг №${s.id} до ${until.slice(0, 10)}`);
       return until;
     });
+    track(req, 'Service Card Paid', { service_kind: s.category, price_kzt: price });
     res.json({ paidUntil: until });
   });
   // ---------- «Работали вместе» и отзывы по услугам ----------
@@ -174,6 +176,7 @@ export default function serviceRoutes(app) {
     const target = d.provider_company === req.user.company_id ? d.customer_company : d.provider_company;
     run('INSERT INTO service_reviews(deal_id, service_id, author_user, author_company, target_company, rating, text) VALUES(?, ?, ?, ?, ?, ?, ?)',
       d.id, d.service_id, req.user.id, req.user.company_id, target, b.rating, b.text);
+    track(req, 'Review Left', { target: 'service', rating: b.rating, has_text: !!b.text });
     notify(staffOf(target), { kind: 'review', title: 'О вашей компании оставили отзыв', body: 'Он станет виден, когда вы оставите свой отзыв, или через 7 дней', link: '/services?cat=deals' });
     res.json({ ok: true });
   });

@@ -26,6 +26,7 @@ import { startTelegram } from './telegram.js';
 import { forwardWebhook, handleWebhook, signed, wa } from './whatsapp.js';
 import { closeReview } from './review.js';
 import { syncSamples } from './samples.js';
+import { analyticsOn, flushAnalytics, track } from './analytics.js';
 
 // Что может менять водитель из команды: вести рейс и свои личные настройки. Остальное — сотрудники и владелец.
 // По ссылке водителя (/drive/…) право даёт сама ссылка, поэтому вошедшему водителю она тоже доступна.
@@ -40,6 +41,28 @@ const DRIVER_READ = [
 // адреса загрузки файлов: только здесь тело запроса может быть большим (до 8 МБ)
 const UPLOAD_PATHS = /^\/api\/(documents|chats\/\d+\/files|trips\/\d+\/files|drive\/[^/]+\/files|admin\/shippers(\/\d+)?|ai\/(listing|voice))$/;
 
+// Отказы, которые важны для аналитики (server/analytics.js): неудачный вход — по причине, упор в предел — по адресу-шаблону
+// (без номеров объявлений). Остальные ошибки проверки — это не поведение, а опечатки, их не пишем.
+const LOGIN_PATHS = { '/api/auth/request-code': 'request', '/api/auth/verify': 'verify', '/api/auth/whatsapp': 'whatsapp' };
+function trackRefusal(req, err) {
+  const path = req.originalUrl.split('?')[0];
+  const step = LOGIN_PATHS[path];
+  if (step) {
+    const via = req.body?.via;
+    const method = step === 'whatsapp' ? 'whatsapp' : step === 'request' ? (via === 'telegram' || via === 'whatsapp' ? via : 'sms') : undefined;
+    // «число не совпало» и «не удалось ответить» уже записал обработчик сообщений WhatsApp — экран лишь узнаёт об этом
+    if (err.code !== 'validation' && err.code !== 'wa_denied' && err.code !== 'wa_failed') track(req, 'Login Failed', { method, step, reason: err.code });
+    return;
+  }
+  // limit, rate_limit — пределы площадки; alert_limit и balance — упор в тариф или баланс (интерес к платному)
+  if (req.user && ['limit', 'rate_limit', 'alert_limit', 'balance'].includes(err.code)) {
+    track(req, 'Limit Hit', { code: err.code, route: `${req.method} ${req.baseUrl || ''}${req.route?.path || ''}` || 'unknown' });
+  }
+}
+
+// аналитика сайта (web/src/analytics.ts) отправляет события только на этот адрес Amplitude; выключена — адреса в списке нет
+const ANALYTICS_ORIGIN = analyticsOn ? ' https://api2.amplitude.com' : '';
+
 export function createApp() {
   const app = express();
   // Заголовкам X-Forwarded-* верим, только если сервер действительно стоит за прокси (TRUST_PROXY=1).
@@ -52,7 +75,7 @@ export function createApp() {
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader(
       'Content-Security-Policy',
-      `default-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org ${TILE_ORIGIN}; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`,
+      `default-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org ${TILE_ORIGIN}; style-src 'self' 'unsafe-inline'; connect-src 'self'${ANALYTICS_ORIGIN}; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`,
     );
     if (PROD) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
     next();
@@ -166,7 +189,10 @@ export function createApp() {
   // eslint-disable-next-line no-unused-vars
   app.use((err, _req, res, _next) => {
     if (res.headersSent) return res.destroy();
-    if (err instanceof HttpError) return res.status(err.status).json({ error: err.code, message: err.message, ...err.extra });
+    if (err instanceof HttpError) {
+      trackRefusal(_req, err);
+      return res.status(err.status).json({ error: err.code, message: err.message, ...err.extra });
+    }
     // большое тело на адресах загрузки — это файл больше допустимого: так и говорим
     if (err.type === 'entity.too.large') return res.status(413).json(UPLOAD_PATHS.test(_req.originalUrl.split('?')[0]) ? { error: 'file_size', message: 'Файл больше 5 МБ' } : { error: 'too_large', message: 'Слишком большой запрос' });
     if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'bad_json', message: 'Запрос повреждён — попробуйте ещё раз' });
@@ -305,7 +331,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       try { db.close(); } catch { /* база уже закрыта */ }
       process.exit(0);
     };
-    server.close(exit);
+    server.close(() => flushAnalytics().finally(exit));
     closeStreams();
     server.closeIdleConnections();
     setTimeout(exit, 4000).unref();

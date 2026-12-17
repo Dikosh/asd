@@ -15,6 +15,7 @@ import ListingPage from './pages/ListingPage';
 import Cabinet from './pages/Cabinet';
 import TripPage, { DrivePage, PublicTrack, sharesFromThisDevice, TripBeacon } from './pages/TripPage';
 import NotificationsPage from './pages/Notifications';
+import { analyticsUser, initAnalytics, trackScreen } from './analytics';
 // редкие страницы грузятся отдельными файлами, когда их открыли: первый экран на слабой связи легче
 const MarkedPage = lazy(() => import('./pages/Marked'));
 const CompanyPage = lazy(() => import('./pages/CompanyPage'));
@@ -333,6 +334,13 @@ function Layout() {
   );
 }
 
+/** Просмотр экрана — в аналитику шаблоном адреса (web/src/analytics.ts). */
+function ScreenTracker() {
+  const loc = useLocation();
+  useEffect(() => trackScreen(loc.pathname), [loc.pathname]);
+  return null;
+}
+
 function App() {
   const [meta, setMeta] = useState<Meta | null>(null);
   const [cities, setCities] = useState<City[]>([]);
@@ -349,6 +357,7 @@ function App() {
     Promise.all([api<Meta>('/meta'), api<Me | null>('/me'), api<any[][]>('/places'), loadLang(lang).catch(() => {})])
       .then(([m, u, rows]) => {
         setCities(rows.map(([id, ru, kz, en, country, lat, lon, region, zh]) => ({ id, ru, kz, en, zh: zh || en, country, lat, lon, region })));
+        initAnalytics(m.amplitude, m.amplitudeEnv);
         setMeta(m);
         setMeState(u);
       })
@@ -366,6 +375,11 @@ function App() {
     if (me) claimDrafts(me.user.id);
     if (me !== undefined) wasLogged.current = !!me;
   }, [me]);
+  // аналитика: кто вошёл и его свойства для разрезов (роль, вид, язык); вышел — анонимное устройство
+  const meKey = me ? `${me.user.id}:${me.user.role}:${me.user.companyRole}:${me.company.verified}:${me.company.pro}:${me.user.settings?.ui}` : String(me);
+  useEffect(() => {
+    if (me !== undefined) analyticsUser(me, lang);
+  }, [meKey, lang]); // eslint-disable-line react-hooks/exhaustive-deps
   // Уведомления сервер пишет на языке из настроек человека. Язык, выбранный до входа, он не знает,
   // поэтому после входа (и при каждой смене языка) сообщаем его серверу.
   const myId = me?.user.id;
@@ -426,6 +440,7 @@ function App() {
   return (
     <Ctx.Provider value={ctx}>
       <div key={lang} className="root">
+        <ScreenTracker />
         <Suspense fallback={<div className="splash"><Logo /><Loading /></div>}>
         <Routes>
           <Route path="/t/:token" element={<PublicTrack />} />

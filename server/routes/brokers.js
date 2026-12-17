@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { q, q1, run, insert, tx } from '../db.js';
 import * as L from '../lib.js';
 import { notify } from '../notify.js';
+import { track } from '../analytics.js';
 
 const { bad, parse, auth, staff } = L;
 
@@ -199,6 +200,7 @@ export default function brokerRoutes(app) {
     const target = j.broker_company === req.user.company_id ? j.customer_company : j.broker_company;
     run('INSERT INTO broker_reviews(job_id, author_user, author_company, target_company, rating, text) VALUES(?, ?, ?, ?, ?, ?)',
       j.id, req.user.id, req.user.company_id, target, b.rating, b.text);
+    track(req, 'Review Left', { target: 'broker', rating: b.rating, has_text: !!b.text });
     notify(staffOf(target), { kind: 'review', title: 'О вашей компании оставили отзыв', body: 'Он станет виден, когда вы оставите свой отзыв, или через 7 дней', link: '/cabinet/trips' });
     res.json({ ok: true });
   });

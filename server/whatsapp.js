@@ -17,6 +17,7 @@ import crypto from 'node:crypto';
 import { q, q1, run } from './db.js';
 import { rateLimit } from './lib.js';
 import { notify } from './notify.js';
+import { track } from './analytics.js';
 
 const env = (k) => (process.env[k] || '').trim();
 /** Настройки; адрес API подменяется в тестах. */
@@ -109,6 +110,8 @@ export function signed(raw, header) {
 }
 
 const set = (ticket, state) => run('UPDATE login_codes SET wa_state = ? WHERE ticket = ?', state, ticket);
+/** Вход не удался — в аналитику от имени устройства, с которого его начали (server/analytics.js). */
+const failed = (row, reason) => track({ deviceId: row.amp_device, platform: row.amp_platform }, 'Login Failed', { method: 'whatsapp', reason });
 
 /** Одно входящее сообщение. Meta может прислать его повторно: каждое состояние проходит только вперёд. */
 export async function handleMessage(m) {
@@ -118,12 +121,13 @@ export async function handleMessage(m) {
   // номер — ровно тот, что поставил WhatsApp (полный международный); местные записи здесь не разбираются
   const phone = /^\d{8,15}$/.test(m.from || '') ? '+' + m.from : null;
   if (start) {
-    const row = q1(`SELECT ticket, phone, known, expires, wa_state AS state, wa_lang AS lang FROM login_codes WHERE wa_start = ? AND channel = 'wa'`, start);
+    const row = q1(`SELECT ticket, phone, known, expires, wa_state AS state, wa_lang AS lang, amp_device, amp_platform FROM login_codes WHERE wa_start = ? AND channel = 'wa'`, start);
     // чужая, уже использованная или выдуманная метка. warned — на эту метку уже ответили «срок вышел» или «не тот номер»
     if (!row || (row.state !== 'new' && row.state !== 'warned')) return;
     // человек скрыл номер в WhatsApp: вместо номера приходит внутренний идентификатор, подтвердить нечего
     if (!phone) {
       set(row.ticket, 'fail');
+      failed(row, 'wa_hidden');
       return m.from_user_id ? reply({ recipient: m.from_user_id }, text('hidden', row.lang)) : undefined;
     }
     const to = { to: phone };
@@ -132,19 +136,24 @@ export async function handleMessage(m) {
     if (row.expires < Date.now() || row.phone !== phone) {
       if (row.state === 'warned') return;
       set(row.ticket, 'warned');
+      failed(row, row.expires < Date.now() ? 'wa_expired' : 'wa_mismatch');
       return reply(to, text(row.expires < Date.now() ? 'expired' : 'mismatch', row.lang));
     }
     if (row.known) return set(row.ticket, 'ok');
     set(row.ticket, 'pick');
-    if (!(await reply(to, text('pick', row.lang)))) set(row.ticket, 'fail');
+    if (!(await reply(to, text('pick', row.lang)))) {
+      set(row.ticket, 'fail');
+      failed(row, 'wa_failed');
+    }
     return;
   }
   const pick = /^\s*(\d{2})\s*$/.exec(body)?.[1];
   if (!pick || !phone) return;
-  const row = q1(`SELECT ticket, wa_pick AS pick, wa_lang AS lang FROM login_codes WHERE phone = ? AND channel = 'wa' AND wa_state = 'pick' AND expires > ? ORDER BY created_at DESC, rowid DESC LIMIT 1`, phone, Date.now());
+  const row = q1(`SELECT ticket, wa_pick AS pick, wa_lang AS lang, amp_device, amp_platform FROM login_codes WHERE phone = ? AND channel = 'wa' AND wa_state = 'pick' AND expires > ? ORDER BY created_at DESC, rowid DESC LIMIT 1`, phone, Date.now());
   if (!row) return;
   if (row.pick === pick) return set(row.ticket, 'ok');
   // не совпало — закрываем все ожидающие входы этого номера: число нельзя подбирать
+  failed(row, 'wa_denied');
   run(`UPDATE login_codes SET wa_state = 'no' WHERE phone = ? AND channel = 'wa' AND wa_state IN ('new', 'warned', 'pick')`, phone);
   return reply({ to: phone }, text('wrong', row.lang));
 }

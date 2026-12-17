@@ -10,6 +10,7 @@ import { fcmAccount } from '../fcm.js';
 import { declineOrphanResponses, marketRate, priceSamples } from './listings.js';
 import { loadRates } from '../rates.js';
 import * as L from '../lib.js';
+import { track } from '../analytics.js';
 
 const { bad, parse, auth } = L;
 const id = (req) => Number(req.params.id);
@@ -146,6 +147,7 @@ export default function extraRoutes(app) {
         inv.company_id, inv.role === 'driver' ? 'driver' : 'manager', inv.role, inv.company_id, req.user.id);
       run('DELETE FROM invites WHERE id = ?', inv.id);
     });
+    track(req, 'Team Invite Accepted', { role: inv.role === 'driver' ? 'driver' : 'manager', existing_user: true });
     res.json({ ok: true });
   });
   app.post('/api/team/invite', auth, L.owner, (req, res) => {
@@ -178,6 +180,7 @@ export default function extraRoutes(app) {
     const owners = q(`SELECT id FROM users WHERE company_id = ? AND company_role = 'owner'`, req.user.company_id).map((u) => u.id);
     notify(owners, { kind: 'system', title: 'В команду приглашён новый человек', body: 'Номер {phone}. Если это сделали не вы, отмените приглашение в разделе «Команда» и выйдите на всех устройствах.', vars: { phone }, link: '/cabinet/team' });
     // зарегистрирован ли номер, ответ не сообщает: иначе по нему можно проверять чужую клиентскую базу
+    track(req, 'Team Invite Sent', { role: b.role });
     res.json({ id: inviteId });
   });
   app.delete('/api/team/invites/:id', auth, L.owner, (req, res) => {
@@ -220,6 +223,7 @@ export default function extraRoutes(app) {
       run(`UPDATE companies SET balance = balance - ?, plan = 'pro', plan_until = ? WHERE id = ?`, L.PLAN.price, until, req.user.company_id);
       run(`INSERT INTO transactions(company_id, amount, kind, note) VALUES(?, ?, 'plan', ?)`, req.user.company_id, -L.PLAN.price, `Тариф Pro до ${until.slice(0, 10)}`);
     });
+    track(req, 'Plan Purchased', { plan: 'pro', days: L.PLAN.days, price_kzt: L.PLAN.price });
     res.json(L.meOut(req.user));
   });
 

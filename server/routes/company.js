@@ -9,6 +9,7 @@ import * as L from '../lib.js';
 import { SAMPLES_ON } from '../samples.js';
 import { notify } from '../notify.js';
 import { checkSigner, ecpOn, newNonce, takeNonce, verifyCms } from '../ecp.js';
+import { track } from '../analytics.js';
 
 const { bad, parse, auth, owner, staff } = L;
 const MIME = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
@@ -225,6 +226,7 @@ export default function companyRoutes(app) {
     // модераторы узнают о заявке сразу: клиенту обещан ответ в течение рабочего дня. Повторная отправка той же заявки молчит
     if (c.verified !== 'pending')
       for (const a of q('SELECT id FROM users WHERE is_admin = 1')) notify(a.id, { kind: 'system', title: 'Новая заявка на проверку компании', body: c.name, link: '/cabinet/admin' });
+    if (c.verified !== 'pending') track(req, 'Company Verification Requested', { method: 'documents' });
     res.json({ ok: true });
   });
 
@@ -276,6 +278,7 @@ export default function companyRoutes(app) {
     notify(q('SELECT id FROM users WHERE company_id = ?', c.id).map((u) => u.id), {
       kind: 'system', title: 'Компания проверена', body: 'В объявлениях появилась отметка «Проверена».', link: '/cabinet/profile',
     });
+    track(req, 'Company Verification Requested', { method: 'ecp', result: 'verified' });
     res.json({ ok: true });
   });
 

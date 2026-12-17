@@ -9,6 +9,10 @@ import { toKzt } from '../rates.js';
 import { contactAllowed } from '../contacts.js';
 import { feedListing, feedLinked, feedUrl } from '../tgfeed.js';
 import * as L from '../lib.js';
+import { track } from '../analytics.js';
+
+/** Страна точки маршрута для аналитики: страны, а не города — чтобы видеть направления, не раскрывая конкретные места. */
+const countryOf = (id) => cityById.get(id)?.country;
 
 const { bad, parse, auth, staff } = L;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -554,6 +558,7 @@ export default function listingRoutes(app) {
     if ((b.notify || b.tg) && subsCount(req.user) >= limit)
       throw L.tbad('alert_limit', 'На вашем тарифе доступно подписок: {n}. Снимите галочку уведомлений или подключите тариф Pro.', { n: limit }, 402);
     const id = insert('INSERT INTO searches(user_id, kind, name, params, notify, tg) VALUES(?, ?, ?, ?, ?, ?)', req.user.id, b.kind, b.name, JSON.stringify(b.params), b.notify ? 1 : 0, b.tg ? 1 : 0);
+    track(req, 'Saved Search Created', { kind: b.kind, push: b.notify, telegram: b.tg });
     res.json({ id, notify: b.notify, tg: b.tg, ...(b.tg ? { telegram: tgState(req.user) } : {}) });
   });
   app.patch('/api/searches/:id', auth, (req, res) => {
@@ -567,6 +572,7 @@ export default function listingRoutes(app) {
     if ((next.notify || next.tg) && !(cur.notify || cur.tg) && subsCount(req.user, id) >= limit)
       throw L.tbad('alert_limit', 'На вашем тарифе доступно подписок: {n}. Тариф Pro снимает ограничение.', { n: limit }, 402);
     run('UPDATE searches SET notify = ?, tg = ? WHERE id = ? AND user_id = ?', next.notify ? 1 : 0, next.tg ? 1 : 0, id, req.user.id);
+    track(req, 'Saved Search Updated', { push: next.notify, telegram: next.tg });
     res.json({ ok: true, ...next, ...(next.tg ? { telegram: tgState(req.user) } : {}) });
   });
   app.delete('/api/searches/:id', auth, (req, res) => {
@@ -631,6 +637,11 @@ export default function listingRoutes(app) {
     );
     saveContacts(id, b);
     res.json({ id });
+    track(req, 'Listing Created', {
+      kind: b.kind, trucks: b.trucks, customs: !!b.flags?.includes('customs'), has_rate: !!b.rate,
+      from_country: countryOf(b.points[0]), to_country: countryOf(b.points[b.points.length - 1]),
+      ai_filled: !!b.aiFilled, repost: !!b.parentTripId,
+    });
     if (L.isReviewCompany(c)) return; // объявление проверяющего настоящим людям не рассылается
     try {
       alertSubscribers(id, req.user);
@@ -713,6 +724,7 @@ export default function listingRoutes(app) {
     // у закрытого объявления поднятие в топ снимается: метка «В топе» у него только сбивает с толку
     run(`UPDATE listings SET status = ?, closed_at = ?, boosted_until = CASE WHEN ? = 'active' THEN boosted_until ELSE NULL END WHERE id = ?`, status, status === 'active' ? null : L.now(), status, l.id);
     if (status !== 'active') declineOrphanResponses(l.id);
+    if (status !== l.status) track(req, 'Listing Status Changed', { kind: l.kind, status, from: l.status });
     res.json({ ok: true });
   });
   app.post('/api/listings/:id/boost', auth, staff, (req, res) => {
@@ -734,6 +746,7 @@ export default function listingRoutes(app) {
       }
       run('UPDATE listings SET boosted_until = ? WHERE id = ?', new Date(Date.now() + 24 * 3600_000).toISOString(), l.id);
     });
+    track(req, 'Listing Boosted', { kind: l.kind });
     res.json({ ok: true });
   });
 
@@ -758,6 +771,8 @@ export default function listingRoutes(app) {
       }
       const first = run('INSERT OR IGNORE INTO listing_views(listing_id, user_id, day) VALUES(?, ?, ?)', id, req.user.id, L.today()).changes;
       if (first) run('UPDATE listings SET views = views + 1 WHERE id = ?', id);
+      // один раз в сутки на человека и объявление, как счётчик просмотров: повторные открытия — не новые интересы
+      if (first) track(req, 'Listing Viewed', { kind: q1('SELECT kind FROM listings WHERE id = ?', id)?.kind, contact: contactLimit ? 'limit' : contact ? 'shown' : 'closed', related });
     }
     const [l] = L.listings(req.user, 'l.id = :id', { id }, '', { contact });
     const market = marketRate(l.kind, { exceptId: l.id, bodyType: l.bodyType, km: l.distanceKm, weight: l.weight, fromId: l.fromId, toId: l.toId });

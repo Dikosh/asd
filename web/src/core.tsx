@@ -1,5 +1,6 @@
 // Ядро клиента: API, типы, язык, справочники, форматирование, контекст приложения.
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { analyticsDevice } from './analytics';
 
 // ---------- типы ----------
 export interface City { id: string; ru: string; kz: string; en: string; zh: string; country: string; lat: number; lon: number; region: string }
@@ -37,7 +38,7 @@ export type Kind = 'cargo' | 'truck' | 'relocation';
 export interface Meta {
   demo: boolean; cities: City[]; roles: string[]; body: string[]; cargo: string[]; loading: string[]; pay: string[]; currencies: string[];
   stages: string[]; docKinds: string[]; boostPrice: number; flags: string[]; places: number; relocVehicles: string[]; licenses: string[];
-  login?: { sms: boolean; telegram: string; whatsapp?: boolean }; support: { phone: string; telegram: string; hours: string }; tiles: { url: string; attribution: string }; limits: { activeFree: number; activePro: number; boostsPro: number };
+  login?: { sms: boolean; telegram: string; whatsapp?: boolean }; amplitude?: string; amplitudeEnv?: string; support: { phone: string; telegram: string; hours: string }; tiles: { url: string; attribution: string }; limits: { activeFree: number; activePro: number; boostsPro: number };
   ai?: boolean; // помощник ИИ подключён (server/ai.js)
   voice?: boolean; // кнопка «Сказать» (Yandex SpeechKit)
   ecp?: boolean; // проверка компании подписью ЭЦП через NCALayer
@@ -99,9 +100,14 @@ export const RULE_L: Record<string, string> = {
 export async function api<T = any>(url: string, method = 'GET', body?: unknown): Promise<T> {
   let res: Response;
   try {
+    // X-Ovi-Client и номер устройства Amplitude — чтобы серверные события (вход, объявления) легли в историю этого человека
+    const headers: Record<string, string> = { 'X-Ovi-Client': 'web' };
+    const device = analyticsDevice();
+    if (device) headers['X-Amp-Device'] = device;
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
     res = await fetch('/api' + url, {
       method,
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       credentials: 'same-origin',
     });

@@ -9,10 +9,13 @@ import { Chips, CitySelect, Empty, Field, Loading, LoadError, MapView, Modal, Se
 import { ListingCard, ListingRow, RouteTitle } from '../listing';
 import { AiSearch, AiSearchBox } from '../ai';
 import { uiOf } from '../sidemenu';
+import { track } from '../analytics';
 
 type Filter = Record<string, string>;
 type View = 'list' | 'map';
 type Result = { total: number; items: Listing[] };
+/** Последние условия, ушедшие в аналитику: возврат на экран с теми же условиями — не новый поиск. */
+let trackedQuery = '';
 
 // те же имена, что принимает API (FILTER_KEYS на сервере), — ссылки вида /search/cargo?flags=customs работают как есть
 const KEYS = ['from', 'to', 'via', 'radius', 'rTo', 'actual', 'fromCountry', 'toCountry', 'dateFrom', 'dateTo', 'body', 'cargoType', 'wMin', 'wMax', 'vMin', 'vMax', 'loading',
@@ -194,6 +197,13 @@ export default function SearchPage() {
     return data;
   }, [query, limit]);
   const data = res.data ?? (lastResult?.query === query ? lastResult.data : null);
+  // поиск в аналитику — раз на новые условия, когда пришла выдача: не на каждую букву, «Обновлять» и «Показать ещё»
+  useEffect(() => {
+    if (res.data && lastResult?.query === query && trackedQuery !== query) {
+      trackedQuery = query;
+      track('Search Performed', { kind, has_from: !!debounced.from, has_to: !!debounced.to, filters: Object.keys(debounced).length, results: res.data.total, view: uiOf(me?.user.settings) });
+    }
+  }, [res.data, query]); // eslint-disable-line react-hooks/exhaustive-deps
   // «Обновлять»: выдача сама перечитывается раз в минуту, пока вкладка открыта, — как на привычных биржах; выбор запоминается
   const [live, setLive] = useState(() => { try { return localStorage.getItem('search.live') === '1'; } catch { return false; } });
   const toggleLive = (on: boolean) => { setLive(on); try { localStorage.setItem('search.live', on ? '1' : '0'); } catch { /* приватный режим */ } };
