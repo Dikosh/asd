@@ -1,8 +1,8 @@
 // Страница компании: проверка контрагента — рейтинг, отзывы, документы, чёрный список.
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, BadgeCheck, Ban, EyeOff, FileCheck2, Flag, Handshake, ShieldAlert, ShieldCheck } from 'lucide-react';
-import { api, Company, DOC_L, fmtDate, Listing, ROLE_L, t, useApp, useLoad } from '../core';
+import { ArrowLeft, Ban, EyeOff, FileCheck2, Flag, Handshake, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { api, Company, fmtDate, Listing, ROLE_L, t, useApp, useLoad } from '../core';
 import { CompanyBadge, Empty, Field, indicatorInfo, Loading, Modal, ReasonModal, Stars } from '../ui';
 import { ReviewItem, ReviewList } from '../reviews';
 import { ComplaintModal, ContactButtons, ListingCard } from '../listing';
@@ -87,10 +87,8 @@ export default function CompanyPage() {
 
         <aside className="stack">
           <div className="card stack-s">
-            <b>{t('Проверка')}</b>
-            <div className="check"><span className={c.verified === 'verified' ? 'ok' : 'no'}><BadgeCheck size={17} /></span>{c.verified === 'verified' ? t('Компания проверена модератором') : t('Компания ещё не прошла проверку документов.')}</div>
-            <div className="check"><span className={c.binValid ? (c.verified === 'verified' ? 'ok' : '') : 'no'}><FileCheck2 size={17} /></span>{c.bin ? `${t('БИН')} ${c.bin} — ${c.binValid ? (c.verified === 'verified' ? t('подтверждён документами') : t('указан компанией, документами не подтверждён')) : t('некорректен')}` : t('БИН не указан')}</div>
-            {c.documents.map((d) => <div className="check" key={d}><span className="ok"><FileCheck2 size={17} /></span>{t(DOC_L[d])}: {t('Принят').toLowerCase()}</div>)}
+            <b>{t('О компании')}</b>
+            <div className="check"><span className={c.binValid ? '' : 'no'}><FileCheck2 size={17} /></span>{c.bin ? `${t('БИН')} ${c.bin}${c.binValid ? '' : ` — ${t('некорректен')}`}` : t('БИН не указан')}</div>
             <div className="check"><span className={c.blacklist.length ? 'bad' : 'ok'}><Ban size={17} /></span>{c.blacklist.length ? t('Записей в чёрном списке: {n}', { n: c.blacklist.length }) : t('В чёрном списке не значится')}
               {c.blacklist.length > c.blacklisted && <span className="muted small"> · {t('в индикаторе учитываются только записи от проверенных компаний: {n}', { n: c.blacklisted })}</span>}</div>
           </div>

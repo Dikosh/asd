@@ -354,9 +354,25 @@ export const LOADING_L: Record<string, string> = { top: 'Верхняя', rear: 
 export const PAY_L: Record<string, string> = { prepay: 'С предоплатой', cash: 'Наличными', card: 'На карту', cashless_vat: 'Безнал с НДС', cashless_novat: 'Безнал без НДС' };
 export const ROLE_L: Record<string, string> = { customer: 'Заказчик', carrier: 'Перевозчик', logist: 'Логист', broker: 'Брокер', driver: 'Водитель' };
 export const ROLE_HINT: Record<string, string> = {
-  customer: 'Размещаю грузы и ищу транспорт', carrier: 'Размещаю транспорт и ищу грузы', logist: 'Экспедитор или логист: организую перевозки для заказчиков',
+  customer: 'Размещаю грузы и ищу транспорт', carrier: 'Размещаю транспорт и ищу грузы', logist: 'Логист, экспедитор или владелец груза: размещаю грузы и ищу транспорт',
   broker: 'Оформляю таможню и документы', driver: 'Ищу работу или рейсы',
 };
+/** Участники в разделе «Работа»: кого можно найти по городу (вид компании → заголовок и пояснение). */
+export const WORK_ROLES: Record<string, [string, string]> = {
+  logist: ['Логисты и экспедиторы', 'Организуют перевозки, дают грузы в своём городе'],
+  carrier: ['Перевозчики', 'Компании и ИП со своими машинами'],
+  driver: ['Водители', 'Ищут рейсы и работу'],
+  broker: ['Таможенные брокеры', 'Оформляют таможню и документы'],
+};
+/** Помощник ИИ (заполнение, поиск фразой, голос, чат) скрыт по решению владельца (20.12.2026). Вернуть — true. */
+const AI_VISIBLE = false;
+/** Настройки площадки, какими их видит интерфейс: без ИИ и без роли «Заказчик» в выборе
+ *  (груз размещает логист; у кого эта роль уже есть, работают как раньше). */
+export const visibleMeta = (m: Meta): Meta => ({
+  ...m,
+  ...(AI_VISIBLE ? {} : { ai: false, voice: false, chat: false }),
+  roles: m.roles.filter((r) => r !== 'customer'),
+});
 export const STAGE_L: Record<string, string> = {
   planned: 'Рейс назначен', to_loading: 'Еду на погрузку', loading: 'Погрузка', in_transit: 'В пути', unloading: 'Выгрузка', delivered: 'Доставлено',
 };

@@ -3,11 +3,11 @@ import { ViewSwitch } from '../sidemenu';
 import { Fragment, ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowLeft, BadgeCheck, BarChart3, Ban, Bookmark, Briefcase, Building, Building2, Calculator, CarFront, Megaphone, ChevronRight, Clock, FileCheck2, FileText, Flag, Handshake, Inbox, LifeBuoy, LogOut, MessageSquare, Paperclip, Pencil, Plus,
-  Route as RouteIcon, Search, Send, Settings, Share2, ShieldCheck, Trash2, TrendingUp, Truck, Upload, UserRound, Users, UsersRound, Wallet,
+  ArrowLeft, BadgeCheck, BarChart3, Ban, Bookmark, Briefcase, Building, Building2, Calculator, Megaphone, ChevronRight, Clock, FileCheck2, FileText, Flag, Handshake, Inbox, LifeBuoy, LogOut, MessageSquare, Paperclip, Pencil, Plus,
+  Route as RouteIcon, Search, Send, Settings, Share2, ShieldCheck, Trash2, Truck, Upload, UserRound, Users, UsersRound, Wallet,
 } from 'lucide-react';
 import { EcpError, signWithNcaLayer } from '../ecp';
-import { api, companyTitle, deviceKind, BODY_L, Company, DOC_L, fmtDate, fmtStamp, fmtTime, fmtWhen, KIND_L, LOADING_L, Me, money, num, opts, prepareUpload, ROLE_L, t, Trip, useApp, useEvent, useLoad } from '../core';
+import { api, companyTitle, deviceKind, BODY_L, Company, DOC_L, fmtDate, fmtStamp, fmtTime, fmtWhen, KIND_L, LOADING_L, Me, money, num, opts, prepareUpload, ROLE_L, t, Trip, useApp, useEvent, useLoad, WORK_ROLES } from '../core';
 import { Chips, CitySelect, CompanyBadge, Empty, Field, LangSwitch, Linkify, Loading, Modal, Select, Tabs, ReasonModal } from '../ui';
 import { TripSummary } from './TripPage';
 import { ComplaintModal, ContactButtons } from '../listing';
@@ -75,10 +75,8 @@ export default function Cabinet() {
           <Link to="/marked"><Bookmark size={19} /><span>{t('Отмеченные')}</span><ChevronRight size={16} className="chev" /></Link>
           <Link to="/jobs"><Briefcase size={19} /><span>{t('Работа')}</span><ChevronRight size={16} className="chev" /></Link>
           {/* на телефоне верхнее меню «Ещё» скрыто — эти разделы открываются отсюда */}
-          {!driver && <Link to="/relocation"><CarFront size={19} /><span>{t('Перегон')}</span><ChevronRight size={16} className="chev" /></Link>}
           {!driver && <Link to="/services"><Megaphone size={19} /><span>{t('Услуги')}</span><ChevronRight size={16} className="chev" /></Link>}
           {(meta.stats.shippers > 0 || me!.user.isAdmin) && <Link to="/shippers"><Building size={19} /><span>{t('Заказчики')}</span><ChevronRight size={16} className="chev" /></Link>}
-          <Link to="/prices"><TrendingUp size={19} /><span>{t('Цены')}</span><ChevronRight size={16} className="chev" /></Link>
           <Link to="/tools"><Calculator size={19} /><span>{t('Инструменты')}</span><ChevronRight size={16} className="chev" /></Link>
           <Link to="/help"><LifeBuoy size={19} /><span>{t('Помощь')}</span><ChevronRight size={16} className="chev" /></Link>
         </div>
@@ -310,7 +308,7 @@ function Responses() {
       {r.vehicleBrand && <p className="muted small"><Truck size={13} /> {[r.vehicleBrand, r.vehiclePlate].filter(Boolean).join(', ')}</p>}
       <div className="row between wrap">
         <span className="muted small">
-          {tab === 'incoming' ? <><Link to={`/company/${r.companyId}`}>{r.companyName}</Link> · {t(ROLE_L[r.companyKind])}{r.companyVerified === 'verified' ? ` · ${t('Проверена')}` : ''}{r.companyRating != null ? ` · ★ ${r.companyRating.toFixed(1)}` : ''}</> : <Link to={`/company/${r.ownerCompanyId}`}>{r.ownerCompany}</Link>}
+          {tab === 'incoming' ? <><Link to={`/company/${r.companyId}`}>{r.companyName}</Link> · {t(ROLE_L[r.companyKind])}{r.companyRating != null ? ` · ★ ${r.companyRating.toFixed(1)}` : ''}</> : <Link to={`/company/${r.ownerCompanyId}`}>{r.ownerCompany}</Link>}
           {' · '}{r.price ? money(r.price, r.currency) : t('Без предложения цены')} · {fmtWhen(r.createdAt)}
         </span>
         <div className="row wrap">
@@ -745,19 +743,21 @@ function Catalog() {
   const [q, setQ] = useState(new URLSearchParams(loc.search).get('q') || '');
   const [kind, setKind] = useState(new URLSearchParams(loc.search).get('kind') || '');
   const [city, setCity] = useState<string | null>(null);
-  // пункт бокового меню «Логисты по городам» открывает тот же каталог с ?kind=logist — переключаемся и без перезагрузки
+  // роли в разделе «Работа» открывают тот же каталог с ?kind=… — переключаемся и без перезагрузки
   useEffect(() => {
     const p = new URLSearchParams(loc.search);
     setKind(p.get('kind') || '');
     if (p.get('q')) setQ(p.get('q')!);
   }, [loc.search]);
   const { data, loading } = useLoad(() => api<(Company & { cityId: string | null; bin: string | null })[]>(`/companies?${new URLSearchParams({ q, kind, city: city || '' })}`), [q, kind, city]);
-  const logists = kind === 'logist';
+  // открыли из «Работы»: заголовок — по роли
+  const work = WORK_ROLES[kind];
   return (
     <div className="stack">
-      <h1 className="page-title">{logists ? t('Логисты по городам') : t('Проверка компаний')}</h1>
-      <p className="muted">{logists
+      <h1 className="page-title">{work ? t(work[0]) : t('Проверка компаний')}</h1>
+      <p className="muted">{kind === 'logist'
         ? t('Оказались в чужом городе и нужен груз? Выберите город — покажем логистов и экспедиторов, которые там работают.')
+        : work ? t('Выберите город — покажем, кто там работает.')
         : t('Проверяйте контрагента до сделки: сколько рейсов выполнено, какая оценка, есть ли записи в чёрном списке.')}</p>
       <div className="row wrap catalog-filter">
         <div className="search-input grow"><Search size={17} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Название, БИН или телефон')} inputMode="search" /></div>
@@ -770,7 +770,7 @@ function Catalog() {
             <Link to={`/company/${c.id}`} className="card line" key={c.id}>
               <div className="grow">
                 <CompanyBadge c={c} link={false} />
-                <div className="muted small">{c.verified === 'verified' ? `${t('Проверена')} · ` : ''}{t(ROLE_L[c.kind])}{c.cityId ? ` · ${cityName(c.cityId)}` : ''}{c.bin ? ` · ${t('БИН')} ${c.bin}` : ''}</div>
+                <div className="muted small">{t(ROLE_L[c.kind])}{c.cityId ? ` · ${cityName(c.cityId)}` : ''}{c.bin ? ` · ${t('БИН')} ${c.bin}` : ''}</div>
               </div>
               <div className="cat-stats"><b>{c.trips}</b><span>{t('рейсов')}</span></div>
               <div className="cat-stats"><b>{c.reviews}</b><span>{t('отзывов')}</span></div>
@@ -875,15 +875,6 @@ function SettingsTab() {
         <h3>{t('Согласия')}</h3>
         <label className="switch">{toggle('showPhone', true)}<span>{t('Показывать мой телефон в объявлениях')}</span></label>
         <label className="switch">{toggle('news', false)}<span>{t('Получать новости платформы')}</span></label>
-        {s.aiConsent && (
-          <>
-            <label className="switch">
-              <input type="checkbox" checked onChange={() => act(async () => setMe(await api<Me>('/me', 'PATCH', { settings: { aiConsent: false } })))} />
-              <span>{t('Помощник ИИ: разбор текста заявок и поиска')}</span>
-            </label>
-            <p className="muted small">{t('Отключите, чтобы отозвать согласие. Помощник снова спросит его перед следующим разбором.')}</p>
-          </>
-        )}
       </div>
       <div className="row wrap">
         <button className="btn ghost danger" onClick={() => act(async () => { await api('/auth/logout', 'POST', {}); setMe(null); })}><LogOut size={16} /> {t('Выйти из аккаунта')}</button>

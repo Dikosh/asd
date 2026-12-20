@@ -38,7 +38,7 @@ export default function AuthPage() {
   const [invite, setInvite] = useState<Invite | null>(null);
   const [join, setJoin] = useState(true);
   const [accept, setAccept] = useState(false);
-  const [reg, setReg] = useState({ name: '', email: '', companyName: '', companyForm: '', role: 'customer' });
+  const [reg, setReg] = useState({ name: '', email: '', companyName: '', companyForm: '', role: 'logist' });
   const [busy, setBusy] = useState(false);
   // повторная отправка кода — не чаще раза в минуту
   const [wait, setWait] = useState(0);
@@ -182,8 +182,8 @@ export default function AuthPage() {
 
   const features = [
     { icon: <MapPinned size={22} />, title: t('GPS-рейсы'), text: t('Заказчик видит машину на карте и этап пути, получатель — по ссылке без регистрации.') },
-    { icon: <BadgeCheck size={22} />, title: t('Проверенные компании'), text: t('БИН, документы, рейтинг по отзывам и чёрный список — до начала сделки.') },
-    { icon: <Users size={22} />, title: t('Все участники в одном месте'), text: t('Заказчик, перевозчик, логист, брокер и водитель работают в одной системе.') },
+    { icon: <BadgeCheck size={22} />, title: t('Понятно, с кем работаете'), text: t('Рейтинг, отзывы после каждого рейса и чёрный список.') },
+    { icon: <Users size={22} />, title: t('Все участники в одном месте'), text: t('Перевозчик, логист, экспедитор, брокер и водитель работают в одной системе.') },
     { icon: <FileCheck2 size={22} />, title: t('Сделка под контролем'), text: t('Отклик, чат, рейс, статус и отзыв — в одной цепочке, ничего не теряется.') },
   ];
 

@@ -19,17 +19,18 @@ let trackedQuery = '';
 
 // те же имена, что принимает API (FILTER_KEYS на сервере), — ссылки вида /search/cargo?flags=customs работают как есть
 const KEYS = ['from', 'to', 'via', 'radius', 'rTo', 'actual', 'fromCountry', 'toCountry', 'dateFrom', 'dateTo', 'body', 'cargoType', 'wMin', 'wMax', 'vMin', 'vMax', 'loading',
-  'rateMin', 'rateMax', 'currency', 'pay', 'flags', 'adr', 'withRate', 'verified', 'noRed', 'direct', 'partners', 'fresh', 'intl', 'sort'];
+  'rateMin', 'rateMax', 'currency', 'pay', 'flags', 'withRate', 'noRed', 'direct', 'partners', 'fresh', 'intl', 'sort'];
 // простой поиск — маршрут, кузов, вес, объём, дата; остальное спрятано за «Расширенный поиск»
-const EXTRA = ['cargoType', 'verified', 'noRed', 'loading', 'rateMin', 'rateMax', 'currency', 'pay', 'fromCountry', 'toCountry', 'flags', 'direct', 'partners', 'fresh', 'withRate', 'adr', 'intl'];
+const EXTRA = ['cargoType', 'noRed', 'loading', 'rateMin', 'rateMax', 'currency', 'pay', 'fromCountry', 'toCountry', 'flags', 'direct', 'partners', 'fresh', 'withRate', 'intl'];
 // общие условия, которые переносятся между «груз» и «транспорт»
-const SHARED = ['from', 'to', 'via', 'radius', 'rTo', 'actual', 'dateFrom', 'dateTo', 'body', 'wMin', 'wMax', 'verified', 'noRed', 'intl'];
+const SHARED = ['from', 'to', 'via', 'radius', 'rTo', 'actual', 'dateFrom', 'dateTo', 'body', 'wMin', 'wMax', 'noRed', 'intl'];
 const RADII = [0, 25, 50, 100, 200, 300];
 const DAYS = [0, 1, 2, 3, 5, 7, 14, 30];
 const addDays = (d: string, k: number) => new Date(Date.parse(d) + k * 86400_000).toISOString().slice(0, 10);
 // классический вид: вес, объём и дата — выпадающими списками, как на fa-fa
-const W_LO = Array.from({ length: 21 }, (_, i) => i); // от 0 до 20 т
-const W_HI = Array.from({ length: 25 }, (_, i) => i + 1); // до 1 … до 25 т, дальше — «больше 25 т»
+const W_HEAVY = [30, 35, 40, 45, 50, 60, 80, 100]; // тяжёлые и негабаритные грузы
+const W_LO = [...Array.from({ length: 26 }, (_, i) => i), ...W_HEAVY];
+const W_HI = [...Array.from({ length: 25 }, (_, i) => i + 1), ...W_HEAVY]; // дальше — «больше 100 т»
 const V_LO = [0, 1, 3, 5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 92, 100, 110, 120, 130];
 const V_HI = [1, 3, 5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 92, 100, 110, 120, 130];
 const RADII_FA = [0, 50, 100, 200, 300, 400, 500];
@@ -48,7 +49,9 @@ const clean = (f: Filter): Filter => {
   for (const k of KEYS) {
     let v = f[k];
     if (v == null || v === '') continue;
-    if (DECIMAL.includes(k)) v = decimal(v);
+    // из «документов» в поиске остался только таможенный брокер: старые ссылки и сохранённые поиски не сужают выдачу молча
+    if (k === 'flags') v = v.split(',').includes('customs') ? 'customs' : '';
+    else if (DECIMAL.includes(k)) v = decimal(v);
     else if (INTEGER.includes(k)) v = v.replace(/\D/g, '').slice(0, 10);
     if (v !== '') out[k] = v;
   }
@@ -162,6 +165,8 @@ export default function SearchPage() {
   useEffect(() => {
     // адрес изменился не нами: «Назад/Вперёд», переход по ссылке, другая вкладка «груз / транспорт»
     if (inUrl === written.current && prevKind.current === kind) return;
+    // форма сейчас очистится — маршрут, по которому искали, остаётся в «Недавних поисках»
+    if (prevKind.current === kind) remember(fRef.current);
     prevKind.current = kind;
     written.current = inUrl;
     const p = parse(sp);
@@ -169,6 +174,8 @@ export default function SearchPage() {
     setDebounced(p.f);
     setView(p.view);
     setSel(null);
+    // зашли в поиск заново (из меню) — форма открыта и пустая; недавние поиски — под ней
+    setCollapsed(window.matchMedia?.('(max-width: 900px)').matches && hasTerms(p.f));
   }, [inUrl, kind]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     // из адреса убираем то, что фильтр не понимает (например, ?wMin=abc)
@@ -516,7 +523,7 @@ export default function SearchPage() {
 
   // классический вид на телефоне — форма fa-fa: без подписей над полями, всё выпадающими списками
   const steps = (list: number[], cur?: string) => [...new Set([...list, ...(cur ? [Number(cur)] : [])])].filter((n) => Number.isFinite(n)).sort((a, b) => a - b);
-  // «от» без значения — 0, «до» без значения — без ограничения («больше 25 т»), как на fa-fa
+  // «от» без значения — 0, «до» без значения — без ограничения («больше 100 т»), как на fa-fa
   const stepSelect = (k: string, list: number[], label: (n: string) => string, aria: string, none: string) => (
     <Select value={f[k] || ''} onChange={(v) => set(k, v)} label={aria} placeholder={none}
       options={steps(list, f[k]).filter((n) => n > 0).map((n) => ({ value: String(n), label: label(num(n)) }))} />
@@ -552,7 +559,7 @@ export default function SearchPage() {
         <Select value={f.body || ''} onChange={(v) => set('body', v)} placeholder={t('Любой кузов')} label={t('Тип кузова')} options={opts(meta.body, BODY_L)} />
         <div className="grid2">
           {stepSelect('wMin', W_LO, (n) => t('от {n} т', { n }), t('Вес, т'), t('от {n} т', { n: 0 }))}
-          {stepSelect('wMax', W_HI, (n) => t('до {n} т', { n }), t('Вес, т'), `> ${num(25)} ${t('т')}`)}
+          {stepSelect('wMax', W_HI, (n) => t('до {n} т', { n }), t('Вес, т'), `> ${num(100)} ${t('т')}`)}
         </div>
         <div className="grid2">
           {stepSelect('vMin', V_LO, (n) => t('от {n} м³', { n }), t('Объём, м³'), t('от {n} м³', { n: 0 }))}
@@ -586,12 +593,12 @@ export default function SearchPage() {
 
         <button className={`more-toggle ${more ? 'open' : ''}`} onClick={() => setMore(!more)} aria-expanded={more} aria-controls="more-filters">
           <span>{t('Расширенный поиск')}{extraActive > 0 && <span className="badge inline">{extraActive}</span>}</span>
-          <span className="muted small">{t('тип груза, ставка, оплата, документы, сортировка')}</span>
+          <span className="muted small">{t('тип груза, ставка, оплата, сортировка')}</span>
           <ChevronDown size={17} />
         </button>
         {more && (
           <div className="filters" id="more-filters">
-            {kind === 'cargo' && <Field label={t('Тип груза')}><SearchSelect value={f.cargoType || ''} onChange={(v) => set('cargoType', v)} placeholder={t('Любой')} groups={cargoGroups(meta.cargo)} /></Field>}
+            {kind === 'cargo' && <Field label={t('Тип груза')}><SearchSelect value={f.cargoType || ''} onChange={(v) => set('cargoType', v)} placeholder={t('Любой')} groups={cargoGroups(meta.cargo.filter((x) => x !== 'adr'))} /></Field>}
             <Field label={t('Сортировка')}>
               <Select value={f.sort || 'new'} onChange={(v) => set('sort', v === 'new' ? '' : v)}
                 options={[
@@ -616,20 +623,15 @@ export default function SearchPage() {
               <Field label={t('Страна погрузки')}><Select value={f.fromCountry || ''} onChange={(v) => set('fromCountry', v)} placeholder={t('Любая')} options={opts(Object.keys(COUNTRY_L), COUNTRY_L)} /></Field>
               <Field label={t('Страна разгрузки')}><Select value={f.toCountry || ''} onChange={(v) => set('toCountry', v)} placeholder={t('Любая')} options={opts(Object.keys(COUNTRY_L), COUNTRY_L)} /></Field>
             </div>
-            <div className="field">
-              <span className="field-label">{t('Документы')}</span>
-              <Chips options={opts(meta.flags, FLAG_L)} value={flags} onChange={(v: string[]) => set('flags', v.join(','))} />
-            </div>
             <div className="field checks">
               <span className="field-label">{t('Показывать только')}</span>
-              {flag('verified', t('от проверенных компаний'))}
               {flag('noRed', t('без компаний с плохой репутацией'))}
               {flag('direct', kind === 'cargo' ? t('от владельцев груза') : t('от владельцев машин'))}
               {flag('partners', t('от моих партнёров'))}
               {flag('fresh', t('новые за сутки'))}
               {flag('withRate', t('с указанной ставкой'))}
-              {flag('adr', t('опасные грузы (ADR)'))}
               {flag('intl', t('международные рейсы'))}
+              {kind === 'cargo' && <label className="switch small"><input type="checkbox" checked={flags.includes('customs')} onChange={() => toggleFlag('customs')} /><span>{t(FLAG_L.customs)}</span></label>}
             </div>
           </div>
         )}
@@ -864,18 +866,14 @@ export default function SearchPage() {
             <label className="switch small live-toggle" title={t('Список обновляется сам раз в минуту')}>
               <input type="checkbox" checked={live} onChange={(e) => toggleLive(e.target.checked)} /><span>{t('Обновлять')}</span>
             </label>
-            {/* обычные переключаемые чипы в один ряд; включённый — светлый с галочкой, а не большая синяя кнопка */}
-            <div className={`quick-filters ${broker ? 'two' : ''}`}>
-              <button className={`chip-btn ${f.verified === '1' ? 'on' : ''}`} aria-pressed={f.verified === '1'} onClick={() => set('verified', f.verified === '1' ? '' : '1')}>
-                {/* в выключенном виде без значка-галочки: иначе фильтр кажется уже включённым */}
-                {f.verified === '1' && <Check size={15} />} {t('Документы проверены')}
-              </button>
-              {broker && (
+            {/* включённый чип — светлый с галочкой, а не большая синяя кнопка */}
+            {broker && (
+              <div className="quick-filters">
                 <button className={`chip-btn ${flags.includes('customs') ? 'on' : ''}`} aria-pressed={flags.includes('customs')} onClick={() => toggleFlag('customs')}>
                   {flags.includes('customs') && <Check size={15} />} {t(FLAG_L.customs)}
                 </button>
-              )}
-            </div>
+              </div>
+            )}
           </div>
           {hasTerms(f) && saved.data && (
             <label className={`card notify-card ${match?.notify ? 'on' : ''}`}>

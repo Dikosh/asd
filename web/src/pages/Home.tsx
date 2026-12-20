@@ -1,6 +1,6 @@
 // Главная: действия по роли, активный рейс (только когда он есть), свёрнутые «Сервисы» и рекомендации.
 import { Link } from 'react-router-dom';
-import { ArrowRight, Bell, Briefcase, ChevronDown, Globe, Inbox, LayoutGrid, MessageSquare, Route as RouteIcon, Building2, Calculator, LifeBuoy, Package, Plus, Search, ShieldAlert, TrendingUp, Truck, CarFront, Megaphone } from 'lucide-react';
+import { ArrowRight, Bell, Briefcase, ChevronDown, Globe, Inbox, LayoutGrid, MessageSquare, Route as RouteIcon, Building2, Calculator, LifeBuoy, Package, Plus, Search, Truck, Megaphone } from 'lucide-react';
 import { api, companyTitle, greetName, Listing, money, ROLE_L, t, Trip, useApp, useEvent, useLoad } from '../core';
 import { Empty, Loading } from '../ui';
 import { ListingCard, RouteTitle } from '../listing';
@@ -38,12 +38,10 @@ export default function HomePage() {
     { to: '/tools', icon: <Calculator size={20} />, label: t('Инструменты'), sub: t('Расстояние, стоимость рейса, нагрузка на оси') },
     ...(teamDriver ? [] : [
       { to: '/services', icon: <Megaphone size={20} />, label: t('Услуги'), sub: t('Перегонщики, сопровождение негабарита, брокеры') },
-      // водителю из команды цены не показываются (сервер закрывает /stats)
-      { to: '/prices', icon: <TrendingUp size={20} />, label: t('Цены'), sub: t('Ставки по направлениям и кузовам') },
     ]),
     { to: '/cabinet/catalog', icon: <Building2 size={20} />, label: t('Проверка компаний'), sub: t('Рейтинг, отзывы, чёрный список') },
     // у водителя «Работа» — своя плитка выше и баннер ниже
-    ...(role === 'driver' ? [] : [{ to: '/jobs', icon: <Briefcase size={20} />, label: t('Работа'), sub: t('Вакансии, резюме и перегон машин') }]),
+    ...(role === 'driver' ? [] : [{ to: '/jobs', icon: <Briefcase size={20} />, label: t('Работа'), sub: t('Логисты, перевозчики, брокеры, водители и вакансии') }]),
     { to: '/help', icon: <LifeBuoy size={20} />, label: t('Помощь'), sub: t('Ответы, безопасность, поддержка') },
   ];
   const acts: Act[] = teamDriver
@@ -57,7 +55,7 @@ export default function HomePage() {
         messages,
       ]
     // водитель на своей машине берёт грузы заказчиков, логистов и экспедиторов
-    : role === 'driver' ? [findCargo, trips_, { to: '/jobs', icon: <Briefcase size={20} />, label: t('Работа') }, { to: '/relocation', icon: <CarFront size={20} />, label: t('Перегон') }]
+    : role === 'driver' ? [findCargo, trips_, { to: '/jobs', icon: <Briefcase size={20} />, label: t('Работа') }, responses]
     // логист и экспедитор
     : [postCargo, findTruck, findCargo, responses];
 
@@ -87,18 +85,6 @@ export default function HomePage() {
           </Link>
         ))}
       </div>
-
-      {/* водителю без ИП/ТОО и водителю из команды проверять нечего — компания им не нужна */}
-      {c.verified !== 'verified' && !teamDriver && !(me!.user.role === 'driver' && !c.form) && (
-        <Link to="/cabinet/profile" className="banner warn">
-          <ShieldAlert size={20} />
-          <div>
-            <b>{c.verified === 'pending' ? t('Проверка компании идёт') : t('Подтвердите компанию')}</b>
-            <span>{c.verified === 'pending' ? t('Модератор проверяет документы. Обычно это занимает до одного рабочего дня.') : t('Проверенным компаниям откликаются охотнее: укажите БИН и загрузите документы.')}</span>
-          </div>
-          <ArrowRight size={18} />
-        </Link>
-      )}
 
       {/* по отзыву тестеров (08.12.2026): пустой блок «рейсов нет» только занимал экран — блок появляется, когда рейс идёт
           (водителю из команды пустое состояние с подсказкой остаётся: его главная и есть рейс) */}
@@ -149,13 +135,6 @@ export default function HomePage() {
       </nav>
       </details>
 
-      {role === 'driver' && !teamDriver && (
-        <Link to="/relocation?tab=profile" className="banner">
-          <CarFront size={20} />
-          <div><b>{t('Подработка перегонщиком')}</b><span>{t('Отметьте права и город — пришлём заявки на перегон машин и техники рядом с вами.')}</span></div>
-          <ArrowRight size={18} />
-        </Link>
-      )}
       {role === 'driver' && (
         <Link to="/jobs" className="banner">
           <Briefcase size={20} />

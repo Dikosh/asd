@@ -4,8 +4,8 @@
 import { ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
-  Ban, Bookmark, Briefcase, Building, Building2, Calculator, CarFront, ChevronDown, History, Inbox, LifeBuoy, LogOut, Mail, Megaphone, MessageSquare, Settings, Package, PhoneCall,
-  PlusSquare, Route as RouteIcon, Search, ShieldCheck, TrendingUp, Truck, Users, X,
+  Ban, Bookmark, Briefcase, Building, Building2, Calculator, ChevronDown, History, Inbox, LifeBuoy, LogOut, Mail, Megaphone, MessageSquare, Settings, Package, PhoneCall,
+  PlusSquare, Route as RouteIcon, Search, ShieldCheck, Truck, X,
 } from 'lucide-react';
 import { api, BODY_L, ROLE_L, t, useApp } from './core';
 import { LangSwitch } from './ui';
@@ -80,14 +80,11 @@ export function SideMenu({ open, onClose }: { open: boolean; onClose: () => void
   const check: Item[] = [
     { to: '/cabinet/catalog', icon: <ShieldCheck size={20} />, label: t('Проверка компаний') },
     ...(teamDriver ? [] : [{ to: '/cabinet/blacklist', icon: <Ban size={20} />, label: t('Чёрный список') }]),
-    { to: '/cabinet/catalog?kind=logist', icon: <Users size={20} />, label: t('Логисты по городам') },
     { to: '/helplist', icon: <PhoneCall size={20} />, label: t('Полезные телефоны') },
   ];
   const tools: Item[] = [
-    ...(teamDriver ? [] : [{ to: '/prices', icon: <TrendingUp size={20} />, label: t('Цены') }]),
     { to: '/tools', icon: <Calculator size={20} />, label: t('Инструменты') },
     { to: '/services', icon: <Megaphone size={20} />, label: t('Услуги: перегон, сопровождение, брокеры') },
-    ...(teamDriver ? [] : [{ to: '/relocation', icon: <CarFront size={20} />, label: t('Перегон') }]),
     ...(meta.stats.shippers > 0 || me.user.isAdmin ? [{ to: '/shippers', icon: <Building size={20} />, label: t('Заказчики') }] : []),
     { to: '/cabinet', icon: <Building2 size={20} />, label: t('Кабинет') },
     { to: '/cabinet/settings', icon: <Settings size={20} />, label: t('Настройки') },

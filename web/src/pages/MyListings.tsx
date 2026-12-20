@@ -163,17 +163,14 @@ const fromTrip = (tr: Trip): Form => {
 };
 
 // Пределы — те же, что проверяет сервер (server/routes/listings.js).
-// Скрыто по отзыву тестеров (08.12.2026): на старте форма без лишнего. Блок всё равно виден, если в объявлении
-// уже есть такие данные (старое объявление, заполнил помощник), — чтобы ничего не сохранялось незаметно. Вернуть — true.
-const SHOW_EXTRA_DOCS = false; // «Опасный груз и международные документы»
+// Скрыто по отзыву тестеров (08.12.2026): блок всё равно виден, если в объявлении уже есть такие данные. Вернуть — true.
 const SHOW_ADDRESSES = false; // «Адреса, время и контакты» — адреса пока уточняют в переписке или по звонку
 
 const MAX_WEIGHT = 500;
 const MAX_VOLUME = 1000;
 const MAX_RATE = 1e9;
 const MAX_DAYS = 180;
-// классический вид: вес и объём — выбором из списка, как на fa-fa
-const FA_W = [0.1, 0.5, ...Array.from({ length: 25 }, (_, i) => i + 1)];
+// классический вид: объём — выбором из списка, как на fa-fa; вес — числом, без потолка в 25 т
 const FA_V = [1, 3, 5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 82, 86, 90, 92, 100, 110, 120, 130, 140];
 /** Число из поля ввода: пусто — null, «1,5» — 1.5, не число — NaN. */
 const toNum = (s: string) => {
@@ -296,14 +293,13 @@ export function ListingForm() {
   const [tried, setTried] = useState<Record<number, boolean>>({});
   const [touched, setTouched] = useState<Partial<Record<FieldKey, boolean>>>({});
   const [serverErr, setServerErr] = useState<{ step: number; text: string; duplicate?: boolean } | null>(null);
-  const [extraOpen, setExtraOpen] = useState<boolean | null>(null);
   const [aiRes, setAiRes] = useState<AiListing | null>(null); // итог разбора помощником: что проверить
   const [aiUsed, setAiUsed] = useState(false); // поля заполнял помощник — у объявления будет пометка
   const formRef = useRef<HTMLFormElement>(null);
   const gone = useRef(false); // форму покидают — черновик больше не пишем
   // скрытый блок формы, раз показавшись (есть данные, опасный груз), остаётся до закрытия формы — иначе он пропадёт,
   // если стереть последнее поле, и вернуться в него будет нельзя
-  const shownBlocks = useRef({ addr: false, extra: false });
+  const shownBlocks = useRef({ addr: false });
   const vehicles = useLoad(() => (kind === 'truck' ? api<any[]>('/vehicles') : Promise.resolve([])), [kind]);
   // «Последние маршруты»: 2–3 маршрута из своих прошлых объявлений — подставляются одним нажатием
   const fresh = !editId && !copyId && !tripId;
@@ -372,7 +368,7 @@ export function ListingForm() {
       if (dateTo && dateTo < dateFrom) dateTo = dateFrom > todayStr(7) ? dateFrom : todayStr(7);
     }
     return {
-      points, brand: str(d.brand, b.brand).slice(0, 60), bodyType: one(d.bodyType, meta.body), cargoType: one(d.cargoType, meta.cargo),
+      points, brand: str(d.brand, b.brand).slice(0, 60), bodyType: one(d.bodyType, meta.body), cargoType: one(d.cargoType, d.adrClass ? meta.cargo : meta.cargo.filter((x) => x !== 'adr')),
       weight: str(d.weight, b.weight), volume: str(d.volume, b.volume), loading: arr(d.loading, meta.loading),
       adrClass: /^[1-9]$/.test(str(d.adrClass, '')) ? d.adrClass : '', flags: arr(d.flags, meta.flags),
       dateFrom, dateTo, payTerms: arr(d.payTerms, meta.pay), withRate: typeof d.withRate === 'boolean' ? d.withRate : b.withRate,
@@ -398,7 +394,6 @@ export function ListingForm() {
       setTried({});
       setTouched({});
       setServerErr(null);
-      setExtraOpen(null);
     };
     const src = editId || copyId;
     if (tripId) api<Trip>(`/trips/${tripId}`).then((tr) => init(fromTrip(tr))).catch(() => !off && nav('/cabinet/trips', { replace: true }));
@@ -588,10 +583,9 @@ export function ListingForm() {
   const touch = (k: FieldKey) => () => setTouched((x) => (x[k] ? x : { ...x, [k]: true }));
   /** Свойства поля ввода: отметка об ошибке и связь с её текстом. */
   const inv = (k: FieldKey) => ({ 'aria-invalid': shown(k) ? true : undefined, 'aria-describedby': shown(k) ? `lf-${k}-err` : undefined, onBlur: touch(k) });
-  const intl = pts.some((p) => city(p)?.country !== 'KZ');
-  const docFlags = meta.flags.filter((x) => x !== 'customs');
-  const extraCount = (f.adrClass ? 1 : 0) + f.flags.filter((x) => x !== 'customs').length;
-  const extraIsOpen = extraOpen ?? (extraCount > 0 || intl || f.cargoType === 'adr');
+  // документы (TIR, CMR…) и ADR из формы убраны (20.12.2026): об этом договариваются по телефону. В старых объявлениях отметки сохраняются
+  const cargoTypes = cargoGroups(meta.cargo.filter((x) => x !== 'adr' || f.cargoType === 'adr'));
+  const setCargo = (v: string) => set({ cargoType: v || null, ...(v !== 'adr' && f.cargoType === 'adr' ? { adrClass: '' } : {}) });
   const hasAddr = !!(f.loadAddress || f.unloadAddress || f.loadTime || f.loadContact || f.loadPhone || f.unloadContact || f.unloadPhone);
 
   // части формы, общие для обоих видов
@@ -649,28 +643,6 @@ export function ListingForm() {
               <Chips options={opts(meta.loading, LOADING_L)} value={f.loading} onChange={(v) => set({ loading: v })} />
             </div>
   );
-  const extraBlock = (
-    <>
-      {shownBlocks.current.extra && <details className="opt-block" open={extraIsOpen} onToggle={(e) => setExtraOpen(e.currentTarget.open)}>
-              <summary>
-                <span className="opt-title">{t('Опасный груз и международные документы')}{extraCount > 0 && <span className="badge inline">{extraCount}</span>}</span>
-                <span className="opt-note">{t('необязательно — для опасных грузов и международных рейсов')}</span>
-              </summary>
-              <div className="opt-body">
-                <Field label={kind === 'cargo' ? t('Опасный груз (ADR)') : t('Допуск к опасным грузам (ADR)')}>
-                  <Select value={f.adrClass} onChange={(v) => set({ adrClass: v })} placeholder={kind === 'cargo' ? t('Груз не опасный') : t('Нет допуска')}
-                    options={[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({ value: String(n), label: t('Класс {n}', { n }) }))} />
-                  {errs.adrClass && (tried[1] || f.cargoType === 'adr') && <span className="field-error">{errs.adrClass}</span>}
-                </Field>
-                <div className="field">
-                  <span className="field-label">{kind === 'cargo' ? t('Документы, которые нужны для рейса') : t('Документы, которые есть у перевозчика')}</span>
-                  <Chips options={opts(docFlags, FLAG_L)} value={f.flags.filter((x) => x !== 'customs')} onChange={(v: string[]) => set({ flags: [...v, ...f.flags.filter((x) => x === 'customs')] })} />
-                  <span className="field-hint">{t('Для международных рейсов: CMR — накладная, TIR — книжка МДП, ЕКМТ — разрешение, T1 — транзитная декларация.')}</span>
-                </div>
-              </div>
-            </details>}
-    </>
-  );
   const customsField = (
     <>
       {kind === 'cargo' && meta.flags.includes('customs') && intlRoute && (
@@ -686,7 +658,6 @@ export function ListingForm() {
   );
   // скрытый блок, раз показавшись, остаётся до закрытия формы (shownBlocks — выше, до раннего return)
   if (SHOW_ADDRESSES || hasAddr) shownBlocks.current.addr = true;
-  if (SHOW_EXTRA_DOCS || extraCount > 0 || (kind === 'cargo' && f.cargoType === 'adr')) shownBlocks.current.extra = true;
 
   // классический вид — форма как на fa-fa: короткая, поля без подписей, «Готово» в шапке; редкое — под «Ещё условия»
   const spanDays = Math.max(0, Math.round((Date.parse(f.dateTo) - Date.parse(f.dateFrom)) / 86400_000)) || 0;
@@ -740,7 +711,7 @@ export function ListingForm() {
           </div>
         )}
         {kind === 'cargo' && (
-          <SearchSelect value={f.cargoType || ''} onChange={(v) => set({ cargoType: v || null })} placeholder={t('Тип груза')} groups={cargoGroups(meta.cargo)} />
+          <SearchSelect value={f.cargoType || ''} onChange={setCargo} placeholder={t('Тип груза')} groups={cargoTypes} />
         )}
         <div className="fa-f">
           <SearchSelect value={f.bodyType || ''} onChange={(v) => set({ bodyType: v || null })} placeholder={kind === 'cargo' ? t('Любой кузов') : t('Тип кузова')} groups={bodyGroups(meta.body, kind === 'cargo' ? f.cargoType : null)} />
@@ -748,8 +719,8 @@ export function ListingForm() {
         </div>
         <div className="grid2 fa-pair">
           <div className="fa-f">
-            <Select value={f.weight} label={kind === 'cargo' ? t('Вес, т') : t('Грузоподъёмность, т')} placeholder={kind === 'cargo' ? t('Вес, т') : t('Грузоподъёмность, т')} onChange={(v) => { set({ weight: v }); touch('weight')(); }}
-              options={faList(FA_W, f.weight).map((n) => ({ value: String(n), label: n === 0.1 ? t('до 100 кг') : n === 0.5 ? t('до 500 кг') : t('{n} т', { n: num(n) }) }))} />
+            <input inputMode="decimal" value={f.weight} onChange={(e) => set({ weight: e.target.value })} maxLength={12}
+              placeholder={kind === 'cargo' ? t('Вес, т') : t('Грузоподъёмность, т')} aria-label={kind === 'cargo' ? t('Вес, т') : t('Грузоподъёмность, т')} {...inv('weight')} />
             {err('weight')}
           </div>
           <div className="fa-f">
@@ -772,14 +743,13 @@ export function ListingForm() {
       <textarea rows={2} value={f.description} onChange={(e) => set({ description: e.target.value })} maxLength={2000} aria-label={t('Примечание')}
         placeholder={kind === 'cargo' ? t('Примечание: подвезут/заберут, упаковка, особые условия') : t('Примечание: готов взять догруз, документы')} />
       {customsField}
-      <details className="opt-block fa-more" open={!!(errs.trucks && tried[0]) || undefined}>
-        <summary><span className="opt-title">{t('Ещё условия')}</span><span className="opt-note">{kind === 'cargo' ? t('сколько машин, адреса, документы') : t('тип загрузки, документы')}</span></summary>
+      {kind === 'cargo' && <details className="opt-block fa-more" open={!!(errs.trucks && tried[0]) || undefined}>
+        <summary><span className="opt-title">{t('Ещё условия')}</span><span className="opt-note">{t('сколько машин, адреса')}</span></summary>
         <div className="opt-body">
           {trucksField}
           {addrBlock}
-          {extraBlock}
         </div>
-      </details>
+      </details>}
     </>
   );
 
@@ -878,7 +848,7 @@ export function ListingForm() {
             {trucksField}
             {kind === 'cargo' && (
               <F label={t('Тип груза')} opt>
-                <SearchSelect value={f.cargoType || ''} onChange={(v) => set({ cargoType: v || null })} placeholder={t('Не выбран')} groups={cargoGroups(meta.cargo)} />
+                <SearchSelect value={f.cargoType || ''} onChange={setCargo} placeholder={t('Не выбран')} groups={cargoTypes} />
               </F>
             )}
             <F label={kind === 'cargo' ? t('Нужный тип кузова') : t('Тип кузова')} req={kind === 'truck'} opt={kind === 'cargo'} error={shown('bodyType')} errId="lf-bodyType-err">
@@ -894,7 +864,6 @@ export function ListingForm() {
               </F>
             </div>
             {loadingField}
-            {extraBlock}
             {/* брокер — отдельная услуга, а не про опасный груз: отметка всегда на виду, по ней брокерам приходит уведомление */}
             {customsField}
           </>

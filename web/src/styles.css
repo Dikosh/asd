@@ -288,6 +288,14 @@ input[type='checkbox'] { width: 18px; height: 18px; min-height: 0; accent-color:
 /* число — только в нижнем меню и у колокольчика; на плитках и в кабинете — точка «есть новое» */
 .new-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--badge); flex: none; }
 .hero-actions .new-dot { position: absolute; top: 12px; right: 12px; box-shadow: 0 0 0 2px #fff; }
+.work-roles { padding: 0; overflow: hidden; }
+.work-roles a { display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 10px 16px; color: var(--ink); border-bottom: 1px solid var(--line); }
+.work-roles a:last-child { border-bottom: 0; }
+.work-roles a:hover { background: var(--blue-l); text-decoration: none; }
+.work-roles a > span { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.work-roles small { color: var(--muted); font-size: var(--fs-13); }
+.work-roles svg { flex: none; color: var(--blue); }
+.work-roles svg:last-child { color: var(--muted); }
 .banner { display: flex; align-items: center; gap: 12px; padding: 13px 16px; border-radius: var(--r); background: var(--blue-l); color: var(--blue-d); border: 1px solid #d3ddef; }
 .banner:hover { text-decoration: none; }
 .banner div { flex: 1; display: flex; flex-direction: column; }
@@ -1302,6 +1310,7 @@ input[aria-invalid='true']:focus, select[aria-invalid='true']:focus, textarea[ar
 .lrow.boosted { background: #fffaf0; }
 .lrow.open { background: var(--blue-l); }
 .lrow-main { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; gap: 10px; width: 100%; padding: 12px 14px; text-align: left; background: none; border: 0; font: inherit; color: var(--ink); cursor: pointer; align-items: start; min-height: 48px; }
+.lrow-main:hover { text-decoration: none; background: var(--blue-l); }
 .lrow-main:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .lrow-date { display: flex; flex-direction: column; font-size: var(--fs-13); line-height: 1.35; color: var(--ink2); }
 .lrow-date b { color: var(--ink); }
@@ -1441,6 +1450,7 @@ html.classic .fa-head { background: var(--blue); padding: 0 0 0 12px; min-height
 html.classic .fa-head .page-title { color: #fff; font-weight: 400; font-size: var(--fs-17); }
 html.classic .fa-done { align-self: stretch; padding: 0 16px; }
 /* телефон в раскрытой строке — крупно, как на fa-fa */
+.d-phone { font-size: var(--fs-17); font-weight: 700; }
 .lrow-phone { margin: 2px 0; font-size: var(--fs-17); }
 .lrow-phone a { font-size: 22px; font-weight: 700; color: var(--ink); text-decoration: none; }
 
@@ -1493,7 +1503,8 @@ html.classic .fa-done { align-self: stretch; padding: 0 16px; }
   html.classic .fa-desk .lrow-route .route svg { color: #3868a9; }
   html.classic .fa-desk .lrow-body, html.classic .fa-desk .lrow-date, html.classic .fa-desk .lrow-side { font-size: 13px; color: #000; }
   html.classic .fa-desk .lrow-side { align-items: flex-start; text-align: left; max-width: none; }
-  html.classic .fa-desk .lrow-cta { display: block; text-decoration: underline; color: #000; }
+  html.classic .fa-desk .lrow { position: relative; }
+  html.classic .fa-desk .lrow-cta { display: block; position: absolute; top: 4px; right: 10px; width: 150px; padding: 4px 0; text-align: left; background: none; border: 0; font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; color: #000; }
   html.classic .fa-desk .lrow-more { padding-left: 95px; }
   html.classic .fa-desk .results-head { font-size: 13px; }
   /* форма объявления: шире, заголовок синей полосой во всю ширину блока */

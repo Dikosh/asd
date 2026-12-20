@@ -1,7 +1,7 @@
 // Переиспользуемые элементы интерфейса.
 import { lazy, ReactNode, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BadgeCheck, ChevronDown, MapPin, Star, WifiOff, X } from 'lucide-react';
+import { ChevronDown, MapPin, Star, WifiOff, X } from 'lucide-react';
 import { City, Company, companyTitle, COUNTRY_L, Lang, placeName, t, useApp } from './core';
 
 export function Modal({ title, onClose, children, wide }: { title: string; onClose?: () => void; children: ReactNode; wide?: boolean }) {
@@ -501,7 +501,6 @@ export function CompanyBadge({ c, link = true, warn = true }: { c: Company; link
       <span className="cb-name">
         {companyTitle(c)}
       </span>
-      {c.verified === 'verified' && <BadgeCheck size={16} className="verified" aria-label={t('Компания проверена')} />}
       {c.pro && <span className="pro" title={t('Тариф Pro')}>PRO</span>}
       {c.sample && <SampleChip />}
       {warn && c.indicator === 'red' && <span className="cb-warn">{c.banned ? t('Заблокирована') : t('Плохая репутация')}</span>}

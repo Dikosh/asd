@@ -101,7 +101,7 @@ export default function ListingPage() {
   // ставка объявления в ₸/км считается на сервере — с пересчётом валюты по курсу Нацбанка
   const perKm = l.market?.perKm ?? null;
   const customs = l.flags.includes('customs') && !!l.international;
-  const unknown = l.company.verified !== 'verified' && l.company.trips === 0;
+  const unknown = l.company.trips === 0;
   const prepay = l.payTerms.includes('prepay');
   const free = Math.max(0, l.trucks - l.booked);
   const reloc = l.kind === 'relocation';
@@ -183,7 +183,6 @@ export default function ListingPage() {
             )}
             {l.payTerms.length > 0 && <div className="kv"><span>{t('Условия оплаты')}</span><b>{l.payTerms.map((p) => t(PAY_L[p])).join(', ')}</b></div>}
             {l.description && <p className="desc full">{l.description}</p>}
-            {l.aiFilled && <p className="muted small">{t('Заполнено с помощью ИИ, проверено автором')}</p>}
             {l.mark.note && <p className="note"><StickyNote size={14} /> {l.mark.note}</p>}
             {l.market && perKm && (
               <div className={`market ${perKm < l.market.low ? 'low' : perKm > l.market.high ? 'high' : ''}`}>
@@ -207,11 +206,11 @@ export default function ListingPage() {
               <Link to="/help/safety" className="banner warn slim prepay-warn">
                 <ShieldAlert size={20} />
                 <div>
-                  <b>{t('Не переводите предоплату компании, которую не проверили')}</b>
+                  <b>{t('Не переводите предоплату незнакомой компании')}</b>
                   <span>
                     {unknown
-                      ? t('Эта компания не прошла проверку документов и ещё не завершила ни одного рейса на Ovi.')
-                      : t('В условиях оплаты указана предоплата. Сначала проверьте компанию: документы, отзывы, чёрный список.')}
+                      ? t('Эта компания ещё не завершила ни одного рейса на Ovi.')
+                      : t('В условиях оплаты указана предоплата. Сначала проверьте компанию: отзывы и чёрный список.')}
                     {' '}<u>{t('Как проверить партнёра')}</u>
                   </span>
                 </div>
@@ -232,13 +231,11 @@ export default function ListingPage() {
                 <div><b>{t('Заказчику нужен таможенный брокер')}</b><span>{t('Можете взять растаможку сами: включите «Возьмём и растаможку» в отклике и укажите одну цену.')}</span></div>
               </div>
             )}
-            {!broker && (customs || l.international) && !(customs && (l.customsChosen || offersTruck)) && (
-              <Link to="/cabinet/catalog?kind=broker" className={`banner ${customs ? 'customs' : 'slim'}`}>
-                {customs ? <FileCheck2 size={20} /> : <Globe2 size={18} />}
-                <div>
-                  <b>{customs ? t('Для этой перевозки нужен таможенный брокер') : t('Нужен таможенный брокер?')}</b>
-                  <span>{t('Выберите проверенного брокера в каталоге компаний.')}</span>
-                </div>
+            {/* только если автор сам отметил «Нужен таможенный брокер»: международный маршрут сам по себе этого не значит */}
+            {!broker && customs && !l.customsChosen && !offersTruck && (
+              <Link to="/cabinet/catalog?kind=broker" className="banner customs">
+                <FileCheck2 size={20} />
+                <div><b>{t('Для этой перевозки нужен таможенный брокер')}</b><span>{t('Выберите брокера в каталоге компаний.')}</span></div>
                 <ChevronRight size={18} />
               </Link>
             )}
@@ -316,9 +313,13 @@ export default function ListingPage() {
               <div><b>{l.company.reviews}</b><span>{t('отзывов')}</span></div>
             </div>
             {l.company.indicator === 'red' && <div className="form-error">{t('Осторожно: у компании много плохих отзывов или записи в чёрном списке.')}</div>}
-            {l.company.verified !== 'verified' && <p className="muted small">{t('Компания ещё не прошла проверку документов.')}</p>}
             <div className="muted small">{t('Контакт')}: {l.user.name}</div>
-            {!l.mine && !l.company.sample && (l.user.phone ? <div className="row wrap"><ContactButtons full phone={l.user.phone} /></div>
+            {!l.mine && !l.company.sample && (l.user.phone ? <>
+                <a href={`tel:${l.user.phone}`} className="d-phone">{l.user.phone}</a>
+                <div className="row wrap">
+                  <ContactButtons full phone={l.user.phone} />
+                </div>
+              </>
               : l.contactLimit ? <p className="form-error">{t('Сегодня вы открыли слишком много контактов. Телефон появится завтра, а откликнуться и написать в чат можно уже сейчас.')}</p>
               : l.status !== 'active' ? <p className="muted small">{t('Объявление закрыто — контакты скрыты.')}</p>
               : <p className="muted small">{t('Телефон скрыт владельцем — свяжитесь через отклик и чат.')}</p>)}

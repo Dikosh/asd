@@ -1,9 +1,9 @@
 import { Component, lazy, ReactNode, StrictMode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Link, BrowserRouter, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
-import { Bell, Bookmark, Briefcase, Building, Building2, Calculator, CarFront, Megaphone, ChevronDown, Home as HomeIcon, Inbox, LifeBuoy, MessageSquare, Package, Route as RouteIcon, Search as SearchIcon, TrendingUp, Truck, UserRound, Ban, Sparkles, Menu as MenuIcon, PhoneCall } from 'lucide-react';
+import { Bell, Bookmark, Briefcase, Building, Building2, Calculator, Megaphone, ChevronDown, Home as HomeIcon, Inbox, LifeBuoy, MessageSquare, Package, Route as RouteIcon, Search as SearchIcon, Truck, UserRound, Ban, Sparkles, Menu as MenuIcon, PhoneCall } from 'lucide-react';
 import './styles.css';
-import { api, AppCtx, City, claimDrafts, clearDrafts, connectEvents, Ctx, getLang, Lang, loadLang, Me, Meta, placeName, storeLang, t, Trip, useApp, useEvent } from './core';
+import { api, AppCtx, City, claimDrafts, clearDrafts, connectEvents, Ctx, getLang, Lang, loadLang, Me, Meta, placeName, storeLang, t, Trip, useApp, useEvent, visibleMeta } from './core';
 import { registerWorker } from './push';
 import { SideMenu, uiOf, ViewSwitch } from './sidemenu';
 import { Empty, Loading, Logo, LangSwitch, Modal, StarPick } from './ui';
@@ -26,7 +26,6 @@ const ServicesPage = lazy(() => import('./pages/Services'));
 const ShippersPage = lazy(() => import('./pages/Shippers'));
 const HelplistPage = lazy(() => import('./pages/Helplist'));
 const ToolsPage = lazy(() => import('./pages/Tools'));
-const PricesPage = lazy(() => import('./pages/Prices'));
 const HelpPage = lazy(() => import('./pages/Help'));
 const DeleteAccountPage = lazy(() => import('./pages/Help').then((m) => ({ default: m.DeleteAccountPage })));
 const PrivacyPage = lazy(() => import('./pages/Help').then((m) => ({ default: m.PrivacyPage })));
@@ -168,18 +167,16 @@ function Layout() {
   ];
   // остальные разделы собраны в одно меню, чтобы шапка не переполнялась на любом языке
   const more = [
-    { to: '/relocation', icon: <CarFront size={17} />, label: t('Перегон') },
     { to: '/services', icon: <Megaphone size={17} />, label: t('Услуги: перегон, сопровождение, брокеры') },
     // раздел «Заказчики» появляется, когда администратор добавит первую компанию
     ...(meta.stats.shippers > 0 || me!.user.isAdmin ? [{ to: '/shippers', icon: <Building size={17} />, label: t('Заказчики') }] : []),
-    { to: '/prices', icon: <TrendingUp size={17} />, label: t('Цены') },
     { to: '/tools', icon: <Calculator size={17} />, label: t('Инструменты') },
     { to: '/cabinet/catalog', icon: <Building2 size={17} />, label: t('Проверка компаний') },
     { to: '/marked', icon: <Bookmark size={17} />, label: t('Отмеченные') },
     { to: '/helplist', icon: <PhoneCall size={17} />, label: t('Полезные телефоны') },
     { to: '/help', icon: <LifeBuoy size={17} />, label: t('Помощь') },
     // водителю из команды объявления и ставки закрыты, поэтому разделов с ними в меню нет
-  ].filter((m) => !teamDriver || !['/relocation', '/prices', '/marked'].includes(m.to));
+  ].filter((m) => !teamDriver || m.to !== '/marked');
   const [menu, setMenu] = useState(false);
   const [side, setSide] = useState(false); // боковое меню телефона
   const [chat, setChat] = useState(false);
@@ -303,7 +300,8 @@ function Layout() {
           <Route path="/cabinet/:tab/:id" element={<Cabinet />} />
           <Route path="/tools" element={<ToolsPage />} />
           <Route path="/tools/:tab" element={<ToolsPage />} />
-          <Route path="/prices" element={<PricesPage />} />
+          {/* раздел «Цены» убран (20.12.2026) — старые ссылки ведут на главную */}
+          <Route path="/prices" element={<Navigate to="/" replace />} />
           <Route path="/help" element={<HelpPage />} />
           <Route path="/help/:tab" element={<HelpPage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
@@ -358,7 +356,7 @@ function App() {
       .then(([m, u, rows]) => {
         setCities(rows.map(([id, ru, kz, en, country, lat, lon, region, zh]) => ({ id, ru, kz, en, zh: zh || en, country, lat, lon, region })));
         initAnalytics(m.amplitude, m.amplitudeEnv);
-        setMeta(m);
+        setMeta(visibleMeta(m));
         setMeState(u);
       })
       .catch((e) => setFatal(e.message));

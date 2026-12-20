@@ -308,7 +308,6 @@ export function AcceptResponseModal({ r, mode = 'accept', listingRate, onConfirm
         <div><b>{c.reviews}</b><span>{t('отзывов')}</span></div>
       </div>
       {c.indicator === 'red' && <div className="form-error">{t('Осторожно: у компании много плохих отзывов или записи в чёрном списке.')}</div>}
-      {accept && c.verified !== 'verified' && <p className="muted small">{t('Компания ещё не прошла проверку документов.')}</p>}
       {r.message && <p className="confirm-msg">{r.message}</p>}
       {r.vehicle && <div className="kv"><span>{t('Машина')}</span><b>{r.vehicle.brand}{r.vehicle.plate ? `, ${r.vehicle.plate}` : ''}</b></div>}
       {accept && r.turnkey && <div className="info-line">{t('Цена включает растаможку: таможню по этому грузу оформит эта же компания, отдельный брокер не нужен. Отклики других брокеров получат отказ.')}</div>}
@@ -363,7 +362,7 @@ const dm = (iso: string) => {
 export function ListingRow({ l, onChange }: { l: Listing; onChange: () => void }) {
   const { routeName, me } = useApp();
   const [open, setOpen] = useState(false);
-  // как на fa-fa: раскрыл строку — сразу телефон. Берётся из карточки объявления, в тот же суточный счёт контактов
+  // «Показать контакты» раскрывает строку — сразу телефон, как на fa-fa. Берётся из карточки объявления, в тот же суточный счёт контактов
   const [card, setCard] = useState<Listing | null>(null);
   useEffect(() => {
     if (!open || card || l.mine || l.user.phone || l.company.sample) return;
@@ -402,7 +401,8 @@ export function ListingRow({ l, onChange }: { l: Listing; onChange: () => void }
   ].filter(Boolean);
   return (
     <article className={`lrow ${open ? 'open' : ''} ${l.boosted ? 'boosted' : ''}`}>
-      <button type="button" className="lrow-main" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={`${routeName(l.points)}, ${money(l.rate, l.currency)}`}>
+      {/* одно нажатие — сразу объявление (20.12.2026); контакты, не уходя со списка, — отдельной кнопкой на компьютере */}
+      <Link to={`/listing/${l.id}`} className="lrow-main" aria-label={`${routeName(l.points)}, ${money(l.rate, l.currency)}`}>
         <span className="lrow-date">
           <b>{dm(l.dateFrom)}</b>
           {l.dateTo && l.dateTo !== l.dateFrom && <span>–{dm(l.dateTo)}</span>}
@@ -418,9 +418,9 @@ export function ListingRow({ l, onChange }: { l: Listing; onChange: () => void }
           <span className={`lrow-rate ${l.rate ? '' : 'muted'}`}>{money(l.rate, l.currency)}</span>
           {l.rate != null && pay && <small>{pay}</small>}
         </span>
-        {/* классический вид на компьютере — отдельная колонка, как на fa-fa */}
-        {!l.mine && <span className="lrow-cta" aria-hidden="true">{open ? t('Скрыть контакты') : t('Показать контакты')}</span>}
-      </button>
+      </Link>
+      {/* классический вид на компьютере — отдельная колонка, как на fa-fa */}
+      {!l.mine && <button type="button" className="lrow-cta" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? t('Скрыть контакты') : t('Показать контакты')}</button>}
       {open && (
         <div className="lrow-more">
           {more.length > 0 && <p className="lrow-facts">{more.join(' · ')}</p>}
