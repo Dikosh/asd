@@ -58,7 +58,7 @@ a:focus-visible { border-radius: 4px; }
 /* ---------- каркас ---------- */
 .topbar { position: sticky; top: 0; z-index: 40; background: #fff; border-bottom: 1px solid var(--line); padding-top: env(safe-area-inset-top); }
 .topbar-in { max-width: 1240px; margin: 0 auto; padding: 0 20px; height: 60px; display: flex; align-items: center; gap: 22px; }
-.logo { display: inline-flex; align-items: center; gap: 9px; font-weight: 800; font-size: 21px; letter-spacing: -0.02em; color: var(--ink); }
+.logo { display: inline-flex; flex: none; white-space: nowrap; align-items: center; gap: 9px; font-weight: 800; font-size: 21px; letter-spacing: -0.02em; color: var(--ink); }
 .topbar a:hover { text-decoration: none; }
 .topnav { display: flex; gap: 2px; flex: 1; min-width: 0; }
 .topnav a { padding: 8px; border-radius: 10px; color: var(--ink2); font-weight: 600; font-size: 14px; white-space: nowrap; }
@@ -73,8 +73,8 @@ a:focus-visible { border-radius: 4px; }
 .menu a:hover { background: var(--bg); text-decoration: none; }
 .menu a.active { color: var(--blue); background: var(--blue-l); }
 .topbar-right { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-.lang { display: inline-flex; background: #e6ebf4; border-radius: 9px; padding: 3px; }
-.lang button { border: 0; background: none; padding: 4px 9px; border-radius: 7px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.lang { display: inline-flex; flex: none; background: #e6ebf4; border-radius: 9px; padding: 3px; }
+.lang button { white-space: nowrap; border: 0; background: none; padding: 4px 9px; border-radius: 7px; font-size: 12px; font-weight: 700; color: var(--muted); }
 .lang button.on { background: #fff; color: var(--blue); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
 .icon-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; border: 0; border-radius: 10px; background: none; color: var(--ink2); flex: none; }
 .icon-btn:hover { background: var(--bg); }
@@ -351,7 +351,7 @@ input[type='checkbox'] { width: 18px; height: 18px; min-height: 0; accent-color:
 .mk-stop { background: #fff; border-color: var(--blue); transform: scale(0.5); }
 .mk-truck { background: #fff; border-color: var(--red); width: 34px; height: 34px; margin: -3px; }
 .city-filter { width: 240px; max-width: 100%; }
-.search-input { position: relative; }
+.search-input { position: relative; border-radius: 10px; }
 .search-input svg { position: absolute; left: 12px; top: 13px; color: var(--muted); }
 .search-input input { padding-left: 36px; }
 
@@ -614,11 +614,11 @@ div.line:not(.card) { padding: 10px 0; border-top: 1px solid var(--line); }
 /* шапка на компьютере: длинное имя обрезается; на узком экране переключатель языка остаётся только в кабинете */
 .user-chip > .hide-s { max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (min-width: 901px) and (max-width: 1320px) {
-  .topbar-right > .lang-top, .topbar-right > .view-top { display: none; }
+  .topbar-right > .lang-top { display: none; }
 }
-/* в классическом виде на компьютере верхнего меню разделов нет — языки и вид помещаются всегда */
+/* в классическом виде на компьютере верхнего меню разделов нет — языки помещаются всегда */
 @media (min-width: 901px) {
-  html.classic .fa-desk .topbar-right > .lang-top, html.classic .fa-desk .topbar-right > .view-top { display: inline-flex; }
+  html.classic .fa-desk .topbar-right > .lang-top { display: inline-flex; }
 }
 @media (min-width: 901px) and (max-width: 1080px) {
   .topbar-in { padding: 0 14px; gap: 12px; }
@@ -1095,9 +1095,6 @@ input[aria-invalid='true']:focus, select[aria-invalid='true']:focus, textarea[ar
   .quick-filters.two .chip-btn svg { display: none; }
 }
 /* документы рейса: ТТН и фото груза — сразу камерой, остальное — ссылкой «Другой файл» */
-.trip-file-btns { display: flex; flex-wrap: wrap; gap: 8px; }
-.trip-file-btns .btn { flex: 1 1 auto; }
-.trip-file-other { align-self: flex-start; }
 
 /* быстрый поиск: компактные чипы в несколько строк, одно нажатие — поиск; «Изменить» показывает колокольчики и крестики */
 .quick-search { display: flex; flex-direction: column; gap: 6px; }
@@ -1190,18 +1187,27 @@ input[aria-invalid='true']:focus, select[aria-invalid='true']:focus, textarea[ar
 .lcard.tappable.boosted:hover { border-color: #f1c36b; }
 @media (prefers-reduced-motion: no-preference) { .lcard { transition: box-shadow 0.18s ease, border-color 0.18s ease; } }
 
+/* серый металлик: главные кнопки («Разместить груз», «Найти…») и все блоки поиска (решение владельца 20.12.2026) */
+:root { --steel: linear-gradient(#f3f4f6, #d3d7dd 48%, #c3c8d0 52%, #d5d9df); --steel-h: linear-gradient(#e9ebee, #c6cbd3 48%, #b5bbc5 52%, #c8cdd5); --steel-line: #a4abb6; --search: #dfe2e7; }
+.btn.steel, html.classic .btn.steel { background: var(--steel); border: 1px solid var(--steel-line); color: #1c2530; font-weight: 700; }
+.btn.steel:hover, html.classic .btn.steel:hover { background: var(--steel-h); }
+.search-input, .card.msearch-line, .home-search.card { background: var(--search); }
+.search-input input { background: transparent; }
+.search-input input::placeholder, .home-search, .msearch-line .muted { color: #4b5563; }
+
 /* главная: приветствие, строка поиска, плитки */
 .greet { padding: 2px 4px 0; }
 .greet h1 { font-size: 26px; letter-spacing: -0.02em; line-height: 1.2; margin-top: 2px; }
 .home-search { flex-direction: row; align-items: center; gap: 12px; min-height: 56px; padding: 8px 10px 8px 16px; color: var(--muted); font-size: var(--fs-15); }
 .home-search:hover { text-decoration: none; box-shadow: 0 1px 2px rgba(15, 27, 51, 0.05), 0 8px 24px rgba(15, 27, 51, 0.09); }
-.home-search > svg { color: var(--blue); flex: none; }
-.home-search-kind { flex: none; padding: 6px 12px; border-radius: 999px; background: var(--blue-l); color: var(--blue-d); font-weight: 600; font-size: var(--fs-13); }
+.home-search > svg { color: #4b5563; flex: none; }
+.home-search-kind { flex: none; padding: 6px 12px; border-radius: 999px; background: #f3f4f6; color: #1c2530; font-weight: 600; font-size: var(--fs-13); }
 .home-acts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .home-acts .act { position: relative; gap: 12px; padding: 14px; min-height: 96px; justify-content: space-between; color: var(--ink); font-weight: 600; line-height: 1.25; }
 .home-acts .act:hover { text-decoration: none; box-shadow: 0 1px 2px rgba(15, 27, 51, 0.05), 0 8px 24px rgba(15, 27, 51, 0.09); }
-.home-acts .act.main { background: var(--blue); color: #fff; }
-.home-acts .act.main:hover { background: var(--blue-d); }
+.home-acts .act { background: var(--steel); border-color: var(--steel-line); color: #1c2530; }
+.home-acts .act:hover { background: var(--steel-h); }
+.home-acts .act .act-ic { background: rgba(255, 255, 255, 0.65); color: #3a4452; }
 .act-ic { width: 36px; height: 36px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; background: rgba(255, 255, 255, 0.18); color: #fff; }
 .act-ic.blue { background: var(--blue-l); color: var(--blue); }
 .act-ic.green { background: var(--green-l); color: #0d6b36; }
@@ -1389,6 +1395,7 @@ html.classic .btn.primary { background: linear-gradient(#6b8ac2, #3e5e9c); borde
 html.classic .btn.primary:hover { background: linear-gradient(#5f7fb8, #34538f); }
 html.classic input::placeholder, html.classic textarea::placeholder { font-style: italic; color: #888; }
 html.classic .city-select input::placeholder { font-style: italic; }
+html.classic .fa-search { border-radius: 0; }
 html.classic .fa-search, html.classic .fa-form { background: var(--bg); border: 0; box-shadow: none; padding-left: 0; padding-right: 0; }
 html.classic .fa-search input, html.classic .fa-form input, html.classic .fa-form textarea { border-radius: 0; border-color: #ccc; background: #fff; }
 html.classic .fa-via .link, html.classic .fa-addpt { color: #000; }
@@ -1464,7 +1471,7 @@ html.classic .fa-done { align-self: stretch; padding: 0 16px; }
   html.classic .fa-desk .topbar-in, html.classic .fa-desk .content { max-width: 1024px; }
   html.classic .fa-desk .topbar-in { padding: 0; height: 64px; gap: 18px; }
   html.classic .fa-desk .content { padding: 10px 0 48px; }
-  html.classic .fa-tag { display: block; font-size: 12px; line-height: 1.5; color: #000; }
+  html.classic .fa-tag { display: block; font-size: 15px; font-weight: 700; white-space: nowrap; color: #000; }
   /* полоса меню: синий переход как у fa-fa, разделители, выбранный раздел — малиновый */
   html.classic .fa-menu { display: flex; align-items: stretch; max-width: 1024px; margin: 0 auto 4px; height: 42px; border-radius: 4px;
     background: linear-gradient(#5c88c4, #3f6fb0 50%, #3363a3); }
@@ -1483,14 +1490,14 @@ html.classic .fa-done { align-self: stretch; padding: 0 16px; }
   html.classic .fa-desk .card { border-radius: 0; border-color: #ddd; }
   html.classic .fa-desk .page-title { font-size: 16px; }
   /* форма поиска: синяя полоса заголовка, серое поле, слева условия машины, справа маршрут */
-  html.classic .fa-desk-search { padding: 0; gap: 0; border: 1px solid #ddd; }
-  html.classic .fa-bar { background: #476187; color: #fff; font-weight: 700; font-size: 13px; padding: 7px 10px; }
+  html.classic .fa-desk-search { padding: 0; gap: 0; border: 1px solid var(--steel-line); background: var(--search); }
+  html.classic .fa-bar { background: #5f6874; color: #fff; font-weight: 700; font-size: 13px; padding: 7px 10px; }
   html.classic .fa-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); column-gap: 14px; row-gap: 8px; padding: 12px 10px; align-items: center; }
   html.classic .fa-grid > .fa-sel { grid-column: 1; grid-row: 1 / span 3; padding: 10px; border: 1px dotted #9aa5b8; align-self: stretch; }
   html.classic .fa-grid > :not(.fa-sel) { grid-column: 2; }
   html.classic .fa-grid .fa-sel .select select, html.classic .fa-grid .sfield-r select { border-radius: 0; background: #fff; border-color: #ccc; }
   html.classic .fa-grid .fa-via { justify-content: flex-start; }
-  html.classic .fa-desk-foot { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 4px 10px 14px; background: var(--bg); }
+  html.classic .fa-desk-foot { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 4px 10px 14px; background: none; }
   html.classic .fa-desk-foot > .row { justify-content: flex-end; gap: 14px; }
   html.classic .fa-go { min-width: 280px; justify-content: center; border-radius: 0; font-weight: 400; }
   html.classic .fa-desk-search .form-error { margin: 0 10px 8px; }
@@ -1517,3 +1524,16 @@ html.classic .fa-done { align-self: stretch; padding: 0 16px; }
   html.classic .fa-desk .fa-actions .fa-next { min-width: 280px; justify-content: center; border-radius: 0; font-weight: 400; }
   html.classic .fa-desk .lrow-more { font-size: 13px; }
 }
+
+/* панели поиска — серые в обоих видах */
+.card.filters, .card.msearch, html.classic .card.fa-search.msearch { background: var(--search); }
+html.classic .card.fa-search.msearch { padding: 12px 10px; }
+html.classic .fa-desk-search .fa-search { background: none; }
+html.classic .search-input input { background: transparent; border-color: var(--steel-line); }
+html.classic .search-input input::placeholder { color: #4b5563; }
+/* на крупных плитках — плавный переход, без полосы посередине */
+.home-acts .act { background: linear-gradient(#f1f2f4, #c6cbd3); }
+.home-acts .act:hover { background: linear-gradient(#e6e8eb, #b8bec8); }
+/* «Современный» на компьютере: панель фильтра — такая же серая, как остальные поиски */
+.search-layout .filter-panel { background: var(--search); border-color: var(--steel-line); }
+.search-layout .fpanel-foot { background: var(--search); border-top-color: var(--steel-line); }

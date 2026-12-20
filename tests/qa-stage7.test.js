@@ -215,3 +215,28 @@ test('приглашение: экран знает, один ли челове�
   await owner.post('/api/team/invite', { phone: solo.phone, role: 'manager' });
   assert.equal((await solo.get('/api/team')).alone, true);
 });
+
+test('раздел «Отзывы»: чужой виден после ответного, свой — сразу с пометкой, поиск по компании', async () => {
+  const { run } = await import('../server/db.js');
+  const customer = await customerOf('Отзывы Груз');
+  const carrier = await carrierOf('Отзывы Рейс');
+  const other = await carrierOf('Отзывы Гость');
+  const { tripId } = await tripBetween(customer, carrier);
+  const add = (from, to, rating, text) => run('INSERT INTO reviews(trip_id, author_user, author_company, target_company, rating, text) VALUES(?, ?, ?, ?, ?, ?)',
+    tripId, from.me.user.id, from.me.company.id, to.me.company.id, rating, text);
+  const texts = async (c, qs) => (await c.get(`/api/reviews?${qs}`)).map((r) => r.text);
+
+  add(customer, carrier, 5, 'Приехал вовремя');
+  assert.ok(!(await texts(other, 'tab=all')).includes('Приехал вовремя'), 'до ответного отзыва чужим не виден');
+  assert.deepEqual(await texts(carrier, 'tab=about'), [], 'и тому, о ком он, тоже — иначе можно ответить оценкой на оценку');
+  const mine = await customer.get('/api/reviews?tab=mine');
+  assert.deepEqual(mine.map((r) => [r.text, r.waiting, r.source]), [['Приехал вовремя', true, 'trip']]);
+
+  add(carrier, customer, 4, 'Груз был готов');
+  assert.deepEqual(await texts(carrier, 'tab=about'), ['Приехал вовремя']);
+  assert.equal((await customer.get('/api/reviews?tab=mine'))[0].waiting, false);
+  const name = encodeURIComponent(carrier.me.company.name);
+  assert.deepEqual(await texts(other, `tab=all&q=${name}`), ['Приехал вовремя'], 'поиск — по компании, о которой отзыв');
+  assert.deepEqual(await texts(other, `tab=all&q=${encodeURIComponent(customer.me.user.phone)}`), ['Груз был готов'], 'поиск по точному номеру');
+  assert.deepEqual(await texts(other, 'tab=all&q=%D0%BD%D0%B5%D1%82%D1%82%D0%B0%D0%BA%D0%BE%D0%B9'), []);
+});

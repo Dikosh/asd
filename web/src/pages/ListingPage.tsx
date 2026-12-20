@@ -4,7 +4,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Bookmark, BookmarkCheck, Check, ChevronRight, Clock, Eye, FileCheck2, Flag, Globe2, MapPin, MessageSquare, Send, Share2, ShieldAlert, StickyNote, TrendingUp, Truck, X } from 'lucide-react';
 import { api, Company, CUR, fmtDates, fmtWhen, Listing, ListingTrip, money, num, PAY_L, ROLE_L, KIND_L, stageLabel, t, useApp, useEvent, useLoad } from '../core';
 import { CompanyBadge, Empty, Field, Loading, MapView, Select } from '../ui';
-import { AcceptResponseModal, canRespondTo, ComplaintModal, ContactButtons, ListingCard, NoteModal, RateBlock, RouteTitle, SpecChips, useShare } from '../listing';
+import { AcceptResponseModal, canRespondTo, ComplaintModal, ContactButtons, ListingCard, NoteModal, RateBlock, RouteTitle, SpecChips, useShare, waListing } from '../listing';
 
 type Resp = {
   id: number; message: string; price: number | null; currency: string; status: string; createdAt: string; chatId: number | null; user: { id: number; name: string; phone: string }; company: Company;
@@ -33,7 +33,7 @@ const perKmOwn = (rate: number, km: number) => {
 
 export default function ListingPage() {
   const id = Number(useParams().id);
-  const { city, act, meta, cityName, me } = useApp();
+  const { city, act, meta, cityName, routeName, me } = useApp();
   const nav = useNavigate();
   const loc = useLocation();
   const { data: l, loading, error, reload } = useLoad(() => api<Detail>(`/listings/${id}`), [id]);
@@ -274,7 +274,7 @@ export default function ListingPage() {
                       <div className="row between wrap">
                         <div><b>{r.price ? money(r.price, r.currency) : t('Без предложения цены')}</b> <span className="muted small">· {r.user.name} · {fmtWhen(r.createdAt)}</span></div>
                         <div className="row wrap">
-                          {r.user.phone && <ContactButtons phone={r.user.phone} />}
+                          {r.user.phone && <ContactButtons phone={r.user.phone} text={waListing(l, routeName)} />}
                           {r.chatId && <Link to={`/cabinet/messages/${r.chatId}`} className="btn soft"><MessageSquare size={16} /> {t('Чат')}</Link>}
                           {r.status === 'sent' && (!l.full || isBroker) && (
                             <>
@@ -317,7 +317,7 @@ export default function ListingPage() {
             {!l.mine && !l.company.sample && (l.user.phone ? <>
                 <a href={`tel:${l.user.phone}`} className="d-phone">{l.user.phone}</a>
                 <div className="row wrap">
-                  <ContactButtons full phone={l.user.phone} />
+                  <ContactButtons full phone={l.user.phone} text={waListing(l, routeName)} />
                 </div>
               </>
               : l.contactLimit ? <p className="form-error">{t('Сегодня вы открыли слишком много контактов. Телефон появится завтра, а откликнуться и написать в чат можно уже сейчас.')}</p>

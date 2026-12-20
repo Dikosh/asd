@@ -2,9 +2,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowLeft, Camera, Check, Clock, Copy, FileCheck2, FileText, MapPin, MessageSquare, Navigation, Paperclip, Phone, Play, RefreshCw, Search, Share2, Smartphone, Square, TriangleAlert, Truck, User, WifiOff,
+  ArrowLeft, Check, Clock, Copy, FileCheck2, FileText, MapPin, MessageSquare, Navigation, Paperclip, Phone, Play, RefreshCw, Search, Share2, Smartphone, Square, TriangleAlert, Truck, User, WifiOff,
 } from 'lucide-react';
-import { api, BODY_L, CARGO_L, deviceKind, FILE_KIND_L, fmtDates, fmtStamp, fmtWhen, LOADING_L, money, num, opts, prepareUpload, stageLabel, t, Trip, useApp, useEvent, useLoad, waLink } from '../core';
+import { api, BODY_L, CARGO_L, deviceKind, FILE_KIND_L, fmtDates, fmtStamp, fmtWhen, LOADING_L, money, num, stageLabel, t, Trip, useApp, useEvent, useLoad, waLink } from '../core';
 import { Empty, Field, Loading, Logo, MapMarker, MapRoute, MapView, Modal, Select, StarPick, Stars } from '../ui';
 import { ContactButtons, RouteTitle } from '../listing';
 import { ReviewForm, ReviewsModal, ScoreChip } from '../reviews';
@@ -215,7 +215,10 @@ const RELOC_STAGE_ACT: Record<string, string> = {
   to_loading: 'Выехал к машине', loading: 'Приехал к машине', in_transit: 'Принял машину — выезжаю', unloading: 'Приехал на место сдачи', delivered: 'Машину сдал',
 };
 const stageAct = (s: string, kind?: string) => t((kind === 'relocation' ? RELOC_STAGE_ACT : STAGE_ACT)[s]);
-const confirmStage = (s: string, kind?: string) => confirm(t('Отметить: «{s}»? Заказчик сразу это увидит, отменить отметку нельзя.', { s: stageAct(s, kind) }));
+const confirmStage = (s: string, kind?: string) => confirm(t('Принять: «{s}»? Заказчик сразу это увидит, вернуть назад нельзя.', { s: stageAct(s, kind) }));
+/** Сообщение партнёру в WhatsApp: о каком рейсе речь и ссылка на него. */
+const waTrip = (trip: Trip, routeName: (p: string[]) => string) =>
+  [t('Здравствуйте! Я по поводу рейса №{n} на Ovi.', { n: trip.id }), routeName(trip.points), `${location.origin}/trip/${trip.id}`].join('\n');
 /** Копирование с понятной ошибкой: в части браузеров буфер обмена недоступен. */
 const copyText = async (text: string) => {
   try {
@@ -291,67 +294,27 @@ function Addresses({ trip }: { trip: Trip }) {
 }
 
 /**
- * Документы и фото рейса: ТТН, CMR, акты, фото груза. Видят обе стороны и водитель; удалить нельзя —
- * это подтверждение для обеих сторон. base — адрес API рейса (/trips/5 или /drive/<ссылка>).
+ * Файлы, добавленные к рейсу раньше. Съёмка ТТН и фото груза убрана (20.12.2026): из документов остаётся заявка на перевозку.
+ * Старые файлы не прячем — это подтверждение для обеих сторон. base — адрес API рейса (/trips/5 или /drive/<ссылка>).
  */
-function TripFiles({ trip, base, onDone, driverLink = false }: { trip: Trip; base: string; onDone: () => void; driverLink?: boolean }) {
-  const { act } = useApp();
-  const [kind, setKind] = useState(driverLink ? 'photo' : 'ttn');
-  const [busy, setBusy] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
+function TripFiles({ trip, base, driverLink = false }: { trip: Trip; base: string; driverLink?: boolean }) {
   const files = trip.files || [];
-  const canAdd = trip.status === 'active' || (!!trip.finishedAt && Date.now() - Date.parse(trip.finishedAt) < 30 * 86400_000);
   const url = (id: number) => (driverLink ? `/api${base}/files/${id}` : `/api/files/${id}`);
-  // «Другой файл» — выбор вида и любой файл; ТТН и фото груза — сразу камерой
-  const [other, setOther] = useState(false);
-  const upload = async (f: File, k = kind, el: HTMLInputElement | null = input.current) => {
-    setBusy(true);
-    const ok = await act(async () => api(`${base}/files`, 'POST', { kind: k, ...(await prepareUpload(f)) }), t('Файл добавлен'));
-    setBusy(false);
-    if (el) el.value = '';
-    if (ok) onDone();
-  };
-  const camera = (k: string, label: string, icon: React.ReactNode, cls: string) => (
-    <label className={`btn ${cls} ${busy ? 'disabled' : ''}`}>
-      {icon} {busy ? t('Отправляем…') : label}
-      <input type="file" hidden accept="image/*" capture="environment" disabled={busy} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0], k, e.target)} />
-    </label>
-  );
-  const kinds = Object.keys(FILE_KIND_L);
+  if (!files.length) return null;
   return (
     <div className="card stack-s">
-      <b><Paperclip size={16} /> {t('Документы и фото')}{files.length > 0 && <span className="muted"> · {files.length}</span>}</b>
-      {files.length === 0 && <p className="muted small">{driverLink ? t('Сфотографируйте груз при погрузке и подписанную ТТН при выгрузке — заказчик сразу их увидит.') : t('ТТН, CMR, акты и фото груза в одном месте: их видят обе стороны и водитель.')}</p>}
-      {files.length > 0 && (
-        <div className="file-grid">
-          {files.map((f) => (
-            <a key={f.id} href={url(f.id)} target="_blank" rel="noreferrer" className="file-item">
-              {f.mime.startsWith('image/') ? <img src={url(f.id)} alt={f.filename} loading="lazy" /> : <span className="file-icon"><FileText size={26} /></span>}
-              <span className="file-meta">
-                <b>{t(FILE_KIND_L[f.kind] || f.kind)}</b>
-                <span className="muted small">{f.byDriverLink ? `${t('Водитель')}${f.author ? ` ${f.author}` : ''}` : f.author} · {fmtWhen(f.createdAt)}</span>
-              </span>
-            </a>
-          ))}
-        </div>
-      )}
-      {canAdd && (
-        <div className="trip-file-btns">
-          {camera('ttn', t('Сфотографировать ТТН'), <FileText size={16} />, 'primary')}
-          {camera('photo', t('Фото груза'), <Camera size={16} />, 'soft')}
-        </div>
-      )}
-      {canAdd && !other && <button type="button" className="link small trip-file-other" onClick={() => setOther(true)}>{t('Другой файл')}</button>}
-      {canAdd && other && (
-        <div className="row wrap">
-          <div className="grow"><Select value={kind} onChange={setKind} options={opts(kinds, FILE_KIND_L)} label={t('Вид документа')} /></div>
-          <label className={`btn soft ${busy ? 'disabled' : ''}`}>
-            {kind === 'photo' ? <Camera size={16} /> : <Paperclip size={16} />} {busy ? t('Отправляем…') : t('Добавить файл')}
-            <input ref={input} type="file" hidden accept="image/*,application/pdf" disabled={busy} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
-          </label>
-        </div>
-      )}
-      {canAdd && <p className="muted small">{t('Фото, PDF до 5 МБ. Добавленные файлы удалить нельзя — это подтверждение для обеих сторон.')}</p>}
+      <b><Paperclip size={16} /> {t('Документы и фото')}<span className="muted"> · {files.length}</span></b>
+      <div className="file-grid">
+        {files.map((f) => (
+          <a key={f.id} href={url(f.id)} target="_blank" rel="noreferrer" className="file-item">
+            {f.mime.startsWith('image/') ? <img src={url(f.id)} alt={f.filename} loading="lazy" /> : <span className="file-icon"><FileText size={26} /></span>}
+            <span className="file-meta">
+              <b>{t(FILE_KIND_L[f.kind] || f.kind)}</b>
+              <span className="muted small">{f.byDriverLink ? `${t('Водитель')}${f.author ? ` ${f.author}` : ''}` : f.author} · {fmtWhen(f.createdAt)}</span>
+            </span>
+          </a>
+        ))}
+      </div>
     </div>
   );
 }
@@ -461,7 +424,7 @@ function AssignModal({ trip, onClose, onDone }: { trip: Trip; onClose: () => voi
 
 export default function TripPage() {
   const id = Number(useParams().id);
-  const { act, meta, city, reloadMe, me, toast } = useApp();
+  const { act, meta, city, routeName, reloadMe, me, toast } = useApp();
   const nav = useNavigate();
   const { data: trip, loading, error, reload } = useLoad(() => api<Trip>(`/trips/${id}`), [id]);
   useEvent('trip position', (d) => d.tripId === id && reload());
@@ -561,7 +524,7 @@ export default function TripPage() {
           </div>
           <div className="card map-card"><MapView routes={map.routes} markers={map.markers} height={380} fitKey={String(trip.id)} /></div>
           <div className="card"><StageBar trip={trip} /></div>
-          <TripFiles trip={trip} base={`/trips/${trip.id}`} onDone={reload} />
+          <TripFiles trip={trip} base={`/trips/${trip.id}`} />
         </div>
 
         <aside className="stack">
@@ -748,15 +711,13 @@ export default function TripPage() {
             <Link to={`/company/${other.companyId}`} className="company-link">{other.name}</Link>
             <div className="muted small">{other.userName}</div>
             <div className="row wrap">
-              {other.phone && <ContactButtons phone={other.phone} />}
+              {other.phone && <ContactButtons phone={other.phone} text={waTrip(trip, routeName)} />}
               {trip.chatId && !isDriver && <Link to={`/cabinet/messages/${trip.chatId}`} className="btn soft"><MessageSquare size={16} /> {t('Чат')}</Link>}
             </div>
           </div>
 
           {!isDriver && <div className="row wrap">
             <Link to={`/trip/${trip.id}/doc`} className="btn soft"><FileText size={16} /> {t('Заявка на перевозку — печать или PDF')}</Link>
-            <Link to={`/trip/${trip.id}/ttn`} className="btn soft"><FileText size={16} /> {t('ТТН')}</Link>
-            {trip.myRole === 'carrier' && <Link to={`/trip/${trip.id}/waybill`} className="btn soft"><FileText size={16} /> {t('Путевой лист')}</Link>}
           </div>}
 
           {trip.status !== 'failed' && trip.status !== 'cancelled' && <div className="card stack-s">
@@ -941,7 +902,7 @@ export function DrivePage() {
               <a className="btn soft block" href={`tel:${trip.customer.phone}`}><Phone size={16} /> {trip.customer.phone}</a>
             </div>
           )}
-          {trip.confirmed && <TripFiles trip={trip} base={`/drive/${token}`} onDone={reload} driverLink />}
+          {trip.confirmed && <TripFiles trip={trip} base={`/drive/${token}`} driverLink />}
           <div className="card map-card"><MapView routes={map.routes} markers={map.markers} height={300} fitKey={String(trip.id)} /></div>
           <div className="card"><StageBar trip={trip} /></div>
         </div>

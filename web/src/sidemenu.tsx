@@ -5,8 +5,7 @@ import { ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
   Ban, Bookmark, Briefcase, Building, Building2, Calculator, ChevronDown, History, Inbox, LifeBuoy, LogOut, Mail, Megaphone, MessageSquare, Settings, Package, PhoneCall,
-  PlusSquare, Route as RouteIcon, Search, ShieldCheck, Truck, X,
-} from 'lucide-react';
+  PlusSquare, Route as RouteIcon, Search, ShieldCheck, Truck, X, Star } from 'lucide-react';
 import { api, BODY_L, ROLE_L, t, useApp } from './core';
 import { LangSwitch } from './ui';
 import { track } from './analytics';
@@ -79,6 +78,7 @@ export function SideMenu({ open, onClose }: { open: boolean; onClose: () => void
   ];
   const check: Item[] = [
     { to: '/cabinet/catalog', icon: <ShieldCheck size={20} />, label: t('Проверка компаний') },
+    ...(teamDriver ? [] : [{ to: '/reviews', icon: <Star size={20} />, label: t('Отзывы') }]),
     ...(teamDriver ? [] : [{ to: '/cabinet/blacklist', icon: <Ban size={20} />, label: t('Чёрный список') }]),
     { to: '/helplist', icon: <PhoneCall size={20} />, label: t('Полезные телефоны') },
   ];
@@ -137,7 +137,6 @@ export function SideMenu({ open, onClose }: { open: boolean; onClose: () => void
           {group(tools)}
           <div className="side-foot">
             <LangSwitch />
-            <ViewSwitch />
             <button type="button" className="btn ghost danger" onClick={() => act(async () => { await api('/auth/logout', 'POST', {}); setMe(null); })}>
               <LogOut size={16} /> {t('Выйти из аккаунта')}
             </button>
@@ -148,9 +147,8 @@ export function SideMenu({ open, onClose }: { open: boolean; onClose: () => void
   );
 }
 
-/** Вид сайта: «Классический» — как на fa-fa (на телефоне сразу поиск и «≡», на компьютере синее меню и выдача строками), «Современный» — с главной и нижним меню.
- *  compact — без подписи, для шапки на компьютере. */
-export function ViewSwitch({ compact }: { compact?: boolean }) {
+/** Переключатель — только в настройках (из шапки и «≡» убран 20.12.2026). Вид сайта: «Классический» — как на fa-fa (на телефоне сразу поиск и «≡», на компьютере синее меню и выдача строками), «Современный» — с главной и нижним меню. */
+export function ViewSwitch() {
   const { me, setMe, act } = useApp();
   const cur = uiOf(me?.user.settings);
   const pick = (ui: 'classic' | 'modern') => ui !== cur && act(async () => {
@@ -158,8 +156,7 @@ export function ViewSwitch({ compact }: { compact?: boolean }) {
     track('View Switched', { to: ui });
   });
   return (
-    <div className="view-switch" role="group" aria-label={t('Вид сайта')} title={compact ? t('Вид сайта') : undefined}>
-      {!compact && <span className="muted small">{t('Вид')}</span>}
+    <div className="view-switch" role="group" aria-label={t('Вид сайта')}>
       <div className="lang">
         <button type="button" className={cur === 'classic' ? 'on' : ''} aria-pressed={cur === 'classic'} onClick={() => pick('classic')}>{t('Классический')}</button>
         <button type="button" className={cur === 'modern' ? 'on' : ''} aria-pressed={cur === 'modern'} onClick={() => pick('modern')}>{t('Современный')}</button>

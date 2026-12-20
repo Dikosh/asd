@@ -589,7 +589,7 @@ export default function SearchPage() {
       </div>
       <div className="fpanel-body filters">
         {!faDesk && basic}
-        <button className="btn primary block hide-s" onClick={runSearch}><Search size={16} /> {kind === 'cargo' ? t('Найти груз') : t('Найти транспорт')}</button>
+        <button className="btn steel block hide-s" onClick={runSearch}><Search size={16} /> {kind === 'cargo' ? t('Найти груз') : t('Найти транспорт')}</button>
 
         <button className={`more-toggle ${more ? 'open' : ''}`} onClick={() => setMore(!more)} aria-expanded={more} aria-controls="more-filters">
           <span>{t('Расширенный поиск')}{extraActive > 0 && <span className="badge inline">{extraActive}</span>}</span>
@@ -642,7 +642,7 @@ export default function SearchPage() {
         {/* не «отключённая»: бледная кнопка читалась как недоступная; сброс пустого фильтра ничего не меняет */}
         <button className="btn ghost" onClick={() => setF({})}><X size={16} /> {t('Сбросить')}</button>
         <button className="btn soft hide-s" onClick={() => setSaveName(defaultName)}><Save size={16} /> {t('Сохранить поиск')}</button>
-        <button className="btn primary only-s fpanel-show" onClick={runSearch}><Search size={16} /> {kind === 'cargo' ? t('Найти груз') : t('Найти транспорт')} · {data?.total ?? '…'}</button>
+        <button className="btn steel only-s fpanel-show" onClick={runSearch}><Search size={16} /> {kind === 'cargo' ? t('Найти груз') : t('Найти транспорт')} · {data?.total ?? '…'}</button>
       </div>
     </>
   );
@@ -682,7 +682,7 @@ export default function SearchPage() {
           {rangeErrors.length > 0 && <div className="form-error" role="alert">{rangeErrors.join('. ')}</div>}
           <div className="fa-desk-foot">
             <button className="link" onClick={() => setFaAdv(!faAdv)} aria-expanded={faAdv}><SlidersHorizontal size={15} /> {t('Расширенный поиск')}{extraActive > 0 && <span className="badge inline">{extraActive}</span>}</button>
-            <button className="btn primary fa-go" onClick={runSearch}>{kind === 'cargo' ? t('Искать груз') : t('Искать транспорт')}</button>
+            <button className="btn steel fa-go" onClick={runSearch}>{kind === 'cargo' ? t('Искать груз') : t('Искать транспорт')}</button>
             <span className="row">
               <button className="link" onClick={() => setSaveName(defaultName)}><Save size={15} /> {t('Сохранить поиск')}</button>
               {active > 0 && <button className="link" onClick={() => setF({})}><X size={15} /> {t('Сбросить')}</button>}
@@ -708,7 +708,7 @@ export default function SearchPage() {
       <div className={`card msearch filters only-s ${classic ? 'fa-search' : ''}`}>
         {classic ? faBasic : basic}
         {rangeErrors.length > 0 && <div className="form-error" role="alert">{rangeErrors.join('. ')}</div>}
-        <button className="btn primary block big" onClick={runSearch}><Search size={18} /> {classic ? (kind === 'cargo' ? t('Искать груз') : t('Искать транспорт')) : kind === 'cargo' ? t('Найти груз') : t('Найти транспорт')}</button>
+        <button className="btn steel block big" onClick={runSearch}><Search size={18} /> {classic ? (kind === 'cargo' ? t('Искать груз') : t('Искать транспорт')) : kind === 'cargo' ? t('Найти груз') : t('Найти транспорт')}</button>
         <div className="row between msearch-foot">
           <button className="link" onClick={() => setPanel(true)}><SlidersHorizontal size={15} /> {t('Расширенный поиск')}{extraActive > 0 && <span className="badge inline">{extraActive}</span>}</button>
           {active > 0 && <button className="link" onClick={() => setF({})}><X size={15} /> {t('Сбросить')}</button>}

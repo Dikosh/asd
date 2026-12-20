@@ -10,7 +10,7 @@ import { EcpError, signWithNcaLayer } from '../ecp';
 import { api, companyTitle, deviceKind, BODY_L, Company, DOC_L, fmtDate, fmtStamp, fmtTime, fmtWhen, KIND_L, LOADING_L, Me, money, num, opts, prepareUpload, ROLE_L, t, Trip, useApp, useEvent, useLoad, WORK_ROLES } from '../core';
 import { Chips, CitySelect, CompanyBadge, Empty, Field, LangSwitch, Linkify, Loading, Modal, Select, Tabs, ReasonModal } from '../ui';
 import { TripSummary } from './TripPage';
-import { ComplaintModal, ContactButtons } from '../listing';
+import { ComplaintModal, ContactButtons, waListing } from '../listing';
 import { AdminExtra, Partners, PlanCard, Team } from './CabinetExtra';
 import { PushToggle } from './Notifications';
 import MetricsTab from './Metrics';
@@ -355,7 +355,7 @@ function Responses() {
 
 // ---------- сообщения ----------
 function Messages({ chatId }: { chatId: number | null }) {
-  const { cityName, act, reloadMe } = useApp();
+  const { cityName, routeName, act, reloadMe } = useApp();
   const chats = useLoad(() => api<any[]>('/chats'));
   const msgs = useLoad(() => (chatId ? api<any[]>(`/chats/${chatId}/messages`) : Promise.resolve([])), [chatId]);
   // ранние сообщения длинной переписки подгружаются по кнопке
@@ -424,7 +424,7 @@ function Messages({ chatId }: { chatId: number | null }) {
                 <div className="muted small"><Link to={`/listing/${chat.listingId}`}>{t(KIND_L[chat.kind])}: {cityName(chat.fromId)} → {cityName(chat.toId)}</Link></div>
               </div>
             )}
-            {chat?.peerPhone && <div className="row chat-contacts"><ContactButtons phone={chat.peerPhone} /></div>}
+            {chat?.peerPhone && <div className="row chat-contacts"><ContactButtons phone={chat.peerPhone} text={waListing({ id: chat.listingId, kind: chat.kind, points: [chat.fromId, chat.toId] }, routeName)} /></div>}
             {chat && <button className="icon-btn" onClick={() => setComplain(true)} aria-label={t('Пожаловаться')} title={t('Пожаловаться')}><Flag size={18} /></button>}
           </header>
           {complain && chat && <ComplaintModal companyId={chat.peerCompanyId} onClose={() => setComplain(false)} />}

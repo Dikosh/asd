@@ -89,7 +89,7 @@ export default function MyListings() {
           value={kind}
           onChange={(v) => nav(`/my/${v}`)}
         />
-        <Link to={newUrl} className="btn primary"><Plus size={17} /> {kind === 'cargo' ? t('Разместить груз') : kind === 'truck' ? t('Разместить транспорт') : t('Заказать перегон')}</Link>
+        <Link to={newUrl} className="btn steel"><Plus size={17} /> {kind === 'cargo' ? t('Разместить груз') : kind === 'truck' ? t('Разместить транспорт') : t('Заказать перегон')}</Link>
       </div>
       <Tabs
         items={[
@@ -950,7 +950,7 @@ export function ListingForm() {
           {!one && step < 3 ? (
             <button type="submit" className="btn primary fa-next">{t('Далее')} <ArrowRight size={16} /></button>
           ) : (
-            <button type="submit" className="btn primary fa-next" disabled={busy || (!one && stepBad.some(Boolean))}>{editId ? t('Сохранить') : t('Разместить')}</button>
+            <button type="submit" className="btn steel fa-next" disabled={busy || (!one && stepBad.some(Boolean))}>{editId ? t('Сохранить') : t('Разместить')}</button>
           )}
         </div>
       </form>

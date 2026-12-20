@@ -245,6 +245,20 @@ function ActionsMenu({ l, onChange }: { l: Listing; onChange: () => void }) {
   );
 }
 
+/** Готовое сообщение в WhatsApp по объявлению: о какой заявке речь, главное о ней и ссылка — собеседник сразу понимает, кто и зачем пишет. */
+export const waListing = (l: Pick<Listing, 'id' | 'kind' | 'points'> & Partial<Listing>, routeName: (p: string[]) => string) => [
+  t('Здравствуйте! Я по поводу заявки №{n} на Ovi.', { n: l.id }),
+  `${t(KIND_L[l.kind])}: ${routeName(l.points)}`,
+  [
+    l.dateFrom && l.dateTo ? fmtDates(l.dateFrom, l.dateTo) : '',
+    l.cargoType ? t(CARGO_L[l.cargoType] || l.cargoType) : '',
+    l.weight ? `${num(l.weight)} ${t('т')}` : '',
+    l.volume ? `${num(l.volume)} ${t('м³')}` : '',
+    l.rate ? money(l.rate, l.currency) : '',
+  ].filter(Boolean).join(' · '),
+  `${location.origin}/listing/${l.id}`,
+].filter(Boolean).join('\n');
+
 /** Позвонить и написать в WhatsApp. Без full на телефоне остаются только значки — у них есть aria-label. */
 export function ContactButtons({ phone, text, full }: { phone: string; text?: string; full?: boolean }) {
   const hide = full ? '' : 'hide-s';
@@ -435,7 +449,7 @@ export function ListingRow({ l, onChange }: { l: Listing; onChange: () => void }
           )}
           {!l.mine && card?.contactLimit && <p className="form-error small">{t('Сегодня вы открыли слишком много контактов. Телефон появится завтра, а откликнуться и написать в чат можно уже сейчас.')}</p>}
           <div className="lrow-actions">
-            {!l.mine && who.phone && <ContactButtons phone={who.phone} text={`${t('Здравствуйте! Пишу по объявлению на Ovi')}: ${routeName(l.points)}`} full />}
+            {!l.mine && who.phone && <ContactButtons phone={who.phone} text={waListing(l, routeName)} full />}
             <ActionsMenu l={l} onChange={onChange} />
             {respond
               ? <Link to={`/listing/${l.id}#respond`} className="btn primary grow">{broker ? t('Предложить услуги') : t('Откликнуться')}</Link>
@@ -523,7 +537,7 @@ export function ListingCard({ l, onChange, footer, hideKind }: { l: Listing; onC
         <div className={`row ${footer ? '' : 'lcard-actions'}`}>
           {footer ?? (
             <>
-              {!l.mine && l.user.phone && <ContactButtons phone={l.user.phone} text={`${t('Здравствуйте! Пишу по объявлению на Ovi')}: ${routeName(l.points)}`} />}
+              {!l.mine && l.user.phone && <ContactButtons phone={l.user.phone} text={waListing(l, routeName)} />}
               <ActionsMenu l={l} onChange={onChange} />
               {respond
                 ? <Link to={`/listing/${l.id}#respond`} className="btn soft pill lcard-go">{broker ? t('Предложить услуги') : t('Откликнуться')}</Link>

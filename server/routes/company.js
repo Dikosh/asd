@@ -20,6 +20,12 @@ const optNum = (max) => z.number().min(0).max(max).nullable().optional();
 const dealBetween = (a, b) =>
   q1(`SELECT id FROM trips WHERE ${L.DEAL_DONE_SQL} AND ((customer_company = :a AND carrier_company = :b) OR (customer_company = :b AND carrier_company = :a)) LIMIT 1`, { a, b });
 
+/** Запрос похож на номер телефона — нормализованный номер, иначе null. */
+const phoneQuery = (raw) => {
+  if (!/^[\d\s()+-]{10,}$/.test(raw)) return null;
+  try { return L.normPhone(raw); } catch { return null; /* не номер — ищем как текст */ }
+};
+
 const JOBS_ACTIVE = 5; // объявлений о работе у компании одновременно
 const JOBS_DAY = 3; // и новых в сутки
 
@@ -33,10 +39,7 @@ export default function companyRoutes(app) {
     const city = cityById.has(String(req.query.city || '')) ? String(req.query.city) : null;
     // проверка по номеру телефона, как на привычных биржах: только точное совпадение и только у тех, кто не скрыл номер
     // (сам номер в ответе не возвращается — только компания, которой он принадлежит)
-    let phone = null;
-    if (/^[\d\s()+-]{10,}$/.test(raw)) {
-      try { phone = L.normPhone(raw); } catch { /* не номер — ищем как текст */ }
-    }
+    const phone = phoneQuery(raw);
     res.json(
       q(
         `SELECT * FROM company_stats cs WHERE (name LIKE :t OR bin LIKE :t
@@ -101,6 +104,32 @@ export default function companyRoutes(app) {
       // водителю из команды объявления и ставки не показываются
       listings: req.user.company_role === 'driver' || !L.seesCompany(req.user, c.id) ? [] : L.listings(req.user, `l.company_id = :c AND l.status = 'active' AND l.date_to >= :today`, { c: c.id, today: L.today() }).slice(0, 10),
     });
+  });
+
+  // ---------- отзывы ----------
+  // all — обо всех (с поиском по компании: название, БИН, точный номер), about — о нас, mine — что оставили мы (и ещё не видимые другим)
+  app.get('/api/reviews', auth, (req, res) => {
+    L.browseLimit(req);
+    const tab = ['about', 'mine'].includes(req.query.tab) ? req.query.tab : 'all';
+    const raw = String(req.query.q || '').trim().slice(0, 100);
+    const phone = phoneQuery(raw);
+    const v = tab === 'mine' ? '' : 'visible_';
+    const who = tab === 'mine' ? 'r.author_company = :c' : tab === 'about' ? 'r.target_company = :c' : '1 = 1';
+    const part = (table, source, visible) => `SELECT '${source}' AS source, r.id, r.rating, r.text, r.created_at AS createdAt, r.author_company AS authorId, r.target_company AS targetId, ${visible} AS seen
+      FROM ${v}${table} r WHERE ${who}`;
+    const seen = (table) => (tab === 'mine' ? `EXISTS (SELECT 1 FROM visible_${table} x WHERE x.id = r.id)` : '1');
+    res.json(
+      q(
+        `SELECT x.*, a.name AS author, (a.verified = 'verified' AND a.banned = 0) AS counted, t.name AS target
+         FROM (${part('reviews', 'trip', seen('reviews'))} UNION ALL ${part('service_reviews', 'service', seen('service_reviews'))} UNION ALL ${part('broker_reviews', 'broker', seen('broker_reviews'))}) x
+         JOIN companies a ON a.id = x.authorId JOIN companies t ON t.id = x.targetId
+         WHERE ${L.SAME_SIDE('x.targetId')} AND ${L.SAME_SIDE('x.authorId')} AND (t.is_sample = 0 OR :s = 1)
+           AND (:t = '%%' OR t.name LIKE :t OR t.bin LIKE :t OR (:p IS NOT NULL AND EXISTS (SELECT 1 FROM users pu WHERE pu.company_id = t.id AND pu.phone = :p
+             AND COALESCE(json_extract(pu.settings, '$.showPhone'), 1) != 0)))
+         ORDER BY x.createdAt DESC, x.id DESC LIMIT 100`,
+        { ...(tab === 'all' ? {} : { c: req.user.company_id }), t: `%${raw}%`, p: phone, rv: L.sideOf(req.user), s: SAMPLES_ON && !L.DEMO ? 1 : 0 },
+      ).map(({ seen: ok, ...r }) => ({ ...r, id: `${r.source}${r.id}`, counted: !!r.counted, waiting: !ok })),
+    );
   });
 
   // ---------- чёрный список ----------

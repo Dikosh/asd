@@ -1,11 +1,11 @@
 import { Component, lazy, ReactNode, StrictMode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Link, BrowserRouter, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
-import { Bell, Bookmark, Briefcase, Building, Building2, Calculator, Megaphone, ChevronDown, Home as HomeIcon, Inbox, LifeBuoy, MessageSquare, Package, Route as RouteIcon, Search as SearchIcon, Truck, UserRound, Ban, Sparkles, Menu as MenuIcon, PhoneCall } from 'lucide-react';
+import { Link, BrowserRouter, Navigate, NavLink, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import { Bell, Bookmark, Briefcase, Building, Building2, Calculator, Megaphone, ChevronDown, Home as HomeIcon, Inbox, LifeBuoy, MessageSquare, Package, Route as RouteIcon, Search as SearchIcon, Truck, UserRound, Ban, Sparkles, Menu as MenuIcon, PhoneCall, Star } from 'lucide-react';
 import './styles.css';
 import { api, AppCtx, City, claimDrafts, clearDrafts, connectEvents, Ctx, getLang, Lang, loadLang, Me, Meta, placeName, storeLang, t, Trip, useApp, useEvent, visibleMeta } from './core';
 import { registerWorker } from './push';
-import { SideMenu, uiOf, ViewSwitch } from './sidemenu';
+import { SideMenu, uiOf } from './sidemenu';
 import { Empty, Loading, Logo, LangSwitch, Modal, StarPick } from './ui';
 import AuthPage from './pages/Auth';
 import HomePage from './pages/Home';
@@ -32,7 +32,7 @@ const PrivacyPage = lazy(() => import('./pages/Help').then((m) => ({ default: m.
 const PublicHelp = lazy(() => import('./pages/Help').then((m) => ({ default: m.PublicHelp })));
 const RulesPage = lazy(() => import('./pages/Help').then((m) => ({ default: m.RulesPage })));
 const TripDoc = lazy(() => import('./pages/TripDoc'));
-const TripForm = lazy(() => import('./pages/TripForm'));
+const ReviewsPage = lazy(() => import('./pages/Reviews'));
 // помощник-чат (server/assistant.js) грузится, когда его открыли
 const AssistantPanel = lazy(() => import('./assistant'));
 
@@ -91,6 +91,11 @@ function GpsBeacon() {
   }, []);
   const mine = trips.filter((x) => x.status === 'active' && x.shareGps && x.myRole === 'carrier' && sharesFromThisDevice(x.id));
   return <>{mine.map((x) => <TripBeacon key={x.id} tripId={x.id} />)}</>;
+}
+
+/** ТТН и путевой лист убраны (20.12.2026) — старые ссылки ведут на заявку на перевозку. */
+function ToTripDoc() {
+  return <Navigate to={`/trip/${useParams().id}/doc`} replace />;
 }
 
 function Layout() {
@@ -173,10 +178,11 @@ function Layout() {
     { to: '/tools', icon: <Calculator size={17} />, label: t('Инструменты') },
     { to: '/cabinet/catalog', icon: <Building2 size={17} />, label: t('Проверка компаний') },
     { to: '/marked', icon: <Bookmark size={17} />, label: t('Отмеченные') },
+    { to: '/reviews', icon: <Star size={17} />, label: t('Отзывы') },
     { to: '/helplist', icon: <PhoneCall size={17} />, label: t('Полезные телефоны') },
     { to: '/help', icon: <LifeBuoy size={17} />, label: t('Помощь') },
     // водителю из команды объявления и ставки закрыты, поэтому разделов с ними в меню нет
-  ].filter((m) => !teamDriver || m.to !== '/marked');
+  ].filter((m) => !teamDriver || (m.to !== '/marked' && m.to !== '/reviews'));
   const [menu, setMenu] = useState(false);
   const [side, setSide] = useState(false); // боковое меню телефона
   const [chat, setChat] = useState(false);
@@ -204,7 +210,7 @@ function Layout() {
             <MenuIcon size={24} />
           </button>
           <NavLink to="/" aria-label="Ovi"><Logo /></NavLink>
-          {faDesk && <span className="fa-tag">{t('Грузоперевозки в Казахстане и СНГ')}<br />{t('Поиск машин и грузов')}</span>}
+          {faDesk && <span className="fa-tag">{t('Биржа грузоперевозок')}</span>}
           {!faDesk && <nav className="topnav">
             {nav.map((n) => (
               <NavLink key={n.to} to={n.to} end={n.end} className={({ isActive }) => (isActive || (n.match && loc.pathname.startsWith(n.match)) ? 'on' : '')}>
@@ -226,7 +232,6 @@ function Layout() {
           </nav>}
           <div className="topbar-right">
             <span className="hide-s lang-top"><LangSwitch /></span>
-            {!teamDriver && <span className="hide-s view-top"><ViewSwitch compact /></span>}
             {meta.chat && !teamDriver && (
               <button type="button" className={`ast-btn ${chat ? 'on' : ''}`} onClick={() => setChat(!chat)} aria-expanded={chat} aria-label={t('Помощник')} title={t('Помощник')}>
                 <Sparkles size={18} />
@@ -288,6 +293,7 @@ function Layout() {
           <Route path="/search/:kind" element={<SearchPage />} />
           <Route path="/listing/:id" element={<ListingPage />} />
           <Route path="/marked" element={<MarkedPage />} />
+          <Route path="/reviews" element={<ReviewsPage />} />
           <Route path="/jobs" element={<JobsPage />} />
           <Route path="/relocation" element={<RelocationPage />} />
           <Route path="/services" element={<ServicesPage />} />
@@ -307,8 +313,8 @@ function Layout() {
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/trip/:id" element={<TripPage />} />
           <Route path="/trip/:id/doc" element={<TripDoc />} />
-          <Route path="/trip/:id/ttn" element={<TripForm kind="ttn" />} />
-          <Route path="/trip/:id/waybill" element={<TripForm kind="waybill" />} />
+          <Route path="/trip/:id/ttn" element={<ToTripDoc />} />
+          <Route path="/trip/:id/waybill" element={<ToTripDoc />} />
           <Route path="/company/:id" element={<CompanyPage />} />
           {/* несуществующий адрес — честная страница «не найдено», а не молчаливый переход на главную */}
           <Route path="*" element={<div className="card"><Empty title={t('Страница не найдена')} text={t('Возможно, ссылка устарела или в ней опечатка.')}><Link to="/" className="btn soft">{t('На главную')}</Link></Empty></div>} />
