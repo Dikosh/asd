@@ -59,10 +59,10 @@ const T = {
     '此 Telegram 已绑定号码 {phone}。请在 Ovi 获取验证码，验证码将发送到这里。',
   ],
   mismatch: [
-    'Номер этого Telegram ({phone}) не совпадает с номером, который вы ввели в Ovi. Введите в Ovi номер {phone} и запросите код заново.',
-    'Бұл Telegram нөмірі ({phone}) Ovi-ге енгізген нөміріңізге сәйкес келмейді. Ovi-ге {phone} нөмірін енгізіп, кодты қайта сұраңыз.',
-    'The number of this Telegram ({phone}) does not match the number you entered in Ovi. Enter {phone} in Ovi and request a code again.',
-    '此 Telegram 的号码（{phone}）与您在 Ovi 输入的号码不一致。请在 Ovi 输入 {phone} 并重新获取验证码。',
+    'Номера не совпадают.\nВы ввели в Ovi: {entered}\nНомер этого Telegram: {phone}\n\nПроверьте цифры. Чтобы войти с номером этого Telegram, введите в Ovi {phone} и запросите код заново.',
+    'Нөмірлер сәйкес келмейді.\nOvi-ге енгізген нөміріңіз: {entered}\nОсы Telegram нөмірі: {phone}\n\nЦифрларды тексеріңіз. Осы Telegram нөмірімен кіру үшін Ovi-ге {phone} нөмірін енгізіп, кодты қайта сұраңыз.',
+    'The numbers do not match.\nYou entered in Ovi: {entered}\nThis Telegram number: {phone}\n\nCheck the digits. To sign in with this Telegram number, enter {phone} in Ovi and request a code again.',
+    '号码不一致。\n您在 Ovi 输入的号码：{entered}\n此 Telegram 的号码：{phone}\n\n请核对数字。如需使用此 Telegram 的号码登录，请在 Ovi 输入 {phone} 并重新获取验证码。',
   ],
   notOwn: [
     'Нужен номер этого аккаунта Telegram. Нажмите кнопку «Поделиться номером» — чужой контакт не подойдёт.',
@@ -139,7 +139,7 @@ async function deliver(link, start) {
     : q1(`SELECT ticket, phone, code, created_at FROM login_codes WHERE phone = ? AND channel = 'tg' AND tg_start IS NOT NULL ORDER BY created_at DESC LIMIT 1`, link.phone);
   if (!row) return start ? say(link.chatId, text('expired', link.lang), hideKeyboard) : say(link.chatId, text('linked', link.lang), hideKeyboard);
   if (Date.parse(row.created_at) < fresh) return say(link.chatId, text('expired', link.lang), hideKeyboard);
-  if (row.phone !== link.phone) return say(link.chatId, text('mismatch', link.lang, { phone: link.phone }), hideKeyboard);
+  if (row.phone !== link.phone) return say(link.chatId, text('mismatch', link.lang, { entered: row.phone, phone: link.phone }), hideKeyboard);
   // метка одноразовая; срок кода отсчитывается от отправки, а не от запроса
   run('UPDATE login_codes SET tg_start = NULL, expires = ? WHERE ticket = ?', Date.now() + CODE_TTL, row.ticket);
   return tgSendCode(link, row.code);

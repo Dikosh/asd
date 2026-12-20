@@ -143,7 +143,9 @@ test('номер Telegram не совпал с введённым в Ovi — к�
   sent.length = 0;
   await telegram.handleUpdate(msg(5004, { text: `/start ${start}` }));
   await telegram.handleUpdate(msg(5004, { contact: { phone_number: '+77039990000', user_id: 5004 } }));
-  assert.match(sent[1].text, /не совпадает с номером, который вы ввели в Ovi/);
+  // видны оба номера: так человек замечает опечатку в одной цифре
+  assert.match(sent[1].text, /Вы ввели в Ovi: \+77033334455\nНомер этого Telegram: \+77039990000\n/);
+  assert.doesNotMatch(sent[1].text, /[{}]/);
   assert.equal(codeIn(sent[1]), undefined);
   assert.ok(q1('SELECT tg_start FROM login_codes WHERE tg_start = ?', start), 'запрос остаётся ждать своего номера');
 });
