@@ -71,7 +71,7 @@ function Catalog({ cat, onAdd }: { cat: string; onAdd: () => void }) {
   return (
     <>
       <p className="muted">{t(SERVICE_HINT[cat] || '')}</p>
-      {cat === 'relocation' && <p className="muted small">{t('Нужен перегон конкретной машины? Разместите заявку на перегон — перегонщики сами откликнутся.')} <Link to="/relocation">{t('Перейти в «Перегон»')}</Link></p>}
+      {cat === 'relocation' && !teamDriver && <p className="muted small">{t('Нужен перегон конкретной машины? Разместите заявку на перегон — перегонщики сами откликнутся.')} <Link to="/relocation">{t('Перейти в «Перегон»')}</Link></p>}
       <div className="card form">
         <Field label={t('Город')}><CitySelect value={city} onChange={setCity} placeholder={t('Любой город')} /></Field>
       </div>

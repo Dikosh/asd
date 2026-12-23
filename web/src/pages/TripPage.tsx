@@ -5,7 +5,7 @@ import {
   ArrowLeft, Check, Clock, Copy, FileCheck2, FileText, MapPin, MessageSquare, Navigation, Paperclip, Phone, Play, RefreshCw, Search, Share2, Smartphone, Square, TriangleAlert, Truck, User, WifiOff,
 } from 'lucide-react';
 import { api, BODY_L, CARGO_L, deviceKind, FILE_KIND_L, fmtDates, fmtStamp, fmtWhen, LOADING_L, money, num, stageLabel, t, Trip, useApp, useEvent, useLoad, waLink } from '../core';
-import { Empty, Field, Loading, Logo, MapMarker, MapRoute, MapView, Modal, Select, StarPick, Stars } from '../ui';
+import { Empty, Field, Loading, LoadError, Logo, MapMarker, MapRoute, MapView, Modal, Select, StarPick, Stars } from '../ui';
 import { ContactButtons, RouteTitle } from '../listing';
 import { ReviewForm, ReviewsModal, ScoreChip } from '../reviews';
 
@@ -426,7 +426,7 @@ export default function TripPage() {
   const id = Number(useParams().id);
   const { act, meta, city, routeName, reloadMe, me, toast } = useApp();
   const nav = useNavigate();
-  const { data: trip, loading, error, reload } = useLoad(() => api<Trip>(`/trips/${id}`), [id]);
+  const { data: trip, loading, error, gone, reload } = useLoad(() => api<Trip>(`/trips/${id}`), [id]);
   useEvent('trip position', (d) => d.tripId === id && reload());
   const map = useTripMap(trip);
   const [rating, setRating] = useState(0);
@@ -463,6 +463,7 @@ export default function TripPage() {
   }, [sim, trip?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading) return <Loading />;
+  if (error && !gone) return <LoadError error={error} onRetry={reload} />;
   if (error || !trip) return <div className="card"><Empty title={t('Рейс не найден')}><Link to="/cabinet/trips" className="btn soft">{t('К рейсам')}</Link></Empty></div>;
 
   const carrier = trip.myRole === 'carrier';
@@ -765,7 +766,7 @@ export default function TripPage() {
 /** Публичное отслеживание по ссылке: без входа и без контактов сторон. */
 export function PublicTrack() {
   const { token } = useParams();
-  const { data: trip, loading, reload } = useLoad(() => api<Trip>(`/track/${token}`), [token]);
+  const { data: trip, loading, error, gone, reload } = useLoad(() => api<Trip>(`/track/${token}`), [token]);
   const map = useTripMap(trip);
   useEffect(() => {
     const id = setInterval(reload, 15000);
@@ -774,7 +775,7 @@ export function PublicTrack() {
   return (
     <div className="public">
       <header className="row between"><a href="/"><Logo /></a><span className="muted small">{t('Отслеживание рейса')}</span></header>
-      {loading ? <Loading /> : !trip ? (
+      {loading ? <Loading /> : !trip && !gone ? <LoadError error={error || ''} onRetry={reload} /> : !trip ? (
         <div className="card"><Empty title={t('Ссылка недействительна')} text={t('Попросите отправителя прислать ссылку ещё раз.')} /></div>
       ) : (
         <div className="stack">
@@ -802,7 +803,7 @@ export function PublicTrack() {
 export function DrivePage() {
   const { token } = useParams();
   const { meta, act } = useApp();
-  const { data: trip, loading, reload } = useLoad(() => api<Trip>(`/drive/${token}`), [token]);
+  const { data: trip, loading, error, gone, reload } = useLoad(() => api<Trip>(`/drive/${token}`), [token]);
   const map = useTripMap(trip);
   const sharing = !!trip && trip.status === 'active' && trip.shareGps;
   const geo = useGeoSender(sharing, (body) => api(`/drive/${token}/position`, 'POST', body).then(() => reload()), (points) => api(`/drive/${token}/positions`, 'POST', { points, now: new Date().toISOString() }).then(() => reload()));
@@ -819,7 +820,7 @@ export function DrivePage() {
   return (
     <div className="public drive">
       <header className="row between"><Logo />{trip && <span className="muted small">{t('Рейс для водителя')}</span>}</header>
-      {loading ? <Loading /> : !trip ? (
+      {loading ? <Loading /> : !trip && !gone ? <LoadError error={error || ''} onRetry={reload} /> : !trip ? (
         <div className="card"><Empty title={t('Ссылка недействительна')} text={t('Попросите перевозчика прислать новую ссылку.')} /></div>
       ) : (
         <div className="stack">

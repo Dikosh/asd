@@ -34,7 +34,7 @@ const DRIVER_WRITE = [/^\/trips\/\d+\/(stage|gps|positions?|files)$/, /^\/drive\
 // Что водитель из команды видит: свои рейсы и их файлы, профиль, команду, справочные разделы. Список разрешающий:
 // объявления, ставки, отклики, чаты, деньги и всё, что появится позже, для него закрыто, пока не добавлено сюда.
 const DRIVER_READ = [
-  /^\/(me|meta|events|notifications|news|places|team|jobs|services|shippers)$/, /^\/trips(\/\d+)?$/, /^\/files\/\d+$/, /^\/companies(\/\d+)?$/,
+  /^\/(me|meta|events|notifications|news|places|team|jobs|services|shippers|helplist)$/, /^\/trips(\/\d+)?$/, /^\/files\/\d+$/, /^\/companies(\/\d+)?$/,
   /^\/shippers\/\d+\/logo$/, /^\/(jobs|services)\/\d+\/reviews$/, /^\/feedback\/mine$/, /^\/(push|tools|drive|track|public|auth)\//,
 ];
 

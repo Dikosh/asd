@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeftRight, ArrowUpDown, Bell, BellOff, BellRing, Bookmark, Check, ChevronDown, ChevronRight, HelpCircle, History, List, Map as MapIcon, PanelLeftClose, Plus, Save, Search, Send, SlidersHorizontal, X } from 'lucide-react';
-import { api, BODY_L, CARGO_L, cargoGroups, COUNTRY_L, FLAG_L, fmtDates, fmtDay, Listing, LOADING_L, money, num, opts, PAY_L, t, useApp, useLoad } from '../core';
+import { api, BODY_L, CARGO_L, cargoGroups, COUNTRY_L, FLAG_L, fmtDates, fmtDay, Listing, LOADING_L, money, num, opts, PAY_L, t, todayStr, useApp, useLoad } from '../core';
 import { Chips, CitySelect, Empty, Field, Loading, LoadError, MapView, Modal, SearchSelect, Select, Tabs } from '../ui';
 import { ListingCard, ListingRow, RouteTitle } from '../listing';
 import { AiSearch, AiSearchBox } from '../ai';
@@ -35,7 +35,6 @@ const V_LO = [0, 1, 3, 5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 92, 100, 110, 
 const V_HI = [1, 3, 5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 92, 100, 110, 120, 130];
 const RADII_FA = [0, 50, 100, 200, 300, 400, 500];
 const DAYS_FA = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 30, 40, 50, 60];
-const today = () => new Date().toISOString().slice(0, 10);
 const DECIMAL = ['wMin', 'wMax', 'vMin', 'vMax'];
 const INTEGER = ['rateMin', 'rateMax', 'radius', 'rTo'];
 /** Только цифры и один десятичный разделитель: «12,5» → «12.5», «abc» → «». */
@@ -291,8 +290,10 @@ export default function SearchPage() {
   const flag = (k: string, label: string) => (
     <label className="switch small"><input type="checkbox" checked={f[k] === '1'} onChange={(e) => set(k, e.target.checked ? '1' : '')} /><span>{label}</span></label>
   );
-  const active = Object.keys(f).filter((k) => k !== 'sort').length;
-  const extraActive = EXTRA.filter((k) => f[k]).length;
+  // «от владельцев машин» — условие только для транспорта: в старых поисках груза оно не действует и не считается
+  const counts = (k: string, x: Filter = f) => !!x[k] && k !== 'sort' && !(k === 'direct' && kind === 'cargo');
+  const active = Object.keys(f).filter((k) => counts(k)).length;
+  const extraActive = EXTRA.filter((k) => counts(k)).length;
   useEffect(() => {
     if (extraActive > 0) setMore(true); // применили сохранённый поиск или ссылку с редким условием — показываем его
   }, [extraActive > 0]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -388,7 +389,7 @@ export default function SearchPage() {
     if (x.from || x.to || x.via) parts.push([x.from ? cityName(x.from) : t('Любой город'), ...(x.via ? [cityName(x.via)] : []), x.to ? cityName(x.to) : t('Любой город')].join(' → '));
     if (x.body) parts.push(t(BODY_L[x.body] || x.body));
     if (x.cargoType) parts.push(t(CARGO_L[x.cargoType] || x.cargoType));
-    const rest = Object.keys(x).filter((k) => !['from', 'to', 'via', 'radius', 'rTo', 'body', 'cargoType', 'sort'].includes(k)).length;
+    const rest = Object.keys(x).filter((k) => counts(k, x) && !['from', 'to', 'via', 'radius', 'rTo', 'body', 'cargoType'].includes(k)).length;
     if (rest) parts.push(`+${rest}`);
     return parts.join(' · ') || (kind === 'cargo' ? t('Все грузы') : t('Весь транспорт'));
   };
@@ -432,7 +433,7 @@ export default function SearchPage() {
   const days = f.dateFrom && f.dateTo ? String(Math.max(0, Math.round((Date.parse(f.dateTo) - Date.parse(f.dateFrom)) / 86400_000))) : '';
   const setDate = (d: string) => setF((x) => clean({ ...x, dateFrom: d, dateTo: d && days ? addDays(d, Number(days)) : '' }));
   const setDays = (v: string) => setF((x) => {
-    const from = x.dateFrom || today();
+    const from = x.dateFrom || todayStr();
     return clean({ ...x, dateFrom: v ? from : x.dateFrom || '', dateTo: v ? addDays(from, Number(v)) : '' });
   });
   // фильтр применяется сам; кнопка — сразу, без ожидания, и на телефоне закрывает панель
@@ -530,7 +531,7 @@ export default function SearchPage() {
   );
   const dayOpts = (() => {
     const out: string[] = [];
-    for (let i = 0; i <= 59; i++) out.push(addDays(today(), i));
+    for (let i = 0; i <= 59; i++) out.push(todayStr(i));
     if (f.dateFrom && !out.includes(f.dateFrom)) out.unshift(f.dateFrom);
     return out;
   })();
@@ -593,19 +594,12 @@ export default function SearchPage() {
 
         <button className={`more-toggle ${more ? 'open' : ''}`} onClick={() => setMore(!more)} aria-expanded={more} aria-controls="more-filters">
           <span>{t('Расширенный поиск')}{extraActive > 0 && <span className="badge inline">{extraActive}</span>}</span>
-          <span className="muted small">{t('тип груза, ставка, оплата, сортировка')}</span>
+          <span className="muted small">{kind === 'cargo' ? t('тип груза, ставка, оплата') : t('погрузка, ставка, оплата')}</span>
           <ChevronDown size={17} />
         </button>
         {more && (
           <div className="filters" id="more-filters">
             {kind === 'cargo' && <Field label={t('Тип груза')}><SearchSelect value={f.cargoType || ''} onChange={(v) => set('cargoType', v)} placeholder={t('Любой')} groups={cargoGroups(meta.cargo.filter((x) => x !== 'adr'))} /></Field>}
-            <Field label={t('Сортировка')}>
-              <Select value={f.sort || 'new'} onChange={(v) => set('sort', v === 'new' ? '' : v)}
-                options={[
-                  { value: 'new', label: t('Сначала новые') }, { value: 'rate_desc', label: t('Ставка: по убыванию') }, { value: 'rate_asc', label: t('Ставка: по возрастанию') },
-                  { value: 'rate_km', label: t('Выгоднее за километр') }, { value: 'date_asc', label: t('Ближайшая дата') }, { value: 'weight_desc', label: t('Больше вес') }, { value: 'distance_asc', label: t('Короче маршрут') },
-                ]} />
-            </Field>
             <div className="field">
               <span className="field-label">{t('Способ погрузки')}</span>
               <Chips options={opts(meta.loading, LOADING_L)} value={f.loading ? f.loading.split(',') : []} onChange={(v: string[]) => set('loading', v.join(','))} />
@@ -626,7 +620,7 @@ export default function SearchPage() {
             <div className="field checks">
               <span className="field-label">{t('Показывать только')}</span>
               {flag('noRed', t('без компаний с плохой репутацией'))}
-              {flag('direct', kind === 'cargo' ? t('от владельцев груза') : t('от владельцев машин'))}
+              {kind === 'truck' && flag('direct', t('от владельцев машин'))}
               {flag('partners', t('от моих партнёров'))}
               {flag('fresh', t('новые за сутки'))}
               {flag('withRate', t('с указанной ставкой'))}
@@ -778,7 +772,7 @@ export default function SearchPage() {
             if (narrow) setCollapsed(true);
           };
           const conditions = (x: Filter) => {
-            const rest = Object.keys(x).filter((k) => !['from', 'to', 'via', 'radius', 'rTo', 'sort'].includes(k));
+            const rest = Object.keys(x).filter((k) => counts(k, x) && !['from', 'to', 'via', 'radius', 'rTo'].includes(k));
             const named = [x.body ? t(BODY_L[x.body] || x.body) : '', x.cargoType ? t(CARGO_L[x.cargoType] || x.cargoType) : ''].filter(Boolean);
             const more = rest.filter((k) => k !== 'body' && k !== 'cargoType').length;
             return [...named, more ? t('ещё условий: {n}', { n: more }) : ''].filter(Boolean).join(' · ');
@@ -866,8 +860,16 @@ export default function SearchPage() {
             <label className="switch small live-toggle" title={t('Список обновляется сам раз в минуту')}>
               <input type="checkbox" checked={live} onChange={(e) => toggleLive(e.target.checked)} /><span>{t('Обновлять')}</span>
             </label>
+            {/* порядок списка — над самим списком, а не в глубине расширенного поиска */}
+            <div className="results-sort">
+              <Select value={f.sort || 'new'} label={t('Сортировка')} onChange={(v) => set('sort', v === 'new' ? '' : v)}
+                options={[
+                  { value: 'new', label: t('Сначала новые') }, { value: 'rate_desc', label: t('Ставка: по убыванию') }, { value: 'rate_asc', label: t('Ставка: по возрастанию') },
+                  { value: 'rate_km', label: t('Выгоднее за километр') }, { value: 'date_asc', label: t('Ближайшая дата') }, { value: 'weight_desc', label: t('Больше вес') }, { value: 'distance_asc', label: t('Короче маршрут') },
+                ]} />
+            </div>
             {/* включённый чип — светлый с галочкой, а не большая синяя кнопка */}
-            {broker && (
+            {broker && kind === 'cargo' && (
               <div className="quick-filters">
                 <button className={`chip-btn ${flags.includes('customs') ? 'on' : ''}`} aria-pressed={flags.includes('customs')} onClick={() => toggleFlag('customs')}>
                   {flags.includes('customs') && <Check size={15} />} {t(FLAG_L.customs)}

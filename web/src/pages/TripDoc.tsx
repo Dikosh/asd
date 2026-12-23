@@ -2,7 +2,7 @@
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Printer } from 'lucide-react';
 import { api, companyTitle, BODY_L, CARGO_L, getLang, LOADING_L, money, num, PAY_L, t, Trip, useApp, useLoad } from '../core';
-import { Empty, Loading } from '../ui';
+import { Empty, Loading, LoadError } from '../ui';
 
 // дата — в привычном для языка интерфейса виде (у казахского — как у русского: 05.12.2026)
 const day = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString({ ru: 'ru-RU', kz: 'ru-RU', en: 'en-GB', zh: 'zh-CN' }[getLang()]) : '—');
@@ -10,9 +10,10 @@ const day = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString({ r
 export default function TripDoc() {
   const id = Number(useParams().id);
   const { cityName } = useApp();
-  const { data: trip, loading } = useLoad(() => api<Trip>(`/trips/${id}`), [id]);
+  const { data: trip, loading, error, gone, reload } = useLoad(() => api<Trip>(`/trips/${id}`), [id]);
   if (loading) return <Loading />;
-  if (!trip) return <div className="card"><Empty title={t('Рейс не найден')} /></div>;
+  if (error && !gone) return <LoadError error={error} onRetry={reload} />;
+  if (error || !trip) return <div className="card"><Empty title={t('Рейс не найден')} /></div>;
   const party = (title: string, p: Trip['carrier'] | Trip['customer']) => (
     <td>
       <b>{title}</b>

@@ -5,7 +5,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { CarFront, Plus, UserRound } from 'lucide-react';
 import { api, Company, CUR, licenseLabel, Listing, num, opts, PAY_L, RELOC_VEHICLE_L, t, todayStr, useApp, useLoad } from '../core';
-import { Chips, CitySelect, CompanyBadge, Empty, Field, Loading, Select, Tabs } from '../ui';
+import { Chips, CitySelect, CompanyBadge, Empty, Field, Loading, LoadError, Select, Tabs } from '../ui';
 import { ContactButtons, ListingCard } from '../listing';
 
 interface Profile { relocator: boolean; licenses: string[]; cityId: string | null; note: string }
@@ -51,7 +51,7 @@ function Requests({ profile }: { profile: Profile | null }) {
   const [mineOnly, setMineOnly] = useState(false);
   const myLic = profile?.licenses || [];
   const q = new URLSearchParams({ kind: 'relocation', ...(from && { from }), ...(to && { to }), ...(vehicle && { vehicle }), ...(mineOnly && myLic.length && { lic: myLic.join(',') }) });
-  const { data, loading, reload } = useLoad(() => api<{ total: number; items: Listing[] }>(`/listings?${q}`), [q.toString()]);
+  const { data, loading, error, reload } = useLoad(() => api<{ total: number; items: Listing[] }>(`/listings?${q}`), [q.toString()]);
   return (
     <>
       <div className="card form">
@@ -69,7 +69,7 @@ function Requests({ profile }: { profile: Profile | null }) {
           </label>
         )}
       </div>
-      {loading && !data ? <Loading /> : (
+      {loading && !data ? <Loading /> : error && !data ? <LoadError error={error} onRetry={reload} /> : (
         <div className="list">
           <b>{t('Найдено заявок: {n}', { n: data?.total ?? 0 })}</b>
           {data?.items.map((l) => <ListingCard key={l.id} l={l} onChange={reload} hideKind />)}

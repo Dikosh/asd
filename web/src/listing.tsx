@@ -378,12 +378,13 @@ export function ListingRow({ l, onChange }: { l: Listing; onChange: () => void }
   const [open, setOpen] = useState(false);
   // «Показать контакты» раскрывает строку — сразу телефон, как на fa-fa. Берётся из карточки объявления, в тот же суточный счёт контактов
   const [card, setCard] = useState<Listing | null>(null);
+  const [failed, setFailed] = useState<'' | 'net' | 'gone'>('');
   useEffect(() => {
-    if (!open || card || l.mine || l.user.phone || l.company.sample) return;
+    if (!open || card || failed || l.mine || l.user.phone || l.company.sample) return;
     let off = false;
-    api<Listing>(`/listings/${l.id}`).then((x) => !off && setCard(x)).catch(() => {});
+    api<Listing>(`/listings/${l.id}`).then((x) => !off && setCard(x)).catch((e) => !off && setFailed([403, 404, 410].includes(e?.status) ? 'gone' : 'net'));
     return () => { off = true; };
-  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, failed]); // eslint-disable-line react-hooks/exhaustive-deps
   const who = card ? card.user : l.user;
   const broker = me?.company.kind === 'broker';
   const respond = canRespondTo(l, broker);
@@ -443,11 +444,19 @@ export function ListingRow({ l, onChange }: { l: Listing; onChange: () => void }
           {l.mark.note && <p className="note"><StickyNote size={14} /> {l.mark.note}</p>}
           {l.mine
             ? <div className="lcard-who muted small"><Eye size={14} /> {t('просмотров: {n}', { n: l.views })}</div>
-            : <div className="lcard-who"><CompanyBadge c={l.company} link={false} warn={false} />{ROLE_L[l.company.kind] && <span className="muted small">· {t(ROLE_L[l.company.kind])}</span>}</div>}
+            : <div className="lcard-who"><CompanyBadge c={l.company} link={false} warn={false} />{ROLE_L[l.company.kind] && !l.company.sample && <span className="muted small">· {t(ROLE_L[l.company.kind])}</span>}</div>}
           {!l.mine && who.phone && (
             <p className="lrow-phone">{who.name && <span className="muted">{who.name}:</span>} <a href={`tel:${who.phone}`}>{who.phone}</a></p>
           )}
           {!l.mine && card?.contactLimit && <p className="form-error small">{t('Сегодня вы открыли слишком много контактов. Телефон появится завтра, а откликнуться и написать в чат можно уже сейчас.')}</p>}
+          {/* нажали «Показать контакты» — всегда ответ: телефон, почему его нет или «Повторить» */}
+          {!l.mine && !who.phone && !card?.contactLimit && (
+            l.company.sample ? <p className="muted small">{t('Это пример — контактов у него нет.')}</p>
+              : failed === 'gone' ? <p className="muted small">{t('Объявление закрыто — контакты скрыты.')}</p>
+              : failed ? <p className="form-error small">{t('Не удалось загрузить контакты.')} <button type="button" className="link" onClick={() => setFailed('')}>{t('Повторить')}</button></p>
+              : card ? <p className="muted small">{t('Телефон скрыт владельцем — свяжитесь через отклик и чат.')}</p>
+              : <p className="muted small">{t('Загружаем контакты…')}</p>
+          )}
           <div className="lrow-actions">
             {!l.mine && who.phone && <ContactButtons phone={who.phone} text={waListing(l, routeName)} full />}
             <ActionsMenu l={l} onChange={onChange} />

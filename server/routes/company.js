@@ -305,7 +305,7 @@ export default function companyRoutes(app) {
     run(`UPDATE documents SET status = 'approved', note = '' WHERE company_id = ? AND status = 'pending'`, c.id);
     L.resetCompanyCache();
     notify(q('SELECT id FROM users WHERE company_id = ?', c.id).map((u) => u.id), {
-      kind: 'system', title: 'Компания проверена', body: 'В объявлениях появилась отметка «Проверена».', link: '/cabinet/profile',
+      kind: 'system', title: 'Компания проверена', body: 'Ваши отзывы теперь учитываются в оценке компаний.', link: '/cabinet/profile',
     });
     track(req, 'Company Verification Requested', { method: 'ecp', result: 'verified' });
     res.json({ ok: true });
@@ -344,7 +344,7 @@ export default function companyRoutes(app) {
     L.modLog(req.user, ok ? 'verify_approve' : 'verify_reject', q1('SELECT name FROM companies WHERE id = ?', id(req))?.name, d.note);
     notify(q('SELECT id FROM users WHERE company_id = ?', id(req)).map((u) => u.id), {
       kind: 'system', title: ok ? 'Компания проверена' : 'Проверка компании не пройдена',
-      body: ok ? 'В объявлениях появилась отметка «Проверена».' : d.note || 'Проверьте БИН и документы и отправьте заявку заново.', link: '/cabinet/profile',
+      body: ok ? 'Ваши отзывы теперь учитываются в оценке компаний.' : d.note || 'Проверьте БИН и документы и отправьте заявку заново.', link: '/cabinet/profile',
     });
     res.json({ ok: true });
   });

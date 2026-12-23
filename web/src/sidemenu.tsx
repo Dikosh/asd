@@ -4,7 +4,7 @@
 import { ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
-  Ban, Bookmark, Briefcase, Building, Building2, Calculator, ChevronDown, History, Inbox, LifeBuoy, LogOut, Mail, Megaphone, MessageSquare, Settings, Package, PhoneCall,
+  Ban, Bookmark, Briefcase, Building, Building2, Calculator, ChevronDown, FileCheck2, History, Inbox, LifeBuoy, LogOut, Mail, Megaphone, MessageSquare, Settings, Package, PhoneCall,
   PlusSquare, Route as RouteIcon, Search, ShieldCheck, Truck, X, Star } from 'lucide-react';
 import { api, BODY_L, ROLE_L, t, useApp } from './core';
 import { LangSwitch } from './ui';
@@ -58,15 +58,20 @@ export function SideMenu({ open, onClose }: { open: boolean; onClose: () => void
     f.vMin || f.vMax ? `${f.vMin || 0}–${f.vMax || '…'} ${t('м³')}` : '',
   ].filter(Boolean).join(' · ');
 
-  const search: Item[] = teamDriver ? [] : customer
+  const broker = role === 'broker';
+  // водитель из команды: первым — его рейс (на сайте это главная)
+  const search: Item[] = teamDriver ? [{ to: '/', icon: <Truck size={20} />, label: t('Мой рейс') }] : broker
+    ? [{ to: '/search/cargo?flags=customs&intl=1', icon: <FileCheck2 size={20} />, label: t('Грузы, где нужен брокер') }, { to: '/search/cargo', icon: <Search size={20} />, label: t('Найти груз') }, { to: '/search/truck', icon: <Search size={20} />, label: t('Найти транспорт') }]
+    : customer
     ? [{ to: '/search/truck', icon: <Search size={20} />, label: t('Найти транспорт') }, { to: '/search/cargo', icon: <Search size={20} />, label: t('Найти груз') }]
     : [{ to: '/search/cargo', icon: <Search size={20} />, label: t('Найти груз') }, { to: '/search/truck', icon: <Search size={20} />, label: t('Найти транспорт') }];
   const post: Item[] = teamDriver ? [] : [
     ...(carrierSide ? [] : [{ to: '/my/cargo/new', icon: <PlusSquare size={20} />, label: t('Разместить груз') }]),
     { to: '/my/cargo/new?parcel=1', icon: <Mail size={20} />, label: t('Отправить посылку') },
-    ...(customer ? [] : [{ to: '/my/truck/new', icon: <PlusSquare size={20} />, label: t('Разместить транспорт') }]),
+    ...(customer || broker ? [] : [{ to: '/my/truck/new', icon: <PlusSquare size={20} />, label: t('Разместить транспорт') }]),
     ...(carrierSide ? [] : [{ to: '/my/cargo', icon: <Package size={20} />, label: t('Мои грузы') }]),
-    ...(customer ? [] : [{ to: '/my/truck', icon: <Truck size={20} />, label: t('Мои машины') }]),
+    ...(broker ? [{ to: '/services?cat=mine', icon: <Megaphone size={20} />, label: t('Моя карточка услуг') }] : []),
+    ...(customer || broker ? [] : [{ to: '/my/truck', icon: <Truck size={20} />, label: t('Мои машины') }]),
     { to: '/marked', icon: <Bookmark size={20} />, label: t('Отмеченные') },
   ];
   const work: Item[] = [
@@ -84,7 +89,7 @@ export function SideMenu({ open, onClose }: { open: boolean; onClose: () => void
   ];
   const tools: Item[] = [
     { to: '/tools', icon: <Calculator size={20} />, label: t('Инструменты') },
-    { to: '/services', icon: <Megaphone size={20} />, label: t('Услуги: перегон, сопровождение, брокеры') },
+    ...(teamDriver ? [] : [{ to: '/services', icon: <Megaphone size={20} />, label: t('Услуги: перегон, сопровождение, брокеры') }]),
     ...(meta.stats.shippers > 0 || me.user.isAdmin ? [{ to: '/shippers', icon: <Building size={20} />, label: t('Заказчики') }] : []),
     { to: '/cabinet', icon: <Building2 size={20} />, label: t('Кабинет') },
     { to: '/cabinet/settings', icon: <Settings size={20} />, label: t('Настройки') },
@@ -93,7 +98,7 @@ export function SideMenu({ open, onClose }: { open: boolean; onClose: () => void
   // пункт со ссылкой с параметрами (?kind=…, ?parcel=1) подсвечивается, только когда совпадает и адрес, и параметры
   const isOn = (to: string) => {
     const [path, q] = to.split('?');
-    return loc.pathname === path && (q ? loc.search === `?${q}` : !loc.search || path.startsWith('/search'));
+    return loc.pathname === path && (q ? loc.search === `?${q}` : !loc.search || (path.startsWith('/search') && !search.some((x) => x.to === loc.pathname + loc.search)));
   };
   const group = (items: Item[]) => items.length > 0 && (
     <div className="side-group">
@@ -137,7 +142,7 @@ export function SideMenu({ open, onClose }: { open: boolean; onClose: () => void
           {group(tools)}
           <div className="side-foot">
             <LangSwitch />
-            <button type="button" className="btn ghost danger" onClick={() => act(async () => { await api('/auth/logout', 'POST', {}); setMe(null); })}>
+            <button type="button" className="btn ghost danger" onClick={() => confirm(t('Выйти из аккаунта?')) && act(async () => { await api('/auth/logout', 'POST', {}); setMe(null); })}>
               <LogOut size={16} /> {t('Выйти из аккаунта')}
             </button>
           </div>

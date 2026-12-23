@@ -8,9 +8,9 @@ import {
 } from 'lucide-react';
 import { EcpError, signWithNcaLayer } from '../ecp';
 import { api, companyTitle, deviceKind, BODY_L, Company, DOC_L, fmtDate, fmtStamp, fmtTime, fmtWhen, KIND_L, LOADING_L, Me, money, num, opts, prepareUpload, ROLE_L, t, Trip, useApp, useEvent, useLoad, WORK_ROLES } from '../core';
-import { Chips, CitySelect, CompanyBadge, Empty, Field, LangSwitch, Linkify, Loading, Modal, Select, Tabs, ReasonModal } from '../ui';
+import { Chips, CitySelect, CompanyBadge, Empty, Field, LangSwitch, Linkify, Loading, LoadError, Modal, Select, Tabs, ReasonModal } from '../ui';
 import { TripSummary } from './TripPage';
-import { ComplaintModal, ContactButtons, waListing } from '../listing';
+import { AcceptResponseModal, ComplaintModal, ContactButtons, waListing } from '../listing';
 import { AdminExtra, Partners, PlanCard, Team } from './CabinetExtra';
 import { PushToggle } from './Notifications';
 import MetricsTab from './Metrics';
@@ -43,7 +43,7 @@ export default function Cabinet() {
   // водитель из команды ведёт рейсы; сделки, деньги и документы — у владельца и сотрудников
   // водителю-одиночке не показываем то, что нужно только компаниям
   const visible = me!.user.companyRole === 'driver' ? items.filter((i) => ['profile', 'trips', 'team', 'catalog', 'settings'].includes(i.key))
-    : me!.user.role === 'driver' ? items.filter((i) => !['employees', 'partners'].includes(i.key))
+    : me!.user.role === 'driver' ? items.filter((i) => i.key !== 'employees')
     // заказчику и таможенному брокеру парк машин и список водителей не нужны; деньги и тариф — у владельца компании
     : items.filter((i) => !((me!.user.role === 'customer' || me!.company.kind === 'broker') && ['vehicles', 'employees'].includes(i.key)) && !(me!.user.companyRole !== 'owner' && i.key === 'balance'));
   const current = visible.find((i) => i.key === tab);
@@ -72,7 +72,7 @@ export default function Cabinet() {
           </Link>
         ))}
         <div className="cab-more only-s">
-          <Link to="/marked"><Bookmark size={19} /><span>{t('Отмеченные')}</span><ChevronRight size={16} className="chev" /></Link>
+          {!driver && <Link to="/marked"><Bookmark size={19} /><span>{t('Отмеченные')}</span><ChevronRight size={16} className="chev" /></Link>}
           <Link to="/jobs"><Briefcase size={19} /><span>{t('Работа')}</span><ChevronRight size={16} className="chev" /></Link>
           {/* на телефоне верхнее меню «Ещё» скрыто — эти разделы открываются отсюда */}
           {!driver && <Link to="/services"><Megaphone size={19} /><span>{t('Услуги')}</span><ChevronRight size={16} className="chev" /></Link>}
@@ -156,12 +156,13 @@ function EcpVerify({ binSaved }: { binSaved: boolean }) {
 
 // ---------- профиль, проверка, документы ----------
 function Profile() {
-  const { me, setMe, act, meta } = useApp();
-  const nav = useNavigate();
+  const { me, setMe, act, meta, cityName } = useApp();
   const c = me!.company;
   const [user, setUser] = useState({ name: me!.user.name, email: me!.user.email });
   const [comp, setComp] = useState({ bin: c.bin || '', about: c.about, cityId: c.cityId });
-  const docs = useLoad(() => api<any[]>('/documents'));
+  // данные компании, документы и проверка — дело владельца; остальным — только посмотреть
+  const owner = me!.user.companyRole === 'owner';
+  const docs = useLoad(() => (owner ? api<any[]>('/documents') : Promise.resolve([] as any[])), [owner]);
   const history = useLoad(() => api<Trip[]>('/trips'));
   const [kind, setKind] = useState('registration');
   const file = useRef<HTMLInputElement>(null);
@@ -203,28 +204,29 @@ function Profile() {
           <div><b>{c.reviews}</b><span>{t('отзывов')}</span></div>
         </div>
         <div className="grid2">
-          <Field label={t('БИН / ИИН')} hint={comp.bin && comp.bin.length === 12 ? undefined : t('12 цифр — проверяем контрольный разряд')}>
-            <input inputMode="numeric" maxLength={20} value={comp.bin} onChange={(e) => setComp({ ...comp, bin: e.target.value.replace(/\D/g, '').slice(0, 12) })} />
+          <Field label={t('БИН / ИИН')} hint={!owner || (comp.bin && comp.bin.length === 12) ? undefined : t('12 цифр — проверяем контрольный разряд')}>
+            <input inputMode="numeric" maxLength={20} disabled={!owner} value={comp.bin} onChange={(e) => setComp({ ...comp, bin: e.target.value.replace(/\D/g, '').slice(0, 12) })} />
           </Field>
-          <Field label={t('Город')}><CitySelect value={comp.cityId} onChange={(v) => setComp({ ...comp, cityId: v })} /></Field>
+          <Field label={t('Город')}>{owner ? <CitySelect value={comp.cityId} onChange={(v) => setComp({ ...comp, cityId: v })} /> : <input value={comp.cityId ? cityName(comp.cityId) : ''} disabled />}</Field>
         </div>
-        <Field label={t('О компании')}><textarea rows={3} value={comp.about} onChange={(e) => setComp({ ...comp, about: e.target.value })} maxLength={1000} /></Field>
-        <div className="row end wrap">
+        <Field label={t('О компании')}><textarea rows={3} disabled={!owner} value={comp.about} onChange={(e) => setComp({ ...comp, about: e.target.value })} maxLength={1000} /></Field>
+        {!owner && <p className="muted small">{t('Данные компании, документы и проверку ведёт владелец компании.')}</p>}
+        {owner && <div className="row end wrap">
           <button className="btn soft" onClick={() => act(async () => setMe(await api<Me>('/company', 'PATCH', comp)), t('Сохранено'))}>{t('Сохранить')}</button>
           {c.verified === 'rejected' && c.verifyNote && <div className="form-error"><b>{t('Причина отказа')}:</b> {c.verifyNote}</div>}
           {c.verified !== 'verified' && c.verified !== 'pending' && (
             <button className="btn primary" disabled={!canVerify} onClick={async () => {
-              // после отправки — на главную: там плашка «Проверка компании идёт», а всплывающая надпись говорит, чего ждать
-              if (await act(async () => { await api('/company/verify-request', 'POST'); setMe(await api<Me>('/me')); }, t('Документы приняты в обработку. Ожидайте: модератор ответит в течение рабочего дня'))) nav('/');
+              // остаёмся в профиле: здесь же появится плашка «Заявка отправлена» и чего ждать
+              await act(async () => { await api('/company/verify-request', 'POST'); setMe(await api<Me>('/me')); }, t('Документы приняты в обработку. Ожидайте: модератор ответит в течение рабочего дня'));
             }}>
               <ShieldCheck size={16} /> {t('Отправить на проверку')}
             </button>
           )}
-        </div>
+        </div>}
         {c.verified === 'verified' && c.verifyMethod === 'ecp' && (
           <p className="muted small"><ShieldCheck size={14} /> {c.verifySigner ? t('Подтверждена подписью ЭЦП: {name}', { name: c.verifySigner }) : t('Подтверждена подписью ЭЦП')}</p>
         )}
-        {meta.ecp && c.verified !== 'verified' && me!.user.companyRole === 'owner' && <EcpVerify binSaved={binSaved} />}
+        {meta.ecp && c.verified !== 'verified' && owner && <EcpVerify binSaved={binSaved} />}
         {c.verified === 'pending' && (
           <div className="banner info verify-wait" role="status">
             <Clock size={18} />
@@ -234,7 +236,7 @@ function Profile() {
             </div>
           </div>
         )}
-        {c.verified !== 'verified' && c.verified !== 'pending' && (
+        {owner && c.verified !== 'verified' && c.verified !== 'pending' && (
           <ul className="checklist">
             <li className={binSaved ? 'done' : ''}>{binSaved ? <BadgeCheck size={16} /> : <span className="todo-dot" />} {t('Укажите БИН или ИИН и нажмите «Сохранить»')}</li>
             <li className={hasDoc ? 'done' : ''}>{hasDoc ? <BadgeCheck size={16} /> : <span className="todo-dot" />} {t('Загрузите свидетельство о регистрации или удостоверение личности')}{!hasDoc && !!docs.data?.length && <span className="muted small"> — {t('в «Виде документа» выберите один из этих двух')}</span>}</li>
@@ -243,7 +245,7 @@ function Profile() {
         )}
       </div>
 
-      <div className="card form">
+      {owner && <div className="card form">
         <h3>{t('Документы для проверки')}</h3>
         <p className="muted small">{t('Удостоверение личности, свидетельство о регистрации, лицензия, права. PDF или фото до 5 МБ. Документы видит только модератор.')}</p>
         <div className="row wrap">
@@ -263,7 +265,7 @@ function Profile() {
           </div>
         ))}
         {docs.data?.length === 0 && <p className="muted">{t('Документы ещё не загружены.')}</p>}
-      </div>
+      </div>}
 
       <div className="card form">
         <h3>{t('История рейсов')}</h3>
@@ -282,7 +284,8 @@ function Responses() {
   const { cityName, act } = useApp();
   const nav = useNavigate();
   const [tab, setTab] = useState('incoming');
-  const { data, loading, reload } = useLoad(() => api<{ incoming: any[]; outgoing: any[] }>('/responses'));
+  const [ask, setAsk] = useState<any>(null);
+  const { data, loading, error, reload } = useLoad(() => api<{ incoming: any[]; outgoing: any[] }>('/responses'));
   useEvent('response', reload);
   const all = data?.[tab as 'incoming' | 'outgoing'] || [];
   // отклики таможенных брокеров на мои грузы — отдельным блоком: брокера выбирают, а не «принимают» как перевозчика
@@ -321,7 +324,7 @@ function Responses() {
               <button className="btn ghost" onClick={() => confirm(t('Отклонить отклик компании «{name}»?', { name: r.companyName })) && decide(r, 'decline', t('Отклик отклонён'))}>{t('Отклонить')}</button>
               {isBroker(r)
                 ? <button className="btn primary" onClick={() => confirm(t('Выбрать брокера «{name}»? Остальным брокерам по этому грузу придёт отказ. Перевозчика ищете как обычно.', { name: r.companyName })) && decide(r, 'accept', t('Брокер выбран'))}>{t('Выбрать брокера')}</button>
-                : <button className="btn primary" onClick={() => confirm(r.turnkey ? t('Создать рейс с компанией «{name}»{price}? Она же оформит таможню по этому грузу. Остальные отклики останутся без ответа, объявление скроется из поиска.', { name: r.companyName, price: r.price ? ` — ${money(r.price, r.currency)}` : '' }) : t('Создать рейс с компанией «{name}»{price}? Остальные отклики останутся без ответа, объявление скроется из поиска.', { name: r.companyName, price: r.price ? ` — ${money(r.price, r.currency)}` : '' })) && decide(r, 'accept', t('Рейс создан'))}>{t('Принять')}</button>}
+                : <button className="btn primary" onClick={() => setAsk(r)}>{t('Принять')}</button>}
             </>
           )}
         </div>
@@ -335,7 +338,7 @@ function Responses() {
         { value: 'incoming', label: t('На мои объявления'), count: data?.incoming.filter((r) => r.status === 'sent').length },
         { value: 'outgoing', label: t('Мои отклики') },
       ]} />
-      {loading ? <Loading /> : (
+      {loading ? <Loading /> : error && !data ? <LoadError error={error} onRetry={reload} /> : (
         <div className="list">
           {brokers.length > 0 && (
             <>
@@ -348,6 +351,16 @@ function Responses() {
           {list.map(card)}
           {all.length === 0 && <div className="card"><Empty icon={<Inbox size={26} />} title={t('Откликов пока нет')} text={tab === 'incoming' ? t('Здесь появятся отклики на ваши грузы и транспорт.') : t('Откликайтесь на объявления из поиска — отклики соберутся здесь.')} /></div>}
         </div>
+      )}
+      {/* то же подтверждение, что на странице объявления: сколько рейсов будет и что дальше */}
+      {ask && (
+        <AcceptResponseModal
+          r={{ id: ask.id, price: ask.price, currency: ask.currency, message: ask.message, user: { name: ask.userName }, trucks: ask.trucks, turnkey: ask.turnkey, company: ask.company,
+            vehicle: ask.vehicleBrand ? { brand: ask.vehicleBrand, plate: ask.vehiclePlate || '' } : null }}
+          listingRate={{ rate: ask.listingRate, currency: ask.listingCurrency }}
+          onClose={() => setAsk(null)}
+          onConfirm={async () => { await decide(ask, 'accept', t('Рейс создан')); setAsk(null); }}
+        />
       )}
     </div>
   );
@@ -490,8 +503,10 @@ function People({ tab }: { tab: 'team' | 'employees' }) {
 // ---------- рейсы ----------
 function Trips() {
   const [tab, setTab] = useState('active');
-  const { data, loading, reload } = useLoad(() => api<Trip[]>('/trips'));
-  const jobs = useLoad(() => api<BrokerJob[]>('/broker-jobs'));
+  const driverOnly = useApp().me!.user.companyRole === 'driver';
+  const { data, loading, error, reload } = useLoad(() => api<Trip[]>('/trips'));
+  // водителю из команды таможенное оформление не показывается
+  const jobs = useLoad(() => (driverOnly ? Promise.resolve([] as BrokerJob[]) : api<BrokerJob[]>('/broker-jobs')));
   useEvent('trip', reload);
   useEvent('notify', jobs.reload);
   useEvent('trip', jobs.reload); // оформление «под ключ» меняется вместе с рейсом
@@ -510,8 +525,8 @@ function Trips() {
   return (
     <div className="stack">
       <h1 className="page-title">{t('Рейсы')}</h1>
-      <Tabs value={tab} onChange={setTab} items={[{ value: 'active', label: t('Активные'), count: (data?.filter((x) => x.status === 'active').length ?? 0) + (jobs.data?.filter(open).length ?? 0) }, { value: 'done', label: t('Неактивные') }]} />
-      {loading ? <Loading /> : (
+      <Tabs value={tab} onChange={setTab} items={[{ value: 'active', label: t('Активные'), count: (data?.filter((x) => x.status === 'active').length ?? 0) + (jobs.data?.filter((j) => open(j) && !inTrip(j)).length ?? 0) }, { value: 'done', label: t('Неактивные') }]} />
+      {loading ? <Loading /> : error && !data ? <LoadError error={error} onRetry={reload} /> : (
         <div className="list">
           {jobList.map((j) => <BrokerJobCard key={j.id} j={j} reload={jobs.reload} />)}
           {list.map((x) => {

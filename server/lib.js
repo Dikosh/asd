@@ -453,7 +453,7 @@ export function companyMap() {
   }
   return companyCache.map;
 }
-function companyById(id) {
+export function companyById(id) {
   const c = companyOut(q1('SELECT * FROM company_stats WHERE id = ?', id));
   companyCache.map?.set(id, c);
   return c;

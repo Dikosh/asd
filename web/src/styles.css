@@ -866,6 +866,8 @@ input[aria-invalid='true']:focus, select[aria-invalid='true']:focus, textarea[ar
 .more-toggle svg { grid-column: 2; grid-row: 1 / span 2; color: var(--muted); transition: transform 0.15s; }
 .more-toggle.open svg { transform: rotate(180deg); }
 .results-head { flex-wrap: wrap; align-items: center; }
+.results-sort { width: 210px; max-width: 100%; margin-left: auto; order: 9; }
+@media (max-width: 900px) { .results-sort { width: auto; flex: 1 1 100%; margin-left: 0; } .cabinet:not(.has-tab) .cab-menu a.on { background: none; color: var(--ink2); } }
 .quick-filters { margin-left: auto; display: flex; flex-wrap: wrap; gap: 6px; }
 .quick-filters .chip-btn { display: inline-flex; align-items: center; gap: 5px; padding: 6px 11px; font-size: 13px; }
 .saved-chip { max-width: 100%; }
@@ -1387,31 +1389,19 @@ html.side-open, html.side-open body { overflow: hidden; }
 .help-row .btn { min-height: 44px; }
 .catalog-filter .search-input { flex: 1 1 260px; }
 
-/* ---------- классический вид (как fa-fa): синяя шапка, серый фон, плотные строгие блоки ---------- */
+/* ---------- классический вид: раскладка как на fa-fa, цвета — Ovi (решение владельца 23.12.2026) ---------- */
 .view-switch { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-/* цвета fa-fa (телефон и компьютер): шапка #476187, серый фон #ebecf0, кнопки с переходом от светло- к тёмно-синему */
-html.classic { --r: 6px; --bg: #ebecf0; --shadow: none; --blue: #476187; --blue-d: #3a5070; --blue-l: #e3e8f1; }
-html.classic .btn.primary { background: linear-gradient(#6b8ac2, #3e5e9c); border-color: #3e5e9c; color: #fff; }
-html.classic .btn.primary:hover { background: linear-gradient(#5f7fb8, #34538f); }
-html.classic input::placeholder, html.classic textarea::placeholder { font-style: italic; color: #888; }
+html.classic { --r: 6px; --shadow: none; }
+html.classic input::placeholder, html.classic textarea::placeholder { font-style: italic; color: var(--muted); }
 html.classic .city-select input::placeholder { font-style: italic; }
 html.classic .fa-search { border-radius: 0; }
 html.classic .fa-search, html.classic .fa-form { background: var(--bg); border: 0; box-shadow: none; padding-left: 0; padding-right: 0; }
-html.classic .fa-search input, html.classic .fa-form input, html.classic .fa-form textarea { border-radius: 0; border-color: #ccc; background: #fff; }
-html.classic .fa-via .link, html.classic .fa-addpt { color: #000; }
-html.classic .fa-swap { color: #3d9be9; }
-html.classic .fa-done { background: #5f7fb8; border-radius: 0; }
+html.classic .fa-search input, html.classic .fa-form input, html.classic .fa-form textarea { border-radius: 0; border-color: var(--field); background: #fff; }
+html.classic .fa-done { border-radius: 0; }
 html.classic input, html.classic textarea, html.classic select { border-radius: 4px; }
 html.classic .btn { border-radius: 4px; }
 html.classic .btn.primary { text-transform: none; font-weight: 700; }
 @media (max-width: 900px) {
-  html.classic .topbar { background: var(--blue); border-bottom: 0; }
-  html.classic .topbar .logo { color: #fff; }
-  html.classic .topbar .logo rect { fill: #fff; }
-  html.classic .topbar .logo path { stroke: var(--blue); }
-  html.classic .topbar .icon-btn, html.classic .topbar .user-chip { color: #fff; background: none; }
-  html.classic .topbar .icon-btn:hover { background: rgba(255, 255, 255, 0.14); }
-  html.classic .topbar :focus-visible { outline-color: #fff; }
   html.classic .content { padding: 10px 8px 32px; }
   html.classic .card { padding: 12px; gap: 10px; }
   html.classic .stack { gap: 12px; }
@@ -1432,7 +1422,9 @@ html.classic .btn.primary { text-transform: none; font-weight: 700; }
 .fa-sel .grid2 { gap: 12px; }
 .fa-sel .select select { border-radius: 999px; background: #f1f3f6; padding-left: 14px; padding-right: 30px; }
 .fa-sel .select svg { right: 10px; }
-.fa-dates { display: grid; grid-template-columns: minmax(0, 1.7fr) auto minmax(0, 1fr); align-items: center; gap: 4px; }
+.fa-dates { display: grid; grid-template-columns: minmax(0, 1.4fr) auto minmax(0, 1fr); align-items: center; gap: 4px; }
+/* на узком телефоне подписи «23 желтоқсан», «және кейін» должны помещаться */
+@media (max-width: 420px) { html .fa-dates .select select { padding-left: 11px; padding-right: 24px; } html .fa-dates .select svg { right: 7px; } }
 .fa-dates > span { font-weight: 700; }
 .fa-search .sfield-r select { border-radius: 999px; background: #f1f3f6; }
 
@@ -1452,42 +1444,41 @@ html.classic .btn.primary { text-transform: none; font-weight: 700; }
 .fa-form textarea { min-height: 0; }
 .fa-more { margin-top: 2px; }
 .fa-actions { display: none; }
-/* классический вид: заголовок формы — продолжением синей шапки, «Готово» справа, как на fa-fa */
-html.classic .fa-head { background: var(--blue); padding: 0 0 0 12px; min-height: 52px; }
-html.classic .fa-head .page-title { color: #fff; font-weight: 400; font-size: var(--fs-17); }
+/* классический вид: заголовок формы — полосой под шапкой, «Готово» справа, как на fa-fa */
+html.classic .fa-head { background: var(--card); border-bottom: 1px solid var(--line); padding: 0 0 0 12px; min-height: 52px; }
+html.classic .fa-head .page-title { font-weight: 700; font-size: var(--fs-17); }
 html.classic .fa-done { align-self: stretch; padding: 0 16px; }
 /* телефон в раскрытой строке — крупно, как на fa-fa */
 .d-phone { font-size: var(--fs-17); font-weight: 700; }
 .lrow-phone { margin: 2px 0; font-size: var(--fs-17); }
 .lrow-phone a { font-size: 22px; font-weight: 700; color: var(--ink); text-decoration: none; }
 
-/* ---------- классический вид на компьютере — как fa-fa.kz: белая страница шириной 1024, шапка с логотипом,
+/* ---------- классический вид на компьютере — как fa-fa.kz: страница шириной 1024, шапка с логотипом,
    синяя полоса меню, форма поиска над списком, выдача плотными строками, шрифт Arial 13 ---------- */
 .fa-tag, .fa-menu, .lrow-cta { display: none; }
 @media (min-width: 901px) {
-  html.classic body { background: #fff; }
   html.classic .app.fa-desk { font-family: Arial, Helvetica, sans-serif; }
   html.classic .fa-desk .topbar { position: static; border-bottom: 0; }
   html.classic .fa-desk .topbar-in, html.classic .fa-desk .content { max-width: 1024px; }
   html.classic .fa-desk .topbar-in { padding: 0; height: 64px; gap: 18px; }
   html.classic .fa-desk .content { padding: 10px 0 48px; }
-  html.classic .fa-tag { display: block; font-size: 15px; font-weight: 700; white-space: nowrap; color: #000; }
-  /* полоса меню: синий переход как у fa-fa, разделители, выбранный раздел — малиновый */
+  html.classic .fa-tag { display: block; font-size: 15px; font-weight: 700; white-space: nowrap; color: var(--ink); }
+  /* полоса меню: синяя Ovi, разделители, выбранный раздел — тёмно-синий */
   html.classic .fa-menu { display: flex; align-items: stretch; max-width: 1024px; margin: 0 auto 4px; height: 42px; border-radius: 4px;
-    background: linear-gradient(#5c88c4, #3f6fb0 50%, #3363a3); }
+    background: var(--blue); }
   html.classic .fa-menu > a, html.classic .fa-menu .nav-more { display: flex; align-items: center; justify-content: center; flex: 1 1 auto; padding: 0 16px;
     color: #fff; font-weight: 700; font-size: 13px; text-transform: uppercase; text-decoration: underline; white-space: nowrap;
-    border-right: 1px solid #29476e; border-radius: 0; background: none; }
+    border-right: 1px solid var(--blue-d); border-radius: 0; background: none; }
   html.classic .fa-menu .menu-wrap { display: flex; }
   html.classic .fa-menu .nav-more { border-right: 0; height: 100%; }
   html.classic .fa-menu > a:first-child { border-radius: 4px 0 0 4px; }
   html.classic .fa-menu > a:hover, html.classic .fa-menu .nav-more:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
-  html.classic .fa-menu > a.on, html.classic .fa-menu .nav-more.on { background: linear-gradient(#c9278e, #ad1174 50%, #991468); color: #fff; }
+  html.classic .fa-menu > a.on, html.classic .fa-menu .nav-more.on { background: var(--blue-d); color: #fff; }
   html.classic .fa-menu .menu { text-transform: none; }
   html.classic .fa-menu .menu.down { left: auto; right: 0; }
   html.classic .fa-menu :focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
   /* блоки страниц — строгие, с тонкой рамкой, без скруглений и теней */
-  html.classic .fa-desk .card { border-radius: 0; border-color: #ddd; }
+  html.classic .fa-desk .card { border-radius: 0; border-color: var(--line); }
   html.classic .fa-desk .page-title { font-size: 16px; }
   /* форма поиска: синяя полоса заголовка, серое поле, слева условия машины, справа маршрут */
   html.classic .fa-desk-search { padding: 0; gap: 0; border: 1px solid var(--steel-line); background: var(--search); }
@@ -1495,7 +1486,7 @@ html.classic .fa-done { align-self: stretch; padding: 0 16px; }
   html.classic .fa-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); column-gap: 14px; row-gap: 8px; padding: 12px 10px; align-items: center; }
   html.classic .fa-grid > .fa-sel { grid-column: 1; grid-row: 1 / span 3; padding: 10px; border: 1px dotted #9aa5b8; align-self: stretch; }
   html.classic .fa-grid > :not(.fa-sel) { grid-column: 2; }
-  html.classic .fa-grid .fa-sel .select select, html.classic .fa-grid .sfield-r select { border-radius: 0; background: #fff; border-color: #ccc; }
+  html.classic .fa-grid .fa-sel .select select, html.classic .fa-grid .sfield-r select { border-radius: 0; background: #fff; border-color: var(--field); }
   html.classic .fa-grid .fa-via { justify-content: flex-start; }
   html.classic .fa-desk-foot { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 4px 10px 14px; background: none; }
   html.classic .fa-desk-foot > .row { justify-content: flex-end; gap: 14px; }
@@ -1503,23 +1494,24 @@ html.classic .fa-done { align-self: stretch; padding: 0 16px; }
   html.classic .fa-desk-search .form-error { margin: 0 10px 8px; }
   /* выдача строками как на fa-fa: дата, маршрут с кузовом и ставкой, вес и объём, контакты */
   html.classic .fa-desk .lrows { border-radius: 0; }
-  html.classic .fa-desk .lrow { border-bottom: 1px solid #ccc; }
-  html.classic .fa-desk .lrow.open { background: #f3f5f9; }
+  html.classic .fa-desk .lrow { border-bottom: 1px solid var(--line); }
+  html.classic .fa-desk .lrow.open { background: var(--bg); }
   html.classic .fa-desk .lrow-main { grid-template-columns: 75px minmax(0, 1fr) 130px 150px; font-size: 13px; padding: 8px 10px; }
-  html.classic .fa-desk .lrow-route { color: #3868a9; font-size: 13px; text-decoration: underline; }
-  html.classic .fa-desk .lrow-route .route svg { color: #3868a9; }
-  html.classic .fa-desk .lrow-body, html.classic .fa-desk .lrow-date, html.classic .fa-desk .lrow-side { font-size: 13px; color: #000; }
+  html.classic .fa-desk .lrow-route { color: var(--blue); font-size: 13px; text-decoration: underline; }
+  html.classic .fa-desk .lrow-route .route svg { color: var(--blue); }
+  html.classic .fa-desk .lrow-body, html.classic .fa-desk .lrow-date, html.classic .fa-desk .lrow-side { font-size: 13px; color: var(--ink); }
   html.classic .fa-desk .lrow-side { align-items: flex-start; text-align: left; max-width: none; }
   html.classic .fa-desk .lrow { position: relative; }
-  html.classic .fa-desk .lrow-cta { display: block; position: absolute; top: 4px; right: 10px; width: 150px; padding: 4px 0; text-align: left; background: none; border: 0; font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; color: #000; }
+  html.classic .fa-desk .lrow-cta { display: block; position: absolute; top: 4px; right: 10px; width: 150px; padding: 4px 0; text-align: left; background: none; border: 0; font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; color: var(--blue); }
   html.classic .fa-desk .lrow-more { padding-left: 95px; }
   html.classic .fa-desk .results-head { font-size: 13px; }
   /* форма объявления: шире, заголовок синей полосой во всю ширину блока */
   html.classic .fa-desk .narrow { max-width: 1024px; }
-  html.classic .fa-desk .fa-head { position: static; margin: 0; background: #476187; min-height: 40px; }
-  html.classic .fa-desk .fa-head .page-title { font-size: 14px; font-weight: 700; }
+  html.classic .fa-desk .fa-head { position: static; margin: 0; background: var(--blue); border-bottom: 0; min-height: 40px; }
+  html.classic .fa-desk .fa-done { background: var(--blue-d); }
+  html.classic .fa-desk .fa-head .page-title { color: #fff; font-size: 14px; font-weight: 700; }
   html.classic .fa-desk .fa-form { padding: 14px 18%; }
-  html.classic .fa-desk .fa-inner .select select, html.classic .fa-desk .fa-inner .search-select input { border-radius: 0; background: #fff; border-color: #ccc; }
+  html.classic .fa-desk .fa-inner .select select, html.classic .fa-desk .fa-inner .search-select input { border-radius: 0; background: #fff; border-color: var(--field); }
   html.classic .fa-desk .fa-actions { display: flex; justify-content: center; gap: 12px; position: static; background: none; border: 0; padding: 6px 0 0; margin: 0; }
   html.classic .fa-desk .fa-actions .fa-next { min-width: 280px; justify-content: center; border-radius: 0; font-weight: 400; }
   html.classic .fa-desk .lrow-more { font-size: 13px; }

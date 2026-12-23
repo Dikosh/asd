@@ -18,6 +18,7 @@ export default function MyListings() {
   const editUrl = (id: number) => (kind === 'relocation' ? `/relocation/${id}/edit` : `/my/${kind}/${id}/edit`);
   const { act, me, meta, reloadMe } = useApp();
   const nav = useNavigate();
+  const broker = me?.company.kind === 'broker'; // таможенный брокер транспорт не размещает
   const [status, setStatus] = useState('active');
   const { data, loading, error, reload } = useLoad(() => api<Listing[]>(`/listings/mine?kind=${kind}`), [kind]);
   const by = (s: string) => (data || []).filter((l) => l.status === s);
@@ -85,11 +86,11 @@ export default function MyListings() {
     <div className="stack">
       <div className="page-head">
         <Tabs
-          items={[{ value: 'cargo', label: t('Мои грузы') }, { value: 'truck', label: t('Мои машины') }, { value: 'relocation', label: t('Мои перегоны') }]}
+          items={[{ value: 'cargo', label: t('Мои грузы') }, ...(broker && kind !== 'truck' ? [] : [{ value: 'truck', label: t('Мои машины') }]), { value: 'relocation', label: t('Мои перегоны') }]}
           value={kind}
           onChange={(v) => nav(`/my/${v}`)}
         />
-        <Link to={newUrl} className="btn steel"><Plus size={17} /> {kind === 'cargo' ? t('Разместить груз') : kind === 'truck' ? t('Разместить транспорт') : t('Заказать перегон')}</Link>
+        {!(broker && kind === 'truck') && <Link to={newUrl} className="btn steel"><Plus size={17} /> {kind === 'cargo' ? t('Разместить груз') : kind === 'truck' ? t('Разместить транспорт') : t('Заказать перегон')}</Link>}
       </div>
       <Tabs
         items={[
@@ -116,7 +117,7 @@ export default function MyListings() {
               <Empty
                 icon={kind === 'cargo' ? <Package size={26} /> : <Truck size={26} />}
                 title={status === 'active' ? (kind === 'cargo' ? t('У вас нет активных грузов') : kind === 'truck' ? t('У вас нет активного транспорта') : t('У вас нет активных заявок на перегон')) : t('Здесь пока пусто')}
-                text={status === 'active' ? (kind === 'relocation' ? t('Нужно перегнать машину или технику своим ходом? Оформите заявку — перегонщики рядом получат уведомление.') : t('Разместите объявление — это занимает четыре коротких шага.')) : status === 'closed' ? t('Сюда попадают выполненные, истёкшие и закрытые вами объявления. Их можно разместить снова.') : t('Архив хранит историю закрытых объявлений.')}
+                text={status === 'active' ? (kind === 'relocation' ? t('Нужно перегнать машину или технику своим ходом? Оформите заявку — перегонщики рядом получат уведомление.') : t('Разместите объявление — оно сразу появится в поиске.')) : status === 'closed' ? t('Сюда попадают выполненные, истёкшие и закрытые вами объявления. Их можно разместить снова.') : t('Архив хранит историю закрытых объявлений.')}
               />
             </div>
           )}
@@ -637,6 +638,37 @@ export function ListingForm() {
             )}
     </>
   );
+  const lastRoutesBlock = lastRoutes.length > 0 && (
+    <div className="field">
+      <span className="field-label">{t('Последние маршруты')}</span>
+      <div className="chips-select">
+        {lastRoutes.map((pts) => (
+          <button type="button" key={pts.join('>')} className={`chip-btn ${f.points.join('>') === pts.join('>') ? 'on' : ''}`} onClick={() => set({ points: [...pts] })}>
+            <History size={14} /> <RouteTitle points={pts} />
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+  // машина из парка заполняет марку, кузов, вес, объём и погрузку одним выбором
+  const fleet = kind === 'truck' && !!vehicles.data?.length && (
+    <Select
+      value=""
+      label={t('Взять из «Мои машины»')}
+      placeholder={one ? t('Взять из «Мои машины»') : t('Выберите машину из парка')}
+      onChange={(id) => {
+        const v = vehicles.data!.find((x) => String(x.id) === id);
+        if (v) set({ brand: v.brand, bodyType: v.bodyType, weight: v.weight?.toString() || '', volume: v.volume?.toString() || '', loading: v.loading });
+      }}
+      options={vehicles.data.map((v) => ({ value: String(v.id), label: `${v.brand}${v.plate ? ` · ${v.plate}` : ''}` }))}
+    />
+  );
+  const payField = (
+    <div className="field">
+      <span className="field-label">{t('Условия оплаты')}<span className="opt"> · {t('необязательно')}</span></span>
+      <Chips options={opts(meta.pay, PAY_L)} value={f.payTerms} onChange={(v) => set({ payTerms: v })} />
+    </div>
+  );
   const loadingField = (
     <div className="field">
               <span className="field-label">{kind === 'cargo' ? t('Тип загрузки — какая нужна') : t('Тип загрузки — по устройству машины')}<span className="opt"> · {t('необязательно')}</span></span>
@@ -677,6 +709,7 @@ export function ListingForm() {
   const faBody = (
     <>
       {meta.ai && fresh && <AiFill kind={kind} onFill={applyAi} />}
+      {lastRoutesBlock}
       {f.points.map((p, i) => {
         const last = i === f.points.length - 1;
         return (
@@ -704,6 +737,7 @@ export function ListingForm() {
           </div>
           {err('dateFrom') || err('dateTo')}
         </div>
+        {fleet && <div className="fa-f">{fleet}</div>}
         {kind === 'truck' && (
           <div className="fa-f">
             <input value={f.brand} onChange={(e) => set({ brand: e.target.value })} placeholder={t('Марка транспорта')} aria-label={t('Марка транспорта')} maxLength={60} {...inv('brand')} />
@@ -729,22 +763,25 @@ export function ListingForm() {
             {err('volume')}
           </div>
         </div>
-        <Select value={f.loading[0] || ''} label={t('Тип загрузки')} placeholder={t('Загрузка — любая')} onChange={(v) => set({ loading: v ? [v] : [] })} options={opts(meta.loading, LOADING_L)} />
+        {/* выбрано несколько (копия, помощник, «Современный» вид) — показываем все, а не только первое */}
+        {f.loading.length > 1 ? loadingField
+          : <Select value={f.loading[0] || ''} label={t('Тип загрузки')} placeholder={t('Загрузка — любая')} onChange={(v) => set({ loading: v ? [v] : [] })} options={opts(meta.loading, LOADING_L)} />}
         <div className="fa-f">
           <div className="fa-price">
             <input inputMode="numeric" value={f.withRate ? f.rate : ''} onChange={(e) => { const v = e.target.value.replace(/[^\d\s.,-]/g, ''); set({ rate: v, withRate: !!v.trim() }); }}
               placeholder={t('Договорная')} aria-label={t('Ставка')} maxLength={14} {...inv('rate')} />
             <Select value={f.currency} label={t('Валюта')} onChange={(v) => set({ currency: v })} options={meta.currencies.map((c) => ({ value: c, label: CUR[c] || c }))} />
-            <Select value={f.payTerms[0] || ''} label={t('Условия оплаты')} placeholder={t('оплата')} onChange={(v) => set({ payTerms: v ? [v] : [] })} options={opts(meta.pay, PAY_L)} />
+            {f.payTerms.length < 2 && <Select value={f.payTerms[0] || ''} label={t('Условия оплаты')} placeholder={t('оплата')} onChange={(v) => set({ payTerms: v ? [v] : [] })} options={opts(meta.pay, PAY_L)} />}
           </div>
+          {f.payTerms.length > 1 && payField}
           {err('rate')}
         </div>
       </div>
       <textarea rows={2} value={f.description} onChange={(e) => set({ description: e.target.value })} maxLength={2000} aria-label={t('Примечание')}
         placeholder={kind === 'cargo' ? t('Примечание: подвезут/заберут, упаковка, особые условия') : t('Примечание: готов взять догруз, документы')} />
       {customsField}
-      {kind === 'cargo' && <details className="opt-block fa-more" open={!!(errs.trucks && tried[0]) || undefined}>
-        <summary><span className="opt-title">{t('Ещё условия')}</span><span className="opt-note">{t('сколько машин, адреса')}</span></summary>
+      {kind === 'cargo' && (!tripId || shownBlocks.current.addr) && <details className="opt-block fa-more" open={!!(errs.trucks && tried[0]) || undefined}>
+        <summary><span className="opt-title">{t('Ещё условия')}</span><span className="opt-note">{tripId ? t('адреса') : shownBlocks.current.addr ? t('сколько машин, адреса') : t('сколько машин')}</span></summary>
         <div className="opt-body">
           {trucksField}
           {addrBlock}
@@ -757,7 +794,7 @@ export function ListingForm() {
     <div className="narrow stack">
       {one ? (
         <div className="fa-head">
-          <h1 className="page-title">{editId ? t('Изменить объявление') : kind === 'cargo' ? t('Добавление груза') : t('Добавление транспорта')}</h1>
+          <h1 className="page-title">{editId ? t('Изменить объявление') : tripId ? t('Найти машину на рейс №{n}', { n: tripId }) : parcel ? t('Отправить посылку') : kind === 'cargo' ? t('Добавление груза') : t('Добавление транспорта')}</h1>
           <button type="submit" form="lf-form" className="fa-done" disabled={busy}><Check size={20} /> {t('Готово')}</button>
         </div>
       ) : (
@@ -791,18 +828,7 @@ export function ListingForm() {
         {vis(0) && (
           <>
             {meta.ai && fresh && <AiFill kind={kind} onFill={applyAi} />}
-            {lastRoutes.length > 0 && (
-              <div className="field">
-                <span className="field-label">{t('Последние маршруты')}</span>
-                <div className="chips-select">
-                  {lastRoutes.map((pts) => (
-                    <button type="button" key={pts.join('>')} className={`chip-btn ${f.points.join('>') === pts.join('>') ? 'on' : ''}`} onClick={() => set({ points: [...pts] })}>
-                      <History size={14} /> <RouteTitle points={pts} />
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+            {lastRoutesBlock}
             {f.points.map((p, i) => (
               <Field key={i} label={i === 0 ? t('Откуда') : i === f.points.length - 1 ? t('Куда') : t('Промежуточный пункт')}>
                 <div className="row">
@@ -827,19 +853,7 @@ export function ListingForm() {
           <>
             {kind === 'truck' && (
               <>
-                {vehicles.data && vehicles.data.length > 0 && (
-                  <Field label={t('Взять из «Мои машины»')}>
-                    <Select
-                      value=""
-                      placeholder={t('Выберите машину из парка')}
-                      onChange={(id) => {
-                        const v = vehicles.data!.find((x) => String(x.id) === id);
-                        if (v) set({ brand: v.brand, bodyType: v.bodyType, weight: v.weight?.toString() || '', volume: v.volume?.toString() || '', loading: v.loading });
-                      }}
-                      options={vehicles.data.map((v) => ({ value: String(v.id), label: `${v.brand}${v.plate ? ` · ${v.plate}` : ''}` }))}
-                    />
-                  </Field>
-                )}
+                {fleet && <Field label={t('Взять из «Мои машины»')}>{fleet}</Field>}
                 <F label={t('Марка транспорта')} req error={shown('brand')} errId="lf-brand-err">
                   <input value={f.brand} onChange={(e) => set({ brand: e.target.value })} placeholder="Volvo FH, DAF XF, КамАЗ…" maxLength={60} aria-required="true" {...inv('brand')} />
                 </F>
@@ -903,10 +917,7 @@ export function ListingForm() {
                 </Field>
               </div>
             )}
-            <div className="field">
-              <span className="field-label">{t('Условия оплаты')}<span className="opt"> · {t('необязательно')}</span></span>
-              <Chips options={opts(meta.pay, PAY_L)} value={f.payTerms} onChange={(v) => set({ payTerms: v })} />
-            </div>
+            {payField}
           </>
         )}
 
@@ -936,7 +947,12 @@ export function ListingForm() {
               <b>{t('Такое объявление у вас уже размещено')}</b>
               <span>{t('У вас уже есть активное объявление с тем же маршрутом, датами, весом и типом кузова. Измените даты или отредактируйте существующее объявление.')}</span>
               <span className="row wrap">
-                <button type="button" className="btn ghost" onClick={() => go(2)}>{t('Изменить даты')}</button>
+                <button type="button" className="btn ghost" onClick={() => {
+                  if (!one) return go(2);
+                  const d = formRef.current?.querySelector<HTMLElement>('.fa-dates');
+                  d?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                  d?.querySelector<HTMLElement>('button, select, input')?.focus({ preventScroll: true });
+                }}>{t('Изменить даты')}</button>
                 <Link to={listUrl} className="btn ghost">{kind === 'cargo' ? t('Открыть мои грузы') : t('Открыть мои машины')}</Link>
               </span>
             </div>

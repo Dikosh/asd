@@ -23,6 +23,8 @@ const staffOf = (companyId) => q(`SELECT id FROM users WHERE company_id = ? AND 
 const chatUsers = (chat) => [...staffOf(chat.owner_company), ...staffOf(chat.peer_company)];
 // события рейса (этапы, GPS) получают сотрудники обеих компаний и водитель, назначенный на этот рейс, — не вся команда водителей
 const tripUsers = (t) => [...new Set([...staffOf(t.customer_company), ...staffOf(t.carrier_company), ...(t.driver_user ? [t.driver_user] : [])])];
+/** Водитель рейса, если отменил или сорвал рейс не он сам: у него этот рейс в плане на день. */
+const driverOf = (t, except = 0) => (t.driver_user && t.driver_user !== except ? [t.driver_user] : []);
 /** Заблокированная компания новых сделок не ведёт. Писать она может только партнёру, с которым у неё ещё идёт рейс. */
 function requireChatAllowed(user, chat) {
   if (q1(`SELECT 1 FROM trips WHERE status = 'active' AND customer_company IN (:a, :b) AND carrier_company IN (:a, :b)`, { a: chat.owner_company, b: chat.peer_company })) return;
@@ -558,7 +560,7 @@ export default function dealRoutes(app) {
     const rows = (where, p) =>
       q(
         `SELECT r.id, r.message, r.price, r.currency, r.status, r.trucks, r.turnkey, r.created_at AS createdAt, r.listing_id AS listingId,
-           l.kind, l.from_id AS fromId, l.to_id AS toId, l.status AS listingStatus, u.name AS userName, c.name AS companyName, c.id AS companyId,
+           l.kind, l.from_id AS fromId, l.to_id AS toId, l.status AS listingStatus, l.rate AS listingRate, l.currency AS listingCurrency, u.name AS userName, c.name AS companyName, c.id AS companyId,
            lc.name AS ownerCompany, lc.id AS ownerCompanyId, c.kind AS companyKind, c.verified AS companyVerified,
            (SELECT rating FROM company_stats cs WHERE cs.id = r.company_id) AS companyRating,
            (SELECT id FROM chats ch WHERE ch.listing_id = r.listing_id AND ch.peer_company = r.company_id) AS chatId,
@@ -570,7 +572,7 @@ export default function dealRoutes(app) {
          JOIN companies c ON c.id = r.company_id JOIN companies lc ON lc.id = l.company_id
          WHERE ${where} ORDER BY r.id DESC LIMIT 200`,
         p,
-      ).map((r) => ({ ...r, turnkey: !!r.turnkey }));
+      ).map((r) => ({ ...r, turnkey: !!r.turnkey, company: L.companyMap().get(r.companyId) || L.companyById(r.companyId) }));
     const same = L.sameSide(req.user);
     res.json({
       incoming: rows(`l.company_id = :c AND r.status != 'withdrawn'`, { c: req.user.company_id }).filter((r) => same(r.companyId)),
@@ -957,6 +959,8 @@ export default function dealRoutes(app) {
     if (!t.confirmed_at) track(req, 'Trip Confirmed', { kind: t.l_kind, driver: driverUser ? 'team' : 'phone' });
     confirmTrip(t, v);
     if (driverUser && driverUser !== t.driver_user) notify(driverUser, { kind: 'trip', title: 'Вас назначили на рейс: {route}', vars: routeOf(t.listing_id), link: `/trip/${t.id}` });
+    // прежнему водителю рейс больше не открывается — говорим, что ехать не нужно
+    if (t.driver_user && t.driver_user !== driverUser && t.driver_user !== req.user.id) notify(t.driver_user, { kind: 'trip', title: 'Вас сняли с рейса: {route}', vars: routeOf(t.listing_id), link: '/cabinet/trips' });
     // машина найдена логистом на площадке — она же едет в рейсе его заказчика. Водитель чужой компании в рейс заказчика
     // не записывается: иначе он увидел бы цену и переписку логиста с заказчиком
     const p = parentOf(t);
@@ -1055,9 +1059,9 @@ export default function dealRoutes(app) {
       run(`UPDATE trips SET status = 'cancelled', finished_at = ?, share_gps = 0 WHERE id = ?`, L.now(), sub.id);
       dropTurnkey(sub);
       L.push(tripUsers(sub), 'trip', { tripId: sub.id });
-      notify(staffOf(sub.carrier_company), { kind: 'trip', title: 'Рейс отменён: {route}', vars: routeOf(sub.listing_id), body: 'Заказчик отменил перевозку, под которую вас нашли', link: `/trip/${sub.id}` });
+      notify([...new Set([...staffOf(sub.carrier_company), ...driverOf(sub)])], { kind: 'trip', title: 'Рейс отменён: {route}', vars: routeOf(sub.listing_id), body: 'Заказчик отменил перевозку, под которую вас нашли', link: `/trip/${sub.id}` });
     }
-    notify(staffOf(t.customer_company === req.user.company_id ? t.carrier_company : t.customer_company), { kind: 'trip', title: 'Рейс отменён: {route}', vars: routeOf(t.listing_id), link: `/trip/${t.id}` });
+    notify([...new Set([...staffOf(t.customer_company === req.user.company_id ? t.carrier_company : t.customer_company), ...driverOf(t, req.user.id)])], { kind: 'trip', title: 'Рейс отменён: {route}', vars: routeOf(t.listing_id), link: `/trip/${t.id}` });
     track(req, 'Trip Finished', { kind: t.l_kind, result: 'cancelled', by: t.customer_company === req.user.company_id ? 'customer' : 'carrier', stage: t.stage });
     res.json({ ok: true });
   });
@@ -1082,7 +1086,7 @@ export default function dealRoutes(app) {
       dropTurnkey(t);
     });
     L.push(tripUsers(t), 'trip', { tripId: t.id });
-    notify(staffOf(t.customer_company === req.user.company_id ? t.carrier_company : t.customer_company), {
+    notify([...new Set([...staffOf(t.customer_company === req.user.company_id ? t.carrier_company : t.customer_company), ...driverOf(t, req.user.id)])], {
       kind: 'trip', title: 'Рейс закрыт как сорванный: {route}', vars: routeOf(t.listing_id), body: reason.slice(0, 140), link: `/trip/${t.id}`,
     });
     for (const a of q('SELECT id FROM users WHERE is_admin = 1')) notify(a.id, { kind: 'system', title: 'Сорванный рейс №{n}', vars: { n: t.id }, body: reason.slice(0, 140), link: '/cabinet/admin' });

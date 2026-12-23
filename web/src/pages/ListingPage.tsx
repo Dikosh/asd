@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Bookmark, BookmarkCheck, Check, ChevronRight, Clock, Eye, FileCheck2, Flag, Globe2, MapPin, MessageSquare, Send, Share2, ShieldAlert, StickyNote, TrendingUp, Truck, X } from 'lucide-react';
 import { api, Company, CUR, fmtDates, fmtWhen, Listing, ListingTrip, money, num, PAY_L, ROLE_L, KIND_L, stageLabel, t, useApp, useEvent, useLoad } from '../core';
-import { CompanyBadge, Empty, Field, Loading, MapView, Select } from '../ui';
+import { CompanyBadge, Empty, Field, Loading, LoadError, MapView, Select } from '../ui';
 import { AcceptResponseModal, canRespondTo, ComplaintModal, ContactButtons, ListingCard, NoteModal, RateBlock, RouteTitle, SpecChips, useShare, waListing } from '../listing';
 
 type Resp = {
@@ -36,7 +36,7 @@ export default function ListingPage() {
   const { city, act, meta, cityName, routeName, me } = useApp();
   const nav = useNavigate();
   const loc = useLocation();
-  const { data: l, loading, error, reload } = useLoad(() => api<Detail>(`/listings/${id}`), [id]);
+  const { data: l, loading, error, gone, reload } = useLoad(() => api<Detail>(`/listings/${id}`), [id]);
   useEvent('response trip', reload);
   const [msg, setMsg] = useState('');
   const [price, setPrice] = useState('');
@@ -96,6 +96,7 @@ export default function ListingPage() {
   }, [l?.id, loc.hash]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading) return <Loading />;
+  if (error && !gone) return <LoadError error={error} onRetry={reload} />;
   if (error || !l) return <div className="card"><Empty title={t('Объявление не найдено')}><Link to="/" className="btn soft">{t('На главную')}</Link></Empty></div>;
 
   // ставка объявления в ₸/км считается на сервере — с пересчётом валюты по курсу Нацбанка
@@ -148,7 +149,7 @@ export default function ListingPage() {
     if (ok && tripId) nav(`/trip/${tripId}`);
     else reload(); // после ошибки тоже обновляем: отклик могли уже обработать
   });
-  const showBar = canRespond && !formSeen;
+  const showBar = canRespond && l.responsesLeft !== 0 && !formSeen;
 
   return (
     <div className={`stack detail-page ${showBar ? 'has-bar' : ''}`}>
@@ -161,7 +162,7 @@ export default function ListingPage() {
               <div>
                 <div className="lcard-tags">
                   <span className={`tag ${l.kind}`}>{t(KIND_L[l.kind])}</span>
-                  {l.status !== 'active' && <span className="tag">{l.status === 'closed' ? t('Закрыто') : t('В архиве')}</span>}
+                  {l.status !== 'active' && <span className="tag">{l.status === 'closed' ? t('Закрыто') : l.status === 'removed' ? t('Снято модератором') : t('В архиве')}</span>}
                   {l.international && <span className="tag intl"><Globe2 size={12} /> {t('Международный')}</span>}
                   {l.tripId && <span className="tag trip">{t('В рейсе')}</span>}
                 </div>
@@ -305,7 +306,7 @@ export default function ListingPage() {
 
         <aside className="stack">
           <div className="card d-company">
-            <div className="muted small">{l.kind === 'truck' ? t('Перевозчик') : t('Заказчик')}</div>
+            <div className="muted small">{t('Разместил')}{ROLE_L[l.company.kind] && !l.company.sample ? ` · ${t(ROLE_L[l.company.kind])}` : ''}</div>
             <CompanyBadge c={l.company} />
             <div className="company-stats">
               <div><b>{l.company.trips}</b><span>{t('рейсов')}</span></div>
@@ -346,7 +347,7 @@ export default function ListingPage() {
               <b>{t('Это ваше объявление')}</b>
               <div className="muted small"><Eye size={14} /> {t('просмотров: {n}', { n: l.views })} · {t('откликов: {n}', { n: l.responsesCount })}</div>
               <button className="btn soft block" onClick={() => share(l)}><Share2 size={16} /> {t('Поделиться объявлением')}</button>
-              {!l.tripId && <Link to={reloc ? `/relocation/${l.id}/edit` : `/my/${l.kind}/${l.id}/edit`} className="btn soft block">{t('Изменить')}</Link>}
+              {l.status === 'active' && (!l.tripId || (l.kind !== 'truck' && l.trucks > 1)) && <Link to={reloc ? `/relocation/${l.id}/edit` : `/my/${l.kind}/${l.id}/edit`} className="btn soft block">{t('Изменить')}</Link>}
               {l.kind !== 'truck' && l.trucks > 1 && l.status === 'active' && (
                 <p className="muted small">{l.full ? t('Все машины найдены — объявление скрыто из поиска.') : t('Осталось найти машин: {n}', { n: free })}</p>
               )}

@@ -4,7 +4,7 @@ import { dataVersion, q, q1, run, insert, tx } from '../db.js';
 import { cityById, haversine, routeFit } from '../geo.js';
 import { route } from '../routing.js';
 import { notify } from '../notify.js';
-import { alertBrokers } from './brokers.js';
+import { alertBrokers, isBroker } from './brokers.js';
 import { toKzt } from '../rates.js';
 import { contactAllowed } from '../contacts.js';
 import { feedListing, feedLinked, feedUrl } from '../tgfeed.js';
@@ -59,7 +59,8 @@ const listingSchema = z
     aiFilled: z.boolean().default(false),
   })
   .refine((b) => b.dateTo >= b.dateFrom, 'Дата окончания раньше даты начала')
-  .refine((b) => b.dateTo <= new Date(Date.now() + 180 * 86400_000).toISOString().slice(0, 10), 'Период размещения — не дальше полугода')
+  // +1 день: по Казахстану новый день наступает раньше, чем по UTC, и «через полгода» из формы не должно отклоняться
+  .refine((b) => b.dateTo <= new Date(Date.now() + 181 * 86400_000).toISOString().slice(0, 10), 'Период размещения — не дальше полугода')
   .refine((b) => b.points.every((p, i) => i === 0 || p !== b.points[i - 1]), 'Соседние пункты маршрута совпадают')
   // опасный груз без класса ADR перевозчик не сможет оценить: нужны допуск водителя и оснащение машины
   .refine((b) => b.cargoType !== 'adr' || b.adrClass, 'Для опасного груза укажите класс ADR (1–9)')
@@ -129,8 +130,8 @@ export function passes(l, f) {
   if (f.withRate === '1' && !l.rate) return false;
   if (f.verified === '1' && l.company.verified !== 'verified') return false;
   if (f.noRed === '1' && l.company.indicator === 'red') return false;
-  // «прямые» — объявления самих владельцев груза или машин, без посредников
-  if (f.direct === '1' && !['customer', 'carrier', 'driver'].includes(l.company.kind)) return false;
+  // только от владельцев машин. У груза условия нет: его размещают логисты и экспедиторы, и поиск выходил бы пустым
+  if (f.direct === '1' && l.kind === 'truck' && !['customer', 'carrier', 'driver'].includes(l.company.kind)) return false;
   if (f.partners === '1' && !l.partner) return false;
   if (f.fresh === '1' && Date.now() - Date.parse(l.createdAt) > 24 * 3600_000) return false;
   if (f.intl === '1' && !l.international) return false;
@@ -607,6 +608,7 @@ export default function listingRoutes(app) {
     // растаможку по грузу уже выбрал заказчик (или логист взял её «под ключ»): вторую по объявлению на машину не ищем
     if (b.parentTripId) Object.assign(b, { kind: 'cargo', trucks: 1, flags: (b.flags || []).filter((f) => f !== 'customs') });
     if (b.dateTo < L.today()) throw bad('validation', 'Период размещения уже прошёл');
+    if (b.kind === 'truck' && isBroker(req.user.company_id)) throw bad('broker', 'Таможенный брокер не размещает транспорт. Ищите грузы, где нужен брокер, или разместите карточку услуг', 409);
     const c = req.user.company_id;
     // маршрут считается до проверок: между проверкой пределов и записью не должно быть ожидания, иначе одновременные
     // запросы проходят предел все разом
@@ -707,6 +709,7 @@ export default function listingRoutes(app) {
     if (status === 'active') {
       L.requireActiveCompany(req.user);
       L.requireNoPendingReviews(req.user);
+      if (l.kind === 'truck' && isBroker(l.company_id)) throw bad('broker', 'Таможенный брокер не размещает транспорт. Ищите грузы, где нужен брокер, или разместите карточку услуг', 409);
       // по объявлению уже был рейс — это история сделки; для новой перевозки объявление размещают заново
       if (q1(`SELECT 1 FROM trips WHERE listing_id = ? AND status IN ('completed', 'failed')`, l.id)) throw bad('state', 'По этому объявлению уже был рейс. Нажмите «Разместить снова»', 409);
       if (l.date_to < L.today()) throw bad('state', 'Срок объявления истёк. Нажмите «Разместить снова»', 409);

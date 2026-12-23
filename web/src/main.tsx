@@ -1,7 +1,7 @@
 import { Component, lazy, ReactNode, StrictMode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Link, BrowserRouter, Navigate, NavLink, Route, Routes, useLocation, useParams } from 'react-router-dom';
-import { Bell, Bookmark, Briefcase, Building, Building2, Calculator, Megaphone, ChevronDown, Home as HomeIcon, Inbox, LifeBuoy, MessageSquare, Package, Route as RouteIcon, Search as SearchIcon, Truck, UserRound, Ban, Sparkles, Menu as MenuIcon, PhoneCall, Star } from 'lucide-react';
+import { Bell, Bookmark, Briefcase, Building, Building2, Calculator, Megaphone, ChevronDown, Home as HomeIcon, Inbox, LifeBuoy, MessageSquare, Package, Route as RouteIcon, Search as SearchIcon, Truck, UserRound, Ban, Sparkles, Menu as MenuIcon, PhoneCall, Star, FileCheck2 } from 'lucide-react';
 import './styles.css';
 import { api, AppCtx, City, claimDrafts, clearDrafts, connectEvents, Ctx, getLang, Lang, loadLang, Me, Meta, placeName, storeLang, t, Trip, useApp, useEvent, visibleMeta } from './core';
 import { registerWorker } from './push';
@@ -154,7 +154,8 @@ function Layout() {
   const faItems: Tab[] = [
     { to: '/cabinet', icon: null, label: t('Кабинет'), end: true },
     { to: '/my/cargo', icon: null, label: `+ ${t('Мои грузы')}` },
-    { to: '/my/truck', icon: null, label: `+ ${t('Мои машины')}` },
+    // таможенный брокер транспорт не размещает: пункта «Мои машины» у него нет
+    ...(role === 'broker' ? [] : [{ to: '/my/truck', icon: null, label: `+ ${t('Мои машины')}` }]),
     { to: '/search/cargo', icon: null, label: t('Найти груз') },
     { to: '/search/truck', icon: null, label: t('Найти транспорт') },
     { to: '/marked', icon: null, label: t('Отмеченные') },
@@ -172,6 +173,10 @@ function Layout() {
   ];
   // остальные разделы собраны в одно меню, чтобы шапка не переполнялась на любом языке
   const more = [
+    ...(role === 'broker' ? [
+      { to: '/search/cargo?flags=customs&intl=1', icon: <FileCheck2 size={17} />, label: t('Грузы, где нужен брокер') },
+      { to: '/services?cat=mine', icon: <Megaphone size={17} />, label: t('Моя карточка услуг') },
+    ] : []),
     { to: '/services', icon: <Megaphone size={17} />, label: t('Услуги: перегон, сопровождение, брокеры') },
     // раздел «Заказчики» появляется, когда администратор добавит первую компанию
     ...(meta.stats.shippers > 0 || me!.user.isAdmin ? [{ to: '/shippers', icon: <Building size={17} />, label: t('Заказчики') }] : []),
@@ -182,7 +187,9 @@ function Layout() {
     { to: '/helplist', icon: <PhoneCall size={17} />, label: t('Полезные телефоны') },
     { to: '/help', icon: <LifeBuoy size={17} />, label: t('Помощь') },
     // водителю из команды объявления и ставки закрыты, поэтому разделов с ними в меню нет
-  ].filter((m) => !teamDriver || (m.to !== '/marked' && m.to !== '/reviews'));
+  ].filter((m) => !teamDriver || !['/marked', '/reviews', '/services'].includes(m.to));
+  // пункт с параметрами («Грузы, где нужен брокер») подсвечивается, только когда совпали и они
+  const menuOn = (to: string) => ({ isActive }: { isActive: boolean }) => (isActive && (!to.includes('?') || to.endsWith(loc.search || '?')) ? 'active' : '');
   const [menu, setMenu] = useState(false);
   const [side, setSide] = useState(false); // боковое меню телефона
   const [chat, setChat] = useState(false);
@@ -224,7 +231,7 @@ function Layout() {
               {menu && (
                 <div className="menu down" role="menu">
                   {more.map((m) => (
-                    <NavLink key={m.to} to={m.to} role="menuitem">{m.icon} {m.label}</NavLink>
+                    <NavLink key={m.to} to={m.to} role="menuitem" className={menuOn(m.to)}>{m.icon} {m.label}</NavLink>
                   ))}
                 </div>
               )}
@@ -268,7 +275,7 @@ function Layout() {
               {menu && (
                 <div className="menu down" role="menu">
                   {[...faMore, ...more.filter((m) => m.to !== '/marked')].map((m) => (
-                    <NavLink key={m.to} to={m.to} end={m.to === '/'} role="menuitem">{m.icon} {m.label}</NavLink>
+                    <NavLink key={m.to} to={m.to} end={m.to === '/'} role="menuitem" className={menuOn(m.to)}>{m.icon} {m.label}</NavLink>
                   ))}
                 </div>
               )}

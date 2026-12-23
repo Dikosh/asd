@@ -131,6 +131,8 @@ export async function api<T = any>(url: string, method = 'GET', body?: unknown):
 export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // сервер ответил «нет такого» или «нельзя» — в отличие от пропавшей связи, повторять незачем
+  const [gone, setGone] = useState(false);
   const [loading, setLoading] = useState(true);
   const seq = useRef(0);
   const fnRef = useRef(fn);
@@ -144,11 +146,15 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
       if (n === seq.current) {
         setData(d);
         setError(null);
+        setGone(false);
         shown.current = true;
       }
     } catch (e: any) {
       // связь пропала, а данные на экране уже есть — оставляем их: чат или рейс не подменяется сообщением об ошибке
-      if (n === seq.current && !(shown.current && (e?.code === 'offline' || e?.status >= 500))) setError(e.message);
+      if (n === seq.current && !(shown.current && (e?.code === 'offline' || e?.status === 429 || e?.status >= 500))) {
+        setError(e.message);
+        setGone([400, 403, 404, 410].includes(e?.status));
+      }
     } finally {
       if (n === seq.current) setLoading(false);
     }
@@ -164,7 +170,7 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
     resyncers.add(reload);
     return () => { resyncers.delete(reload); };
   }, [reload]);
-  return { data, error, loading, reload, setData };
+  return { data, error, gone, loading, reload, setData };
 }
 
 // ---------- события сервера (SSE) ----------

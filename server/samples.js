@@ -12,7 +12,7 @@ export const SAMPLE_MARK = 'ПРИМЕР — образец, не настоящ
 
 // [номер-метка, имя, компания, форма, роль, город, о компании]; номер-метка — не телефон: войти под ним нельзя
 const PEOPLE = [
-  ['sample-1', 'Пример: менеджер', 'Пример — заказчик', 'ТОО', 'customer', 'almaty', 'Так выглядит карточка заказчика: кто он, какие грузы возит, проверен ли модератором.'],
+  ['sample-1', 'Пример: менеджер', 'Пример — владелец груза', 'ТОО', 'logist', 'almaty', 'Так выглядит карточка владельца груза: кто он, какие грузы отправляет, проверен ли модератором.'],
   ['sample-2', 'Пример: владелец', 'Пример — перевозчик', 'ИП', 'carrier', 'astana', 'Так выглядит карточка перевозчика: парк, направления, отзывы после рейсов.'],
   ['sample-3', 'Пример: логист', 'Пример — логист', 'ТОО', 'logist', 'karaganda', 'Так выглядит карточка логиста или экспедитора.'],
   ['sample-4', 'Пример: брокер', 'Пример — таможенный брокер', 'ТОО', 'broker', 'almaty', 'Так выглядит карточка таможенного брокера.'],
@@ -53,6 +53,13 @@ function person([phone, name, company, form, role, city, about]) {
   const u = q1('SELECT u.* FROM users u JOIN companies c ON c.id = u.company_id WHERE u.phone = ? AND c.is_sample = 1', phone);
   if (u) {
     if (u.name !== name) run('UPDATE users SET name = ? WHERE id = ?', name, u.id); // имя образца поменяли в списке
+    // роль, название и текст образца тоже берутся из списка: 23.12.2026 вместо убранной роли «Заказчик» — владелец груза
+    if (u.role !== role) run('UPDATE users SET role = ? WHERE id = ?', role, u.id);
+    const c = q1('SELECT name, kind, about FROM companies WHERE id = ?', u.company_id);
+    if (c.name !== company || c.kind !== role || c.about !== about) {
+      run('UPDATE companies SET name = ?, kind = ?, about = ? WHERE id = ?', company, role, about, u.company_id);
+      L.resetCompanyCache();
+    }
     return u;
   }
   if (q1('SELECT 1 FROM users WHERE phone = ?', phone)) return null; // метка занята чем-то другим — не трогаем
